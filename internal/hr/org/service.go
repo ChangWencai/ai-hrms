@@ -13,6 +13,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/store"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
 )
@@ -340,6 +341,11 @@ func (s *Service) CreateDepartment(ctx context.Context, input CreateDepartmentIn
 	}
 	err = s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateDepartment(tx, department); createErr != nil {
+			if store.IsDuplicate(createErr) {
+				// Concurrent creation with the same code: report a conflict rather than
+				// leaking a unique-constraint error as a server failure.
+				return apperr.New(409, "DEPARTMENT_CODE_EXISTS", "Department exists", "部门编码已存在。")
+			}
 			return createErr
 		}
 		return s.recordAudit(ctx, tx, "org.department.create", "department", id)

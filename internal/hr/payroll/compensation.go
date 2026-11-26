@@ -11,6 +11,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/store"
 	"gorm.io/gorm"
 )
 
@@ -184,16 +185,33 @@ func (s *Service) CreatePeriod(ctx context.Context, input CreatePeriodInput) (Pe
 	if err != nil {
 		return PeriodView{}, apperr.Internal
 	}
+	var replayed *Period
 	record := Period{TenantID: actor.TenantID, ID: id, YearNo: uint16(input.Year), MonthNo: uint8(input.Month),
 		PeriodStart: start, PeriodEnd: end, Status: PeriodOpen}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreatePeriod(tx, record); createErr != nil {
+			if store.IsDuplicate(createErr) {
+				// A concurrent request opened the same month first; return that period
+				// instead of surfacing a unique-constraint error.
+				existing, found, lookupErr := s.store.PeriodByMonth(ctx, actor.TenantID, input.Year, input.Month)
+				if lookupErr != nil {
+					return lookupErr
+				}
+				if !found {
+					return createErr
+				}
+				replayed = &existing
+				return nil
+			}
 			return createErr
 		}
 		return s.recordAudit(ctx, tx, "payroll.period.create", "payroll_period", id)
 	})
 	if err != nil {
 		return PeriodView{}, apperr.From(err)
+	}
+	if replayed != nil {
+		return s.periodView(ctx, *replayed)
 	}
 	return s.periodView(ctx, record)
 }

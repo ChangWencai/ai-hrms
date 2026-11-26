@@ -207,3 +207,18 @@ func TestPayrollValidation(t *testing.T) {
 	}
 	_ = time.Now
 }
+
+func TestCreatePeriodReplaysExistingMonth(t *testing.T) {
+	service, _, ctx := newTestService(t)
+	first, err := service.CreatePeriod(ctx, CreatePeriodInput{Year: 2027, Month: 3})
+	if err != nil {
+		t.Fatalf("first period: %v", err)
+	}
+	second, err := service.CreatePeriod(ctx, CreatePeriodInput{Year: 2027, Month: 3})
+	if err != nil {
+		t.Fatalf("replay period: %v", err)
+	}
+	if first.PeriodID != second.PeriodID {
+		t.Fatalf("duplicate month created a new period: %s vs %s", first.PeriodID, second.PeriodID)
+	}
+}

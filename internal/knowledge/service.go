@@ -15,6 +15,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/secrets"
+	"example.com/aihr/hrms/internal/platform/store"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"example.com/aihr/hrms/internal/platform/vectorstore"
 	"gorm.io/gorm"
@@ -222,6 +223,10 @@ func (s *Service) CreateBase(ctx context.Context, input CreateBaseInput) (BaseVi
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateBase(tx, record); createErr != nil {
+			if store.IsDuplicate(createErr) {
+				// Concurrent creation with the same code: report the documented conflict.
+				return apperr.New(409, "KNOWLEDGE_BASE_CODE_EXISTS", "Knowledge base exists", "知识库代码已存在。")
+			}
 			return createErr
 		}
 		return s.recordAudit(ctx, tx, "knowledge.base.create", "knowledge_base", id)
