@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/ai"
@@ -320,9 +321,22 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, err
 	}
-	embeddingProvider, embedErr := embedding.NewHashProvider(cfg.Model.EmbeddingDim, cfg.Model.EmbeddingModel)
-	if embedErr != nil {
-		return nil, errors.New("could not initialise the embedding provider")
+	var embeddingProvider embedding.Provider
+	if strings.EqualFold(cfg.Model.Provider, "openai") && cfg.Model.APIKey != "" {
+		openaiProvider, openaiErr := embedding.NewOpenAIProvider(embedding.OpenAIConfig{
+			BaseURL: cfg.Model.BaseURL, APIKey: cfg.Model.APIKey,
+			Model: cfg.Model.EmbeddingModel, Dimension: cfg.Model.EmbeddingDim,
+		})
+		if openaiErr != nil {
+			return nil, errors.New("could not initialise the embedding provider")
+		}
+		embeddingProvider = openaiProvider
+	} else {
+		hashProvider, hashErr := embedding.NewHashProvider(cfg.Model.EmbeddingDim, cfg.Model.EmbeddingModel)
+		if hashErr != nil {
+			return nil, errors.New("could not initialise the embedding provider")
+		}
+		embeddingProvider = hashProvider
 	}
 	var vectorIndex vectorstore.Index
 	if cfg.Vector.Address != "" {
