@@ -439,6 +439,9 @@ func (h *Handlers) RetryWorkflow(w http.ResponseWriter, r *http.Request) {
 
 // ListRecords handles GET /v1/tenants/{tenantId}/attendance/records.
 func (h *Handlers) ListRecords(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.record.read") {
+		return
+	}
 	query := r.URL.Query()
 	employmentID := uint64(0)
 	if raw := strings.TrimSpace(query.Get("employmentId")); raw != "" {
@@ -473,6 +476,9 @@ type submitOvertimeRequest struct {
 
 // SubmitOvertime handles POST /v1/tenants/{tenantId}/overtime-applications.
 func (h *Handlers) SubmitOvertime(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.overtime.create_self") {
+		return
+	}
 	body, ok := decodeBody[submitOvertimeRequest](w, r)
 	if !ok {
 		return
@@ -500,6 +506,9 @@ func (h *Handlers) SubmitOvertime(w http.ResponseWriter, r *http.Request) {
 
 // ListOvertime handles GET /v1/tenants/{tenantId}/overtime-applications.
 func (h *Handlers) ListOvertime(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.overtime.read") {
+		return
+	}
 	items, err := h.service.ListOvertime(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -510,6 +519,9 @@ func (h *Handlers) ListOvertime(w http.ResponseWriter, r *http.Request) {
 
 // GetOvertime handles GET /v1/tenants/{tenantId}/overtime-applications/{applicationId}.
 func (h *Handlers) GetOvertime(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.overtime.read") {
+		return
+	}
 	applicationID, err := ids.Decode(ids.Overtime, httpx.PathParam(r, "applicationId"))
 	if err != nil {
 		httpx.WriteError(w, r, apperr.NotFound)
@@ -533,6 +545,9 @@ type submitBusinessTripRequest struct {
 
 // SubmitBusinessTrip handles POST /v1/tenants/{tenantId}/business-trip-applications.
 func (h *Handlers) SubmitBusinessTrip(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.trip.create_self") {
+		return
+	}
 	body, ok := decodeBody[submitBusinessTripRequest](w, r)
 	if !ok {
 		return
@@ -560,6 +575,9 @@ func (h *Handlers) SubmitBusinessTrip(w http.ResponseWriter, r *http.Request) {
 
 // ListBusinessTrips handles GET /v1/tenants/{tenantId}/business-trip-applications.
 func (h *Handlers) ListBusinessTrips(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.trip.read") {
+		return
+	}
 	items, err := h.service.ListBusinessTrips(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -570,6 +588,9 @@ func (h *Handlers) ListBusinessTrips(w http.ResponseWriter, r *http.Request) {
 
 // GetBusinessTrip handles GET /v1/tenants/{tenantId}/business-trip-applications/{applicationId}.
 func (h *Handlers) GetBusinessTrip(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.trip.read") {
+		return
+	}
 	applicationID, err := ids.Decode(ids.BusinessTrip, httpx.PathParam(r, "applicationId"))
 	if err != nil {
 		httpx.WriteError(w, r, apperr.NotFound)
@@ -593,6 +614,9 @@ type submitAdjustmentRequest struct {
 
 // SubmitAdjustment handles POST /v1/tenants/{tenantId}/attendance-adjustments.
 func (h *Handlers) SubmitAdjustment(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.adjustment.create_self") {
+		return
+	}
 	body, ok := decodeBody[submitAdjustmentRequest](w, r)
 	if !ok {
 		return
@@ -629,6 +653,9 @@ func (h *Handlers) SubmitAdjustment(w http.ResponseWriter, r *http.Request) {
 
 // ListAdjustments handles GET /v1/tenants/{tenantId}/attendance-adjustments.
 func (h *Handlers) ListAdjustments(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.adjustment.read") {
+		return
+	}
 	items, err := h.service.ListAdjustments(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -639,6 +666,9 @@ func (h *Handlers) ListAdjustments(w http.ResponseWriter, r *http.Request) {
 
 // GetAdjustment handles GET /v1/tenants/{tenantId}/attendance-adjustments/{adjustmentId}.
 func (h *Handlers) GetAdjustment(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.adjustment.read") {
+		return
+	}
 	adjustmentID, err := ids.Decode(ids.Adjustment, httpx.PathParam(r, "adjustmentId"))
 	if err != nil {
 		httpx.WriteError(w, r, apperr.NotFound)
@@ -663,6 +693,9 @@ type createShiftRequest struct {
 
 // CreateShift handles POST /v1/tenants/{tenantId}/shifts.
 func (h *Handlers) CreateShift(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.shift.write") {
+		return
+	}
 	body, ok := decodeBody[createShiftRequest](w, r)
 	if !ok {
 		return
@@ -677,6 +710,9 @@ func (h *Handlers) CreateShift(w http.ResponseWriter, r *http.Request) {
 
 // ListShifts handles GET /v1/tenants/{tenantId}/shifts.
 func (h *Handlers) ListShifts(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.shift.read") {
+		return
+	}
 	items, err := h.service.ListShifts(r.Context(), r.URL.Query().Get("status"))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -694,6 +730,9 @@ type assignSchedulesRequest struct {
 
 // AssignSchedules handles POST /v1/tenants/{tenantId}/shift-schedules.
 func (h *Handlers) AssignSchedules(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.schedule.write") {
+		return
+	}
 	body, ok := decodeBody[assignSchedulesRequest](w, r)
 	if !ok {
 		return
@@ -724,6 +763,9 @@ func (h *Handlers) AssignSchedules(w http.ResponseWriter, r *http.Request) {
 
 // ListSchedules handles GET /v1/tenants/{tenantId}/shift-schedules.
 func (h *Handlers) ListSchedules(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.schedule.read") {
+		return
+	}
 	employmentID := uint64(0)
 	if trimmed := strings.TrimSpace(r.URL.Query().Get("employmentId")); trimmed != "" {
 		decoded, err := ids.Decode(ids.Employment, trimmed)
@@ -748,6 +790,9 @@ type calculateDailyRequest struct {
 
 // CalculateDaily handles POST /v1/tenants/{tenantId}/attendance/daily-results:calculate.
 func (h *Handlers) CalculateDaily(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.record.read") {
+		return
+	}
 	body, ok := decodeBody[calculateDailyRequest](w, r)
 	if !ok {
 		return
@@ -767,6 +812,9 @@ func (h *Handlers) CalculateDaily(w http.ResponseWriter, r *http.Request) {
 
 // ListDailyResults handles GET /v1/tenants/{tenantId}/attendance/daily-results.
 func (h *Handlers) ListDailyResults(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.record.read") {
+		return
+	}
 	employmentID := uint64(0)
 	if trimmed := strings.TrimSpace(r.URL.Query().Get("employmentId")); trimmed != "" {
 		decoded, err := ids.Decode(ids.Employment, trimmed)
@@ -791,6 +839,9 @@ type calculateMonthlyRequest struct {
 
 // CalculateMonthly handles POST /v1/tenants/{tenantId}/attendance/monthly-summaries:calculate.
 func (h *Handlers) CalculateMonthly(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.record.read") {
+		return
+	}
 	body, ok := decodeBody[calculateMonthlyRequest](w, r)
 	if !ok {
 		return
@@ -805,6 +856,9 @@ func (h *Handlers) CalculateMonthly(w http.ResponseWriter, r *http.Request) {
 
 // ListMonthlySummaries handles GET /v1/tenants/{tenantId}/attendance/monthly-summaries.
 func (h *Handlers) ListMonthlySummaries(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.record.read") {
+		return
+	}
 	year, yearErr := strconv.Atoi(r.URL.Query().Get("year"))
 	month, monthErr := strconv.Atoi(r.URL.Query().Get("month"))
 	if yearErr != nil || monthErr != nil {

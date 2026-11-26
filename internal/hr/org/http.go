@@ -425,6 +425,9 @@ var _ = strconv.Atoi
 
 // DepartmentDetail handles GET /v1/tenants/{tenantId}/departments/{departmentId}.
 func (h *Handlers) DepartmentDetail(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "org.department.read") {
+		return
+	}
 	departmentID, ok := pathID(w, r, "departmentId", ids.Department)
 	if !ok {
 		return
@@ -439,6 +442,9 @@ func (h *Handlers) DepartmentDetail(w http.ResponseWriter, r *http.Request) {
 
 // PositionDetail handles GET /v1/tenants/{tenantId}/positions/{positionId}.
 func (h *Handlers) PositionDetail(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "org.position.read") {
+		return
+	}
 	positionID, ok := pathID(w, r, "positionId", ids.Position)
 	if !ok {
 		return

@@ -304,6 +304,9 @@ type createRegionalRuleRequest struct {
 
 // CreateRegionalRule handles POST /v1/tenants/{tenantId}/payroll/contribution-rules.
 func (h *Handlers) CreateRegionalRule(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "payroll.manage") {
+		return
+	}
 	body, ok := decodeBody[createRegionalRuleRequest](w, r)
 	if !ok {
 		return
@@ -318,6 +321,9 @@ func (h *Handlers) CreateRegionalRule(w http.ResponseWriter, r *http.Request) {
 
 // ListRegionalRules handles GET /v1/tenants/{tenantId}/payroll/contribution-rules.
 func (h *Handlers) ListRegionalRules(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "payroll.record.read") {
+		return
+	}
 	items, err := h.service.ListRegionalRules(r.Context(), r.URL.Query().Get("regionCode"))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -337,6 +343,9 @@ type setStatutoryProfileRequest struct {
 
 // SetStatutoryProfile handles POST /v1/tenants/{tenantId}/payroll/statutory-profiles.
 func (h *Handlers) SetStatutoryProfile(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "payroll.manage") {
+		return
+	}
 	body, ok := decodeBody[setStatutoryProfileRequest](w, r)
 	if !ok {
 		return
@@ -359,6 +368,9 @@ func (h *Handlers) SetStatutoryProfile(w http.ResponseWriter, r *http.Request) {
 
 // GetStatutoryProfile handles GET /v1/tenants/{tenantId}/payroll/statutory-profiles:effective.
 func (h *Handlers) GetStatutoryProfile(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "payroll.record.read") {
+		return
+	}
 	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(r.URL.Query().Get("employmentId")))
 	if err != nil {
 		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
@@ -380,6 +392,9 @@ type calculateContributionsRequest struct {
 
 // CalculateContributions handles POST /v1/tenants/{tenantId}/payroll/contributions:calculate.
 func (h *Handlers) CalculateContributions(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "payroll.record.read") {
+		return
+	}
 	body, ok := decodeBody[calculateContributionsRequest](w, r)
 	if !ok {
 		return

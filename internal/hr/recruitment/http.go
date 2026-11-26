@@ -488,6 +488,9 @@ type attachCandidateDocumentRequest struct {
 // AttachCandidateDocument handles
 // POST /v1/tenants/{tenantId}/candidates/{candidateId}/documents.
 func (h *Handlers) AttachCandidateDocument(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.write") {
+		return
+	}
 	candidateID, ok := pathID(w, r, "candidateId", ids.Candidate)
 	if !ok {
 		return
@@ -515,6 +518,9 @@ func (h *Handlers) AttachCandidateDocument(w http.ResponseWriter, r *http.Reques
 // ListCandidateDocuments handles
 // GET /v1/tenants/{tenantId}/candidates/{candidateId}/documents.
 func (h *Handlers) ListCandidateDocuments(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.read") {
+		return
+	}
 	candidateID, ok := pathID(w, r, "candidateId", ids.Candidate)
 	if !ok {
 		return
@@ -539,6 +545,9 @@ type attachEmploymentDocumentRequest struct {
 
 // AttachEmploymentDocument handles POST /v1/tenants/{tenantId}/employment-documents.
 func (h *Handlers) AttachEmploymentDocument(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.contract.write") {
+		return
+	}
 	body, ok := decodeBody[attachEmploymentDocumentRequest](w, r)
 	if !ok {
 		return
@@ -566,6 +575,9 @@ func (h *Handlers) AttachEmploymentDocument(w http.ResponseWriter, r *http.Reque
 
 // ListEmploymentDocuments handles GET /v1/tenants/{tenantId}/employment-documents.
 func (h *Handlers) ListEmploymentDocuments(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.contract.read") {
+		return
+	}
 	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(r.URL.Query().Get("employmentId")))
 	if err != nil {
 		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
@@ -581,6 +593,9 @@ func (h *Handlers) ListEmploymentDocuments(w http.ResponseWriter, r *http.Reques
 
 // ListExpiringEmploymentDocuments handles GET /v1/tenants/{tenantId}/employment-documents:expiring.
 func (h *Handlers) ListExpiringEmploymentDocuments(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.contract.read") {
+		return
+	}
 	withinDays := 60
 	if raw := strings.TrimSpace(r.URL.Query().Get("withinDays")); raw != "" {
 		parsed, parseErr := strconv.Atoi(raw)
@@ -609,6 +624,9 @@ type recordResumeParseRequest struct {
 
 // RecordResumeParse handles POST /v1/tenants/{tenantId}/resume-parses.
 func (h *Handlers) RecordResumeParse(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.write") {
+		return
+	}
 	body, ok := decodeBody[recordResumeParseRequest](w, r)
 	if !ok {
 		return
@@ -631,6 +649,9 @@ func (h *Handlers) RecordResumeParse(w http.ResponseWriter, r *http.Request) {
 
 // ListResumeParses handles GET /v1/tenants/{tenantId}/resume-parses.
 func (h *Handlers) ListResumeParses(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.read") {
+		return
+	}
 	documentID, err := ids.Decode(ids.CandidateDocument, strings.TrimSpace(r.URL.Query().Get("candidateDocumentId")))
 	if err != nil {
 		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("candidateDocumentId 格式不正确。"))
@@ -646,6 +667,9 @@ func (h *Handlers) ListResumeParses(w http.ResponseWriter, r *http.Request) {
 
 // ReviewResumeParse handles POST /v1/tenants/{tenantId}/resume-parses/{parseId}/actions/review.
 func (h *Handlers) ReviewResumeParse(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.write") {
+		return
+	}
 	parseID, ok := pathID(w, r, "parseId", ids.ResumeParse)
 	if !ok {
 		return

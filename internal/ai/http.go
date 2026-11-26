@@ -403,6 +403,9 @@ type submitFeedbackRequest struct {
 
 // SubmitFeedback handles POST /v1/tenants/{tenantId}/ai/conversations/{conversationId}/feedback.
 func (h *Handlers) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "ai.use") {
+		return
+	}
 	conversationID, ok := pathID(w, r, "conversationId", ids.Conversation)
 	if !ok {
 		return
@@ -433,6 +436,9 @@ func (h *Handlers) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
 
 // ListGuardrails handles GET /v1/tenants/{tenantId}/ai/guardrails.
 func (h *Handlers) ListGuardrails(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "ai.audit.read") {
+		return
+	}
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
@@ -456,6 +462,9 @@ type recordEvaluationRequest struct {
 
 // RecordEvaluation handles POST /v1/tenants/{tenantId}/ai/evaluations.
 func (h *Handlers) RecordEvaluation(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "ai.audit.read") {
+		return
+	}
 	var body recordEvaluationRequest
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, r, err)
@@ -471,6 +480,9 @@ func (h *Handlers) RecordEvaluation(w http.ResponseWriter, r *http.Request) {
 
 // ListEvaluations handles GET /v1/tenants/{tenantId}/ai/evaluations.
 func (h *Handlers) ListEvaluations(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "ai.audit.read") {
+		return
+	}
 	limit := 50
 	if raw := r.URL.Query().Get("limit"); raw != "" {
 		if parsed, err := strconv.Atoi(raw); err == nil {
@@ -494,6 +506,9 @@ type runEvaluationRequest struct {
 
 // RunEvaluation plans every case and records the scored run.
 func (h *Handlers) RunEvaluation(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "ai.audit.read") {
+		return
+	}
 	var body runEvaluationRequest
 	if err := httpx.DecodeJSON(r, &body); err != nil {
 		httpx.WriteError(w, r, err)

@@ -1,0 +1,18 @@
+{
+  "internal/hr/iam/http.go:Register": "前置认证：注册无需已认证身份",
+  "internal/hr/iam/http.go:RequestPhoneVerification": "前置认证：发送验证码无需已认证身份",
+  "internal/hr/iam/http.go:Login": "前置认证：登录",
+  "internal/hr/iam/http.go:Refresh": "前置认证：刷新令牌",
+  "internal/hr/iam/http.go:Logout": "本人会话：注销当前令牌",
+  "internal/hr/iam/http.go:Session": "本人会话：查询当前会话",
+  "internal/hr/iam/http.go:SwitchTenant": "本人会话：切换当前租户成员身份",
+  "internal/hr/iam/http.go:RequestEmailVerification": "前置认证：邮箱验证码",
+  "internal/hr/iam/http.go:ConfirmEmailVerification": "前置认证：确认邮箱",
+  "internal/hr/iam/http.go:AcceptInvitation": "前置认证：接受邀请建立成员关系",
+  "internal/hr/iam/http.go:ListPlatformTenants": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/hr/iam/http.go:GetPlatformTenant": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/hr/iam/http.go:GetPlatformTenantUsage": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/knowledge/http.go:StoreFileContent": "上传内容：由上传令牌签名校验",
+  "internal/hr/attendance/http.go:Withdraw": "请假撤回：服务层校验本人或审批人身份",
+  "internal/workflow/http.go:GetInstance": "按 workflow.instance.read 决定全量或本人可见范围（canReadAll 内校验）"
+}
