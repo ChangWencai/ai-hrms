@@ -151,7 +151,7 @@ flowchart LR
 
 除本人自助 API 外，含员工、候选人和薪酬资源的接口都执行对象级与字段级权限校验。列表接口不能通过任意员工 ID 参数绕过服务端数据范围。
 
-**自定义动作路径的实现说明。** 表中 `{id}:action` 形式表示对资源执行受控动作。当前 Go 路由框架只支持路径段开头的参数，因此当动作跟在参数段之后时，实现统一使用 `/{id}/actions/{action}` 形式，例如 `POST /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/withdraw`、`POST /v1/tenants/{tenantId}/knowledge/documents/{documentId}/actions/finalize`、`POST /v1/workflows/tasks/{taskId}/actions/act`、`POST /v1/ai/runs/{runId}/actions/cancel`。动作语义、请求体、幂等与版本校验要求与表中定义一致；路径段内为静态资源名的动作（例如 `/leave-applications:preview`）保持原形式。
+**自定义动作路径的实现说明。** 表中 `{id}:action` 形式表示对资源执行受控动作。当前 Go 路由框架只支持路径段开头的参数，因此当动作跟在参数段之后时，实现统一使用 `/{id}/actions/{action}` 形式，例如 `POST /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/withdraw`、`POST /v1/tenants/{tenantId}/knowledge/documents/{documentId}/actions/finalize`、`POST /v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act`、`POST /v1/tenants/{tenantId}/ai/runs/{runId}/actions/cancel`、`POST /v1/tenants/{tenantId}/ai/runs/{runId}/confirmations/{requestId}/actions/decide`、`POST /v1/tenants/{tenantId}/notifications/{notificationId}/actions/mark-read`。动作语义、请求体、幂等与版本校验要求与表中定义一致；路径段内为静态资源名的动作（例如 `/leave-applications:preview`）保持原形式。
 
 员工档案以 `employeeId` 标识自然人，不能隐式选取“主用工关系”。个人级详情 `GET /employees/{employeeId}` 返回人员资料和有效用工关系列表；员工编号、法人主体、部门、岗位及入职日期等关系级字段只在请求带 `employmentId` 时返回，例如 `GET /employees/{employeeId}?employmentId={employmentId}`。`GET /employees` 的目录行以用工关系为单位，同一自然人可能对应多行，每行携带 `employeeId` 与 `employmentId`。员工有多个有效用工关系时，自助业务在提交前要求本人选择，用于审批的经理关系也从所选用工关系的有效主任职记录解析。`EmploymentSummary.isPrimary` 不属于数据库字段，响应不暴露该字段。日期字段使用 `YYYY-MM-DD`，`hiredOn` 对应 `employments.hired_on`，不转成时间戳。`genderCode` 是可选字段，只有字段授权通过时才返回。
 
