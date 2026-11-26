@@ -171,7 +171,7 @@ func (Payslip) TableName() string { return "payslips" }
 
 // Models returns the payroll models for the embedded development schema.
 func Models() []any {
-	return []any{&PayStructure{}, &CompensationRecord{}, &Period{}, &Run{}, &RunEmployee{}, &ResultItem{}, &Payslip{}}
+	return []any{&PayStructure{}, &CompensationRecord{}, &Period{}, &Run{}, &RunEmployee{}, &ResultItem{}, &Payslip{}, &RuleSet{}}
 }
 
 var _ = types.JSON{}

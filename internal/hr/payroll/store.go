@@ -7,6 +7,7 @@ import (
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Store provides tenant-scoped payroll persistence.
@@ -206,7 +207,17 @@ func (s *Store) UpdatePeriod(tx *gorm.DB, tenantID, id uint64, updates map[strin
 // ---------------------------------------------------------------- runs
 
 // NextRunNo returns the next run number for a period.
+// NextRunNo reserves the next run number for a period. The period row is locked
+// first so two concurrent calculations cannot pick the same number and collide on
+// uq_payroll_run_number. SQLite has a single writer and skips the row lock.
 func (s *Store) NextRunNo(ctx context.Context, tx *gorm.DB, tenantID, periodID uint64) (uint32, error) {
+	if tx != nil && tx.Name() == "mysql" {
+		var locked Period
+		if err := tx.WithContext(ctx).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND id = ?", tenantID, periodID).First(&locked).Error; err != nil {
+			return 0, errors.New("could not lock payroll period")
+		}
+	}
 	var latest uint32
 	if err := s.conn(tx).WithContext(ctx).Model(&Run{}).
 		Where("tenant_id = ? AND payroll_period_id = ?", tenantID, periodID).
@@ -218,10 +229,7 @@ func (s *Store) NextRunNo(ctx context.Context, tx *gorm.DB, tenantID, periodID u
 
 // CreateRun inserts a payroll run.
 func (s *Store) CreateRun(tx *gorm.DB, record Run) error {
-	if err := s.conn(tx).Create(&record).Error; err != nil {
-		return errors.New("could not create payroll run")
-	}
-	return nil
+	return s.conn(tx).Create(&record).Error
 }
 
 // UpdateRun applies a partial update.
@@ -410,4 +418,24 @@ func (s *Store) MarkPayslipViewed(tx *gorm.DB, tenantID, id uint64, at time.Time
 		return errors.New("could not update payslip view")
 	}
 	return nil
+}
+
+// ActiveRuleSet returns the tenant's active rule set, if any.
+func (s *Store) ActiveRuleSet(ctx context.Context, tx *gorm.DB, tenantID uint64) (RuleSet, bool, error) {
+	var record RuleSet
+	err := s.conn(tx).WithContext(ctx).
+		Where("tenant_id = ? AND status = ?", tenantID, RuleSetActive).
+		Order("version_no DESC").First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return RuleSet{}, false, nil
+	}
+	if err != nil {
+		return RuleSet{}, false, errors.New("could not read payroll rule set")
+	}
+	return record, true, nil
+}
+
+// CreateRuleSet inserts a rule set.
+func (s *Store) CreateRuleSet(tx *gorm.DB, record RuleSet) error {
+	return s.conn(tx).Create(&record).Error
 }

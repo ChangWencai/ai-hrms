@@ -314,16 +314,25 @@ func (s *Service) RunCalculation(ctx context.Context, input RunCalculationInput)
 		return RunView{}, apperr.Internal
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		ruleSetID, ruleErr := s.ensureDefaultRuleSet(ctx, tx, actor.TenantID)
+		if ruleErr != nil {
+			return ruleErr
+		}
 		runNo, numberErr := s.store.NextRunNo(ctx, tx, actor.TenantID, period.ID)
 		if numberErr != nil {
 			return numberErr
 		}
 		run := Run{
 			TenantID: actor.TenantID, ID: runID, PayrollPeriodID: period.ID, RunNo: runNo,
-			RuleSetID: 0, CalculatorVersion: "v1", Status: RunQueued,
+			RuleSetID: ruleSetID, CalculatorVersion: "v1", Status: RunQueued,
 			StartedAt: &now, CreatedByMembershipID: actor.MembershipID,
 		}
 		if createErr := s.store.CreateRun(tx, run); createErr != nil {
+			if store.IsDuplicate(createErr) {
+				// Another calculation took this number first (only possible when the row
+				// lock is unavailable, e.g. outside MySQL); retry with a fresh number.
+				return apperr.New(409, "PAYROLL_RUN_CONFLICT", "Run conflict", "薪酬核算正在被其他请求处理，请稍后重试。")
+			}
 			return createErr
 		}
 		employeeRows := make([]RunEmployee, 0, len(employments))

@@ -14,6 +14,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/secrets"
+	"example.com/aihr/hrms/internal/platform/store"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
 )
@@ -214,6 +215,10 @@ func (s *Service) CreateCycle(ctx context.Context, input CreateCycleInput) (Cycl
 		StartsOn: startsOn, EndsOn: endsOn, Status: CycleDraft}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateCycle(tx, record); createErr != nil {
+			if store.IsDuplicate(createErr) {
+				// Concurrent creation with the same code: report the documented conflict.
+				return apperr.New(409, "PERFORMANCE_CYCLE_EXISTS", "Cycle exists", "绩效周期代码已存在。")
+			}
 			return createErr
 		}
 		return s.recordAudit(ctx, tx, "performance.cycle.create", "performance_cycle", id)

@@ -477,6 +477,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Payroll = payrollService
+	iamService.AddProvisioner(payrollService)
 	payrollHandlers, err := payroll.NewHandlers(payrollService, iamService)
 	if err != nil {
 		return nil, err
