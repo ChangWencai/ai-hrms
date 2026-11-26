@@ -12,9 +12,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"encoding/json"
+
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
+	"example.com/aihr/hrms/internal/platform/types"
 	"gorm.io/gorm"
 )
 
@@ -416,7 +420,8 @@ func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input
 				SourceOffsetEnd:     &offsetEnd,
 				VectorStoreCode:     "mysql",
 				VectorRef:           fmt.Sprintf("doc:%d:chunk:%d", documentID, index),
-				EmbeddingModelCode:  "pending",
+				EmbeddingModelCode:  embeddingModelCodeOf(s.embedding),
+				MetadataJSON:        vectorMetadata(s.embedding, ctx, chunk.Text),
 				Status:              "active",
 			})
 		}
@@ -683,4 +688,28 @@ func encodePrincipal(principalType string, principalID uint64) string {
 	default:
 		return strconv.FormatUint(principalID, 36)
 	}
+}
+
+// vectorMetadata stores the chunk embedding alongside the chunk so retrieval does
+// not recompute it. The vector is a plain float list inside metadata_json.
+func vectorMetadata(provider embedding.Provider, ctx context.Context, text string) types.JSON {
+	if provider == nil {
+		return nil
+	}
+	vector, err := provider.Embed(ctx, text)
+	if err != nil || len(vector) == 0 {
+		return nil
+	}
+	encoded, err := json.Marshal(map[string]any{"vector": vector, "model": provider.ModelCode()})
+	if err != nil {
+		return nil
+	}
+	return types.JSON(encoded)
+}
+
+func embeddingModelCodeOf(provider embedding.Provider) string {
+	if provider == nil {
+		return "pending"
+	}
+	return provider.ModelCode()
 }

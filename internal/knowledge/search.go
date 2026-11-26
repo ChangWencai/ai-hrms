@@ -8,9 +8,12 @@ import (
 	"time"
 	"unicode"
 
+	"encoding/json"
+
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/types"
 )
 
 // viewer carries the ACL principals of the current member.
@@ -275,9 +278,13 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse
 			continue
 		}
 		score := scoreChunk(text, terms)
-		if score > 0 && queryVector != nil && s.embedding != nil {
-			if chunkVector, embedErr := s.embedding.Embed(ctx, text); embedErr == nil {
+		if score > 0 && queryVector != nil {
+			if chunkVector := storedVector(chunk.MetadataJSON); chunkVector != nil {
 				score += 0.5 * embedding.Cosine(queryVector, chunkVector)
+			} else if s.embedding != nil {
+				if chunkVector, embedErr := s.embedding.Embed(ctx, text); embedErr == nil {
+					score += 0.5 * embedding.Cosine(queryVector, chunkVector)
+				}
 			}
 		}
 		if score <= 0 {
@@ -371,4 +378,18 @@ func (s *Service) GetCitation(ctx context.Context, citationID uint64) (Citation,
 		Content:         content,
 		ContentSHA256:   fmt.Sprintf("%x", document.ContentSHA256),
 	}, nil
+}
+
+// storedVector reads a chunk embedding persisted at finalize time.
+func storedVector(metadata types.JSON) []float32 {
+	if len(metadata) == 0 {
+		return nil
+	}
+	var payload struct {
+		Vector []float32 `json:"vector"`
+	}
+	if err := json.Unmarshal(metadata, &payload); err != nil || len(payload.Vector) == 0 {
+		return nil
+	}
+	return payload.Vector
 }
