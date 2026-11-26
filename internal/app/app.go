@@ -18,6 +18,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/performance"
 	"example.com/aihr/hrms/internal/hr/recruitment"
+	"example.com/aihr/hrms/internal/hr/training"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/notification"
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -83,6 +84,8 @@ type App struct {
 	PayrollHandlers      *payroll.Handlers
 	Performance          *performance.Service
 	PerformanceHandlers  *performance.Handlers
+	Training             *training.Service
+	TrainingHandlers     *training.Handlers
 	DevMailer            *iam.DevMailer
 	consumersReady       bool
 	log                  *slog.Logger
@@ -448,6 +451,27 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.PerformanceHandlers = performanceHandlers
 
+	trainingStore, err := training.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the training store")
+	}
+	trainingService, err := training.NewService(training.Options{
+		Store:      trainingStore,
+		Cipher:     cipher,
+		Audit:      auditStore,
+		Employment: employeeService,
+		Log:        log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Training = trainingService
+	trainingHandlers, err := training.NewHandlers(trainingService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.TrainingHandlers = trainingHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -497,6 +521,7 @@ func models() []any {
 	result = append(result, recruitment.Models()...)
 	result = append(result, payroll.Models()...)
 	result = append(result, performance.Models()...)
+	result = append(result, training.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -700,6 +725,16 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Training: courses, sessions and enrollments.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/training/courses", a.TrainingHandlers.ListCourses),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/training/courses", a.TrainingHandlers.CreateCourse),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/training/courses/:courseId/actions/publish", a.TrainingHandlers.PublishCourse),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/training/courses/:courseId/sessions", a.TrainingHandlers.ListSessions),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/training/courses/:courseId/sessions", a.TrainingHandlers.CreateSession),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/training/enrollments", a.TrainingHandlers.ListEnrollments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/training/sessions/:sessionId/enrollments", a.TrainingHandlers.Enroll),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/training/enrollments/:enrollmentId/actions/complete", a.TrainingHandlers.CompleteEnrollment),
 
 		// Performance: cycles, templates, reviews, goals and distribution.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/cycles", a.PerformanceHandlers.ListCycles),

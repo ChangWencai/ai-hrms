@@ -6029,6 +6029,128 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/TrainingCourseCreateRequest"
+  /v1/tenants/{tenantId}/training/courses/{courseId}/actions/publish:
+    post:
+      tags: [training]
+      summary: 发布发布
+      operationId: postTrainingCoursesActionsPublish
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: courseId
+          in: path
+          required: true
+          description: 课程标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/training/courses/{courseId}/sessions:
+    get:
+      tags: [training]
+      summary: 查询场次
+      operationId: getTrainingCoursesSessions
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: courseId
+          in: path
+          required: true
+          description: 课程标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [training]
+      summary: 创建场次
+      operationId: postTrainingCoursesSessions
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: courseId
+          in: path
+          required: true
+          description: 课程标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/training/enrollments:
     get:
       tags: [training]
@@ -6055,6 +6177,93 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/training/enrollments/{enrollmentId}/actions/complete:
+    post:
+      tags: [training]
+      summary: 完成完成
+      operationId: postTrainingEnrollmentsActionsComplete
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: enrollmentId
+          in: path
+          required: true
+          description: 报名标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/training/sessions/{sessionId}/enrollments:
+    post:
+      tags: [training]
+      summary: 创建报名
+      operationId: postTrainingSessionsEnrollments
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: sessionId
+          in: path
+          required: true
+          description: 场次标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
         "429":
           $ref: "#/components/responses/TooManyRequests"
         "503":

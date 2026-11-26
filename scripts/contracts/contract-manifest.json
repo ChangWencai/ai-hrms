@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 163,
+    "routesTotal": 168,
     "routesFromTable": 89,
-    "routesFromProse": 74,
+    "routesFromProse": 79,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -2194,6 +2194,48 @@
       ]
     },
     {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/training/courses/{courseId}/actions/publish",
+      "operationId": "postTrainingCoursesActionsPublish",
+      "tag": "training",
+      "summary": "发布发布",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/training/courses/{courseId}/sessions",
+      "operationId": "getTrainingCoursesSessions",
+      "tag": "training",
+      "summary": "查询场次",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/training/courses/{courseId}/sessions",
+      "operationId": "postTrainingCoursesSessions",
+      "tag": "training",
+      "summary": "创建场次",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
       "method": "GET",
       "path": "/v1/tenants/{tenantId}/training/enrollments",
       "operationId": "listTrainingEnrollments",
@@ -2205,6 +2247,34 @@
       "ifMatch": false,
       "successStatuses": [
         200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/training/enrollments/{enrollmentId}/actions/complete",
+      "operationId": "postTrainingEnrollmentsActionsComplete",
+      "tag": "training",
+      "summary": "完成完成",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/training/sessions/{sessionId}/enrollments",
+      "operationId": "postTrainingSessionsEnrollments",
+      "tag": "training",
+      "summary": "创建报名",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
       ]
     },
     {
