@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 169,
+    "routesTotal": 170,
     "routesFromTable": 89,
-    "routesFromProse": 80,
+    "routesFromProse": 81,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -259,6 +259,20 @@
       "ifMatch": false,
       "successStatuses": [
         202
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/guardrails",
+      "operationId": "listAiGuardrailEvents",
+      "tag": "ai",
+      "summary": "查询护栏事件",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {
