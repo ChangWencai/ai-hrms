@@ -145,13 +145,13 @@ flowchart LR
 | 绩效 | `GET/POST /performance/cycles`、`GET/POST /performance/reviews` | 周期和评价流程 |
 | 培训 | `GET/POST /training/courses`、`GET /training/enrollments` | 课程与报名 |
 | Workflow | `GET /workflows/instances/{id}`、`GET /workflows/tasks`、`POST /workflows/tasks/{id}:act` | 查询流程并处理待办 |
-| 知识库 | `GET/POST /knowledge/bases`、`POST /knowledge/documents:upload`、`POST /knowledge/documents/{documentId}:finalize`、`PUT /knowledge/documents/{documentId}/acl`、`POST /knowledge/search` | 知识库、上传、ACL、生效与权限内检索 |
+| 知识库 | `GET/POST /knowledge/bases`、`GET /knowledge/documents`、`POST /knowledge/documents:upload`、`POST /knowledge/documents/{documentId}/actions/finalize`、`GET /knowledge/documents/{documentId}`、`PUT /knowledge/documents/{documentId}/acl`、`POST /knowledge/search`、`GET /knowledge/citations/{citationId}`、`PUT /files/{fileObjectId}/content` | 知识库、上传与定稿、ACL、生效与权限内检索 |
 | AI | `/ai/conversations`、`/ai/runs`、`/ai/memory` | 会话、Agent Run 和用户偏好记忆 |
 | 分析 | `GET /analytics/catalog`、`POST /analytics/queries` | 固定指标目录及授权范围聚合 |
 
 除本人自助 API 外，含员工、候选人和薪酬资源的接口都执行对象级与字段级权限校验。列表接口不能通过任意员工 ID 参数绕过服务端数据范围。
 
-**自定义动作路径的实现说明。** 表中 `{id}:action` 形式表示对资源执行受控动作。当前 Go 路由框架只支持路径段开头的参数，因此当动作跟在参数段之后时，实现统一使用 `/{id}/actions/{action}` 形式，例如 `POST /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/withdraw`、`POST /v1/workflows/tasks/{taskId}/actions/act`、`POST /v1/ai/runs/{runId}/actions/cancel`。动作语义、请求体、幂等与版本校验要求与表中定义一致；路径段内为静态资源名的动作（例如 `/leave-applications:preview`）保持原形式。
+**自定义动作路径的实现说明。** 表中 `{id}:action` 形式表示对资源执行受控动作。当前 Go 路由框架只支持路径段开头的参数，因此当动作跟在参数段之后时，实现统一使用 `/{id}/actions/{action}` 形式，例如 `POST /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/withdraw`、`POST /v1/tenants/{tenantId}/knowledge/documents/{documentId}/actions/finalize`、`POST /v1/workflows/tasks/{taskId}/actions/act`、`POST /v1/ai/runs/{runId}/actions/cancel`。动作语义、请求体、幂等与版本校验要求与表中定义一致；路径段内为静态资源名的动作（例如 `/leave-applications:preview`）保持原形式。
 
 员工档案以 `employeeId` 标识自然人，不能隐式选取“主用工关系”。个人级详情 `GET /employees/{employeeId}` 返回人员资料和有效用工关系列表；员工编号、法人主体、部门、岗位及入职日期等关系级字段只在请求带 `employmentId` 时返回，例如 `GET /employees/{employeeId}?employmentId={employmentId}`。`GET /employees` 的目录行以用工关系为单位，同一自然人可能对应多行，每行携带 `employeeId` 与 `employmentId`。员工有多个有效用工关系时，自助业务在提交前要求本人选择，用于审批的经理关系也从所选用工关系的有效主任职记录解析。`EmploymentSummary.isPrimary` 不属于数据库字段，响应不暴露该字段。日期字段使用 `YYYY-MM-DD`，`hiredOn` 对应 `employments.hired_on`，不转成时间戳。`genderCode` 是可选字段，只有字段授权通过时才返回。
 
@@ -369,6 +369,8 @@ data: {"requestId":"apr_01...","confirmationToken":"one-time-secret","actionHash
 大文件使用对象存储直传流程。`POST /knowledge/documents:upload` 接收 `knowledgeBaseId`、标题、可见范围、分类、生效日期和文件元数据，创建文档草稿及上传会话。响应同时返回 `documentId`、`fileObjectId`、短时上传 URL、过期时间和必需请求头。客户端直传对象存储后调用 `POST /knowledge/documents/{documentId}:finalize`，提交内容 SHA-256、MIME 类型和大小。服务端校验文件元数据与对象内容一致后，将文档置为 `queued` 并启动隔离解析和索引任务，返回 `202 Accepted`。失败的 finalize 可用同一幂等键安全重试。
 
 文档 ACL 通过 `PUT /knowledge/documents/{documentId}/acl` 完整替换，主体为成员、角色或部门及只读权限。更新 ACL 时增加权限版本并立即使旧引用失效。`GET /knowledge/documents/{documentId}` 返回文档版本、处理状态、生效期和当前用户可用动作。
+
+内嵌开发配置没有对象存储，上传地址指回 API 自身的 `PUT /files/{fileObjectId}/content`：上传会话在 `requiredHeaders` 中返回短时 `X-Upload-Token`，服务端校验令牌、大小与内容哈希后才落盘，`finalize` 再次校验哈希、MIME 与大小一致。P0 在 `finalize` 请求内同步完成文本切分、加密与索引（返回 `202` 与 `processingStatus=indexed`），解析失败返回明确错误码；接入隔离解析 Worker 后改为异步索引。
 
 `POST /knowledge/search` 接收 `query`、可选 `knowledgeBaseIds` 和 `topK`。租户、成员 ACL、文档状态、生效期和分类过滤由服务端强制追加。返回内容含 `citationId`、文档标题、版本、页码及有限的引用片段。打开引用需调用 `GET /knowledge/citations/{citationId}`，服务端再次授权。
 

@@ -32,6 +32,7 @@ type Config struct {
 	MySQLPassword          string
 	MySQLDatabase          string
 	SQLitePath             string
+	StorageDir             string
 	CacheDriver            string
 	RedisAddress           string
 	RedisPassword          string
@@ -120,6 +121,7 @@ func FromEnvironment(worker bool) (Config, error) {
 		MySQLUser:     user,
 		MySQLDatabase: value("HR_MYSQL_DATABASE", "hrms"),
 		SQLitePath:    value("HR_SQLITE_PATH", ".local/hrms.db"),
+		StorageDir:    value("HR_STORAGE_DIR", ".local/storage"),
 		CacheDriver:   strings.ToLower(value("HR_CACHE_DRIVER", DriverRedis)),
 		RedisAddress:  value("HR_REDIS_ADDR", "127.0.0.1:16379"),
 		BrokerDriver:  strings.ToLower(value("HR_BROKER_DRIVER", DriverNATS)),

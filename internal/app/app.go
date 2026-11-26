@@ -13,9 +13,11 @@ import (
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
+	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/auth"
+	"example.com/aihr/hrms/internal/platform/blob"
 	"example.com/aihr/hrms/internal/platform/config"
 	"example.com/aihr/hrms/internal/platform/guard"
 	"example.com/aihr/hrms/internal/platform/httpx"
@@ -61,6 +63,8 @@ type App struct {
 	EmployeeHandlers   *employee.Handlers
 	Attendance         *attendance.Service
 	AttendanceHandlers *attendance.Handlers
+	Knowledge          *knowledge.Service
+	KnowledgeHandlers  *knowledge.Handlers
 	DevMailer          *iam.DevMailer
 	consumersReady     bool
 	log                *slog.Logger
@@ -270,6 +274,37 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	application.Attendance = attendanceService
 	iamService.AddProvisioner(attendanceService)
 
+	blobStore, err := blob.NewFSStore(cfg.StorageDir)
+	if err != nil {
+		return nil, err
+	}
+	knowledgeStore, err := knowledge.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the knowledge store")
+	}
+	knowledgeService, err := knowledge.NewService(knowledge.Options{
+		Store:          knowledgeStore,
+		Cipher:         cipher,
+		Blob:           blobStore,
+		Outbox:         outboxWriter,
+		Audit:          auditStore,
+		Identity:       iamService,
+		Employment:     employeeService,
+		Org:            orgService,
+		UploadTTL:      cfg.ObjectStore.UploadTTL,
+		MaxUploadBytes: 10 << 20,
+		Log:            log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Knowledge = knowledgeService
+	knowledgeHandlers, err := knowledge.NewHandlers(knowledgeService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.KnowledgeHandlers = knowledgeHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -313,6 +348,7 @@ func models() []any {
 	result = append(result, workflow.Models()...)
 	result = append(result, employee.Models()...)
 	result = append(result, attendance.Models()...)
+	result = append(result, knowledge.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -497,6 +533,18 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Knowledge bases, documents, ACL and search.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/bases", a.KnowledgeHandlers.ListBases),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/bases", a.KnowledgeHandlers.CreateBase),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/documents", a.KnowledgeHandlers.ListDocuments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/documents:upload", a.KnowledgeHandlers.UploadDocument),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/documents/:documentId", a.KnowledgeHandlers.GetDocument),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/finalize", a.KnowledgeHandlers.FinalizeDocument),
+		tenant(http.MethodPut, "/v1/tenants/:tenantId/knowledge/documents/:documentId/acl", a.KnowledgeHandlers.ReplaceACL),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/search", a.KnowledgeHandlers.Search),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/citations/:citationId", a.KnowledgeHandlers.GetCitation),
+		tenant(http.MethodPut, "/v1/tenants/:tenantId/files/:fileObjectId/content", a.KnowledgeHandlers.StoreFileContent),
 
 		// Workflow tasks, instances and templates.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/tasks", a.WorkflowHandlers.ListTasks),
