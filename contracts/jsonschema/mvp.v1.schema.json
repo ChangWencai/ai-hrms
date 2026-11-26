@@ -1,0 +1,488 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.aihr.example/events/mvp.v1.schema.json",
+  "$defs": {
+    "cloudEventV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "specversion",
+        "id",
+        "source",
+        "type",
+        "time",
+        "datacontenttype",
+        "tenantid",
+        "aggregateversion",
+        "eventversion",
+        "data"
+      ],
+      "properties": {
+        "specversion": {
+          "const": "1.0"
+        },
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subject": {
+          "type": "string"
+        },
+        "time": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "datacontenttype": {
+          "const": "application/json"
+        },
+        "tenantid": {
+          "type": "string",
+          "minLength": 1
+        },
+        "correlationid": {
+          "type": "string"
+        },
+        "causationid": {
+          "type": "string"
+        },
+        "aggregateversion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "eventversion": {
+          "const": 1
+        },
+        "data": {
+          "type": "object"
+        }
+      }
+    },
+    "leaveApplicationSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "leaveApplicationId",
+        "employeeId",
+        "status",
+        "submittedAt"
+      ],
+      "properties": {
+        "leaveApplicationId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "employeeId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "const": "submitted"
+        },
+        "submittedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "workflowInstanceStartedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "workflowInstanceId",
+        "subjectType",
+        "subjectId",
+        "workflowVersionId",
+        "status",
+        "startedAt"
+      ],
+      "properties": {
+        "workflowInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subjectType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflowVersionId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "const": "running"
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "workflowTaskAssignedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "taskId",
+        "workflowInstanceId",
+        "assigneeMembershipId",
+        "assignedAt"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflowInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "assigneeMembershipId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "dueAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "assignedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "workflowTaskCompletedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "taskId",
+        "workflowInstanceId",
+        "actionCode",
+        "taskStatus",
+        "instanceStatus",
+        "completedAt"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "workflowInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "actionCode": {
+          "enum": [
+            "approve",
+            "reject"
+          ]
+        },
+        "taskStatus": {
+          "enum": [
+            "approved",
+            "rejected"
+          ]
+        },
+        "instanceStatus": {
+          "enum": [
+            "running",
+            "completed",
+            "rejected",
+            "cancelled"
+          ]
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "workflowInstanceCompletedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "workflowInstanceId",
+        "subjectType",
+        "subjectId",
+        "status",
+        "completedAt"
+      ],
+      "properties": {
+        "workflowInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subjectType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "const": "completed"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "workflowInstanceRejectedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "workflowInstanceId",
+        "subjectType",
+        "subjectId",
+        "status",
+        "rejectedAt"
+      ],
+      "properties": {
+        "workflowInstanceId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subjectType": {
+          "type": "string",
+          "minLength": 1
+        },
+        "subjectId": {
+          "type": "string",
+          "minLength": 1
+        },
+        "status": {
+          "const": "rejected"
+        },
+        "rejectedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "leaveApplicationWithdrawnV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "leaveApplicationId",
+        "withdrawnByMembershipId",
+        "status",
+        "withdrawnAt"
+      ],
+      "properties": {
+        "leaveApplicationId": {
+          "type": "string"
+        },
+        "withdrawnByMembershipId": {
+          "type": "string"
+        },
+        "status": {
+          "const": "withdrawn"
+        },
+        "withdrawnAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "employmentStartedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "employeeId",
+        "employmentId",
+        "effectiveAt"
+      ],
+      "properties": {
+        "employeeId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "effectiveAt": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "employmentEndedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "employeeId",
+        "employmentId",
+        "effectiveAt"
+      ],
+      "properties": {
+        "employeeId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "effectiveAt": {
+          "type": "string",
+          "format": "date"
+        }
+      }
+    },
+    "aiRunAwaitingConfirmationV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "runId",
+        "requestId",
+        "expiresAt"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "requestId": {
+          "type": "string"
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "aiRunCompletedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "runId",
+        "resultMessageId",
+        "status",
+        "completedAt"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "resultMessageId": {
+          "type": "string"
+        },
+        "status": {
+          "const": "succeeded"
+        },
+        "completedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "aiRunRejectedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "runId",
+        "decisionType",
+        "rejectedAt"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "decisionType": {
+          "enum": [
+            "user_confirmation",
+            "workflow_approval"
+          ]
+        },
+        "resultMessageId": {
+          "type": "string"
+        },
+        "rejectedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "aiRunFailedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "runId",
+        "errorCode",
+        "failedAt"
+      ],
+      "properties": {
+        "runId": {
+          "type": "string"
+        },
+        "errorCode": {
+          "type": "string"
+        },
+        "failedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "knowledgeDocumentIndexedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "documentId",
+        "documentVersion",
+        "indexStatus",
+        "indexedAt"
+      ],
+      "properties": {
+        "documentId": {
+          "type": "string"
+        },
+        "documentVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "indexStatus": {
+          "const": "ready"
+        },
+        "indexedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    },
+    "knowledgeDocumentAccessRevokedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "documentId",
+        "documentVersion",
+        "permissionVersion",
+        "revokedAt"
+      ],
+      "properties": {
+        "documentId": {
+          "type": "string"
+        },
+        "documentVersion": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "permissionVersion": {
+          "type": "string"
+        },
+        "revokedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

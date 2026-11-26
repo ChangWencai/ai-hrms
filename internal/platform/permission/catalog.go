@@ -1,0 +1,307 @@
+// Package permission defines the platform permission catalog and the default
+// role templates. Codes are stable identifiers; role templates only describe
+// default working scopes and never replace server-side authorization.
+package permission
+
+// Code is a stable permission identifier.
+type Code string
+
+// Permission codes used by the MVP surface.
+const (
+	TenantSettingsRead  Code = "tenant.settings.read"
+	TenantSettingsWrite Code = "tenant.settings.write"
+	TenantMemberRead    Code = "tenant.member.read"
+	TenantMemberWrite   Code = "tenant.member.write"
+	TenantRoleRead      Code = "tenant.role.read"
+	TenantRoleWrite     Code = "tenant.role.write"
+	TenantAuditRead     Code = "tenant.audit.read"
+	TenantAIConfigRead  Code = "tenant.ai_config.read"
+	TenantAIConfigWrite Code = "tenant.ai_config.write"
+
+	PlatformTenantRead   Code = "platform.tenant.read"
+	PlatformTenantManage Code = "platform.tenant.manage"
+	PlatformUsageRead    Code = "platform.usage.read"
+
+	OrgLegalEntityRead  Code = "org.legal_entity.read"
+	OrgLegalEntityWrite Code = "org.legal_entity.write"
+	OrgDepartmentRead   Code = "org.department.read"
+	OrgDepartmentWrite  Code = "org.department.write"
+	OrgPositionRead     Code = "org.position.read"
+	OrgPositionWrite    Code = "org.position.write"
+	OrgJobLevelRead     Code = "org.job_level.read"
+	OrgJobLevelWrite    Code = "org.job_level.write"
+
+	EmployeeProfileRead     Code = "employee.profile.read"
+	EmployeeProfileWrite    Code = "employee.profile.write"
+	EmployeeSelfRead        Code = "employee.self.read"
+	EmployeePhoneRead       Code = "employee.phone.read"
+	EmployeeSensitiveRead   Code = "employee.sensitive.read"
+	EmployeeDocumentRead    Code = "employee.document.read"
+	EmployeeLifecycleRead   Code = "employee.lifecycle.read"
+	EmployeeLifecycleManage Code = "employee.lifecycle.manage"
+	EmployeeContractRead    Code = "employee.contract.read"
+	EmployeeContractWrite   Code = "employee.contract.write"
+
+	RecruitmentRequisitionRead  Code = "recruitment.requisition.read"
+	RecruitmentRequisitionWrite Code = "recruitment.requisition.write"
+	RecruitmentCandidateRead    Code = "recruitment.candidate.read"
+	RecruitmentCandidateWrite   Code = "recruitment.candidate.write"
+
+	AttendancePolicyRead     Code = "attendance.policy.read"
+	AttendancePolicyWrite    Code = "attendance.policy.write"
+	AttendanceRecordRead     Code = "attendance.record.read"
+	AttendanceLeaveTypeRead  Code = "attendance.leave_type.read"
+	AttendanceLeaveTypeWrite Code = "attendance.leave_type.write"
+	AttendanceLeaveRead      Code = "attendance.leave.read"
+	AttendanceLeaveReadSelf  Code = "attendance.leave.read_self"
+	AttendanceLeaveCreate    Code = "attendance.leave.create_self"
+	AttendanceLeaveApprove   Code = "attendance.leave.approve"
+	AttendanceBalanceManage  Code = "attendance.leave.balance.manage"
+
+	WorkflowTemplateRead  Code = "workflow.template.read"
+	WorkflowTemplateWrite Code = "workflow.template.write"
+	WorkflowInstanceRead  Code = "workflow.instance.read"
+	WorkflowTaskRead      Code = "workflow.task.read"
+	WorkflowStartRecover  Code = "workflow.start.recover"
+
+	KnowledgeBaseRead      Code = "knowledge.base.read"
+	KnowledgeBaseWrite     Code = "knowledge.base.write"
+	KnowledgeDocumentRead  Code = "knowledge.document.read"
+	KnowledgeDocumentWrite Code = "knowledge.document.write"
+
+	AIUse        Code = "ai.use"
+	AIAuditRead  Code = "ai.audit.read"
+	AIMemorySelf Code = "ai.memory.manage"
+
+	AnalyticsMetricRead Code = "analytics.metric.read"
+
+	PayrollRecordRead  Code = "payroll.record.read"
+	PayrollPayslipSelf Code = "payroll.payslip.read_self"
+	PayrollManage      Code = "payroll.manage"
+
+	PerformanceReviewRead  Code = "performance.review.read"
+	PerformanceReviewWrite Code = "performance.review.write"
+	TrainingCourseRead     Code = "training.course.read"
+	TrainingCourseWrite    Code = "training.course.write"
+
+	NotificationRead Code = "notification.read"
+)
+
+// Definition describes one catalog entry published by the platform.
+type Definition struct {
+	Code         Code
+	Resource     string
+	Action       string
+	Description  string
+	TenantManage bool
+}
+
+// Catalog is the platform permission catalog. Ordering is stable.
+var Catalog = []Definition{
+	{TenantSettingsRead, "tenant.settings", "read", "读取企业设置", true},
+	{TenantSettingsWrite, "tenant.settings", "write", "维护企业设置", true},
+	{TenantMemberRead, "tenant.member", "read", "查看企业成员", true},
+	{TenantMemberWrite, "tenant.member", "write", "邀请、停用成员并分配角色", true},
+	{TenantRoleRead, "tenant.role", "read", "查看角色与数据范围", true},
+	{TenantRoleWrite, "tenant.role", "write", "维护角色、权限与数据范围", true},
+	{TenantAuditRead, "tenant.audit", "read", "查询脱敏审计摘要", true},
+	{TenantAIConfigRead, "tenant.ai_config", "read", "查看 AI 配置", true},
+	{TenantAIConfigWrite, "tenant.ai_config", "write", "维护 AI 模型配置与开关", true},
+	{PlatformTenantRead, "platform.tenant", "read", "查看租户状态", false},
+	{PlatformTenantManage, "platform.tenant", "manage", "管理租户生命周期", false},
+	{PlatformUsageRead, "platform.usage", "read", "查看平台用量", false},
+	{OrgLegalEntityRead, "org.legal_entity", "read", "查看法人主体", true},
+	{OrgLegalEntityWrite, "org.legal_entity", "write", "维护法人主体", true},
+	{OrgDepartmentRead, "org.department", "read", "查看组织部门", true},
+	{OrgDepartmentWrite, "org.department", "write", "维护组织部门", true},
+	{OrgPositionRead, "org.position", "read", "查看岗位目录", true},
+	{OrgPositionWrite, "org.position", "write", "维护岗位目录", true},
+	{OrgJobLevelRead, "org.job_level", "read", "查看职级目录", true},
+	{OrgJobLevelWrite, "org.job_level", "write", "维护职级目录", true},
+	{EmployeeProfileRead, "employee.profile", "read", "查看员工档案", true},
+	{EmployeeProfileWrite, "employee.profile", "write", "维护员工档案", true},
+	{EmployeeSelfRead, "employee.self", "read", "查看本人档案", false},
+	{EmployeePhoneRead, "employee.phone", "read", "查看员工联系电话", true},
+	{EmployeeSensitiveRead, "employee.sensitive", "read", "查看加密敏感档案字段", true},
+	{EmployeeDocumentRead, "employee.document", "read", "查看员工合同与附件", true},
+	{EmployeeLifecycleRead, "employee.lifecycle", "read", "查看入转离办理", true},
+	{EmployeeLifecycleManage, "employee.lifecycle", "manage", "办理员工入转离", true},
+	{EmployeeContractRead, "employee.contract", "read", "查看合同", true},
+	{EmployeeContractWrite, "employee.contract", "write", "维护合同", true},
+	{RecruitmentRequisitionRead, "recruitment.requisition", "read", "查看招聘需求", true},
+	{RecruitmentRequisitionWrite, "recruitment.requisition", "write", "维护招聘需求", true},
+	{RecruitmentCandidateRead, "recruitment.candidate", "read", "查看候选人", true},
+	{RecruitmentCandidateWrite, "recruitment.candidate", "write", "维护候选人", true},
+	{AttendancePolicyRead, "attendance.policy", "read", "查看考勤规则", true},
+	{AttendancePolicyWrite, "attendance.policy", "write", "维护考勤规则", true},
+	{AttendanceRecordRead, "attendance.record", "read", "查看考勤记录", true},
+	{AttendanceLeaveTypeRead, "attendance.leave_type", "read", "查看假期类型", true},
+	{AttendanceLeaveTypeWrite, "attendance.leave_type", "write", "维护假期类型", true},
+	{AttendanceLeaveRead, "attendance.leave", "read", "查看授权范围请假", true},
+	{AttendanceLeaveReadSelf, "attendance.leave", "read_self", "查看本人假期余额与申请", false},
+	{AttendanceLeaveCreate, "attendance.leave", "create_self", "预览和提交本人请假", false},
+	{AttendanceLeaveApprove, "attendance.leave", "approve", "处理受派请假审批", true},
+	{AttendanceBalanceManage, "attendance.leave.balance", "manage", "授予或调整假期额度", true},
+	{WorkflowTemplateRead, "workflow.template", "read", "查看流程模板", true},
+	{WorkflowTemplateWrite, "workflow.template", "write", "维护流程模板", true},
+	{WorkflowInstanceRead, "workflow.instance", "read", "查看流程实例", true},
+	{WorkflowTaskRead, "workflow.task", "read", "查看待办任务", true},
+	{WorkflowStartRecover, "workflow.start", "recover", "重试流程启动", true},
+	{KnowledgeBaseRead, "knowledge.base", "read", "查看知识库", true},
+	{KnowledgeBaseWrite, "knowledge.base", "write", "维护知识库", true},
+	{KnowledgeDocumentRead, "knowledge.document", "read", "检索并阅读授权知识文档", true},
+	{KnowledgeDocumentWrite, "knowledge.document", "write", "上传、发布和撤权知识文档", true},
+	{AIUse, "ai", "use", "使用 AI 工作台", true},
+	{AIAuditRead, "ai.audit", "read", "查看 AI 运行审计", true},
+	{AIMemorySelf, "ai.memory", "manage", "管理本人偏好记忆", false},
+	{AnalyticsMetricRead, "analytics.metric", "read", "查询授权指标", true},
+	{PayrollRecordRead, "payroll.record", "read", "查看薪酬档案与核算", true},
+	{PayrollPayslipSelf, "payroll.payslip", "read_self", "查看本人工资单", false},
+	{PayrollManage, "payroll", "manage", "维护薪酬与核算", true},
+	{PerformanceReviewRead, "performance.review", "read", "查看绩效评价", true},
+	{PerformanceReviewWrite, "performance.review", "write", "维护绩效评价", true},
+	{TrainingCourseRead, "training.course", "read", "查看培训课程", true},
+	{TrainingCourseWrite, "training.course", "write", "维护培训课程", true},
+	{NotificationRead, "notification", "read", "查看本人通知", false},
+}
+
+var byCode = func() map[Code]Definition {
+	result := make(map[Code]Definition, len(Catalog))
+	for _, definition := range Catalog {
+		result[definition.Code] = definition
+	}
+	return result
+}()
+
+// Lookup returns the catalog definition for a code.
+func Lookup(code Code) (Definition, bool) {
+	definition, ok := byCode[code]
+	return definition, ok
+}
+
+// Codes returns every catalog code in catalog order.
+func Codes() []Code {
+	result := make([]Code, 0, len(Catalog))
+	for _, definition := range Catalog {
+		result = append(result, definition.Code)
+	}
+	return result
+}
+
+// TenantManageableCodes lists permission codes a tenant administrator may grant.
+func TenantManageableCodes() []Code {
+	result := make([]Code, 0, len(Catalog))
+	for _, definition := range Catalog {
+		if definition.TenantManage {
+			result = append(result, definition.Code)
+		}
+	}
+	return result
+}
+
+// DataScope describes the row-level range granted to a role.
+type DataScope string
+
+// String renders the scope value.
+func (d DataScope) String() string { return string(d) }
+
+const (
+	ScopeSelf         DataScope = "self"
+	ScopeDepartment   DataScope = "department"
+	ScopeOrganization DataScope = "organization"
+	ScopeTenant       DataScope = "tenant"
+)
+
+// RoleTemplate defines a default tenant role.
+type RoleTemplate struct {
+	Code        string
+	Name        string
+	Description string
+	Permissions []Code
+	DataScopes  map[string]DataScope
+}
+
+// DataScopeResourceEmployee is the default data-scoped resource code.
+const DataScopeResourceEmployee = "employee"
+
+// RoleTemplates are created for every tenant on registration.
+var RoleTemplates = []RoleTemplate{
+	{
+		Code: "owner", Name: "企业所有者", Description: "租户所有者，拥有全部租户管理能力",
+		Permissions: TenantManageableCodes(),
+		DataScopes:  map[string]DataScope{DataScopeResourceEmployee: ScopeTenant},
+	},
+	{
+		Code: "tenant_admin", Name: "企业管理员", Description: "负责企业日常配置与成员管理",
+		Permissions: []Code{
+			TenantSettingsRead, TenantSettingsWrite, TenantMemberRead, TenantMemberWrite,
+			TenantRoleRead, TenantRoleWrite, TenantAuditRead, TenantAIConfigRead, TenantAIConfigWrite,
+			OrgLegalEntityRead, OrgLegalEntityWrite, OrgDepartmentRead, OrgDepartmentWrite,
+			OrgPositionRead, OrgPositionWrite, OrgJobLevelRead, OrgJobLevelWrite,
+			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage,
+			AttendancePolicyRead, AttendancePolicyWrite, AttendanceLeaveTypeRead, AttendanceLeaveTypeWrite,
+			AttendanceLeaveRead, AttendanceRecordRead,
+			WorkflowTemplateRead, WorkflowTemplateWrite, WorkflowInstanceRead, WorkflowTaskRead,
+			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
+			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
+		},
+		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeTenant},
+	},
+	{
+		Code: "hr_admin", Name: "HR 管理员", Description: "负责员工、组织、假勤与知识库业务",
+		Permissions: []Code{
+			TenantSettingsRead, TenantMemberRead, TenantAuditRead,
+			OrgLegalEntityRead, OrgDepartmentRead, OrgDepartmentWrite, OrgPositionRead, OrgPositionWrite,
+			OrgJobLevelRead, OrgJobLevelWrite,
+			EmployeeProfileRead, EmployeeProfileWrite, EmployeePhoneRead, EmployeeSensitiveRead,
+			EmployeeDocumentRead, EmployeeLifecycleRead, EmployeeLifecycleManage,
+			EmployeeContractRead, EmployeeContractWrite,
+			RecruitmentRequisitionRead, RecruitmentRequisitionWrite, RecruitmentCandidateRead, RecruitmentCandidateWrite,
+			AttendancePolicyRead, AttendanceRecordRead, AttendanceLeaveTypeRead, AttendanceLeaveTypeWrite,
+			AttendanceLeaveRead, AttendanceLeaveApprove, AttendanceBalanceManage,
+			WorkflowTemplateRead, WorkflowInstanceRead, WorkflowTaskRead, WorkflowStartRecover,
+			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
+			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
+		},
+		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeTenant},
+	},
+	{
+		Code: "hr_specialist", Name: "HR 专员", Description: "按授权范围办理具体 HR 业务",
+		Permissions: []Code{
+			OrgDepartmentRead, OrgPositionRead,
+			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage, EmployeeDocumentRead,
+			AttendanceRecordRead, AttendanceLeaveRead, AttendanceLeaveApprove,
+			WorkflowInstanceRead, WorkflowTaskRead,
+			KnowledgeDocumentRead, AIUse, NotificationRead,
+		},
+		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeDepartment},
+	},
+	{
+		Code: "manager", Name: "部门经理", Description: "管理授权团队并处理受派审批",
+		Permissions: []Code{
+			OrgDepartmentRead, EmployeeProfileRead, EmployeePhoneRead,
+			AttendanceRecordRead, AttendanceLeaveRead, AttendanceLeaveApprove,
+			WorkflowInstanceRead, WorkflowTaskRead, KnowledgeDocumentRead,
+			AnalyticsMetricRead, AIUse, NotificationRead,
+		},
+		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeDepartment},
+	},
+	{
+		Code: "employee", Name: "普通员工", Description: "本人档案、假勤与自助服务",
+		Permissions: []Code{
+			EmployeeSelfRead, AttendanceLeaveReadSelf, AttendanceLeaveCreate, AttendanceLeaveRead,
+			PayrollPayslipSelf, KnowledgeDocumentRead, WorkflowTaskRead, AIMemorySelf, AIUse, NotificationRead,
+		},
+		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeSelf},
+	},
+}
+
+// TemplateByCode returns a role template by stable code.
+func TemplateByCode(code string) (RoleTemplate, bool) {
+	for _, template := range RoleTemplates {
+		if template.Code == code {
+			return template, true
+		}
+	}
+	return RoleTemplate{}, false
+}

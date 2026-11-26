@@ -1,0 +1,2581 @@
+{
+  "$comment": "契约基线清单：由 docs/ai-native-hr/API_DESIGN.md 提取，供 scripts/contracts/check.mjs 比对。请勿手工放宽。",
+  "generatedFrom": "docs/ai-native-hr/API_DESIGN.md",
+  "openapi": {
+    "file": "contracts/openapi.yaml",
+    "companion": "contracts/openapi.json",
+    "version": "3.1.0",
+    "servers": [
+      "https://api.aihr.example"
+    ],
+    "securitySchemes": [
+      "BearerAuth",
+      "PlatformBearerAuth"
+    ]
+  },
+  "counts": {
+    "routesTotal": 112,
+    "routesFromTable": 110,
+    "routesFromProse": 2,
+    "events": 15,
+    "protoServices": 4,
+    "protoMethods": 11,
+    "protoMessages": 23
+  },
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/v1/session",
+      "operationId": "getSession",
+      "tag": "session",
+      "summary": "查看当前用户与活动成员关系",
+      "source": "table",
+      "domain": "当前身份",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenant-registrations",
+      "operationId": "registerTenant",
+      "tag": "tenant",
+      "summary": "创建租户及首位所有者",
+      "source": "table",
+      "domain": "企业注册与认证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/login",
+      "operationId": "login",
+      "tag": "session",
+      "summary": "登录并获取会话令牌",
+      "source": "table",
+      "domain": "企业注册与认证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/refresh",
+      "operationId": "refreshSession",
+      "tag": "session",
+      "summary": "轮换 refresh token 并刷新令牌",
+      "source": "table",
+      "domain": "企业注册与认证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/logout",
+      "operationId": "logout",
+      "tag": "session",
+      "summary": "撤销当前 refresh token",
+      "source": "table",
+      "domain": "企业注册与认证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        204
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/email-verifications",
+      "operationId": "requestEmailVerification",
+      "tag": "session",
+      "summary": "请求对受邀邮箱发送一次性验证码",
+      "source": "table",
+      "domain": "身份验证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        202
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/email-verifications:confirm",
+      "operationId": "confirmEmailVerification",
+      "tag": "session",
+      "summary": "验证并绑定受邀邮箱身份",
+      "source": "table",
+      "domain": "身份验证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/tenant",
+      "operationId": "switchTenant",
+      "tag": "session",
+      "summary": "切换并验证活动租户成员关系",
+      "source": "table",
+      "domain": "租户切换",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/memberships",
+      "operationId": "listMemberships",
+      "tag": "membership",
+      "summary": "查询租户成员",
+      "source": "table",
+      "domain": "成员",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/invitations",
+      "operationId": "createInvitation",
+      "tag": "membership",
+      "summary": "邀请成员加入租户",
+      "source": "table",
+      "domain": "成员",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/invitations/{invitationId}:accept",
+      "operationId": "acceptInvitation",
+      "tag": "membership",
+      "summary": "接受邀请并建立成员关系",
+      "source": "table",
+      "domain": "成员",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/permissions",
+      "operationId": "listPermissions",
+      "tag": "role",
+      "summary": "查询平台发布的权限目录",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/roles",
+      "operationId": "listRoles",
+      "tag": "role",
+      "summary": "查询租户角色",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/roles",
+      "operationId": "createRole",
+      "tag": "role",
+      "summary": "创建自定义角色",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/roles/{roleId}",
+      "operationId": "getRole",
+      "tag": "role",
+      "summary": "查询角色详情",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/roles/{roleId}",
+      "operationId": "updateRole",
+      "tag": "role",
+      "summary": "更新角色名称与描述",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/tenants/{tenantId}/roles/{roleId}/permissions",
+      "operationId": "replaceRolePermissions",
+      "tag": "role",
+      "summary": "完整替换角色授权集合",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/tenants/{tenantId}/roles/{roleId}/data-scopes",
+      "operationId": "replaceRoleDataScopes",
+      "tag": "role",
+      "summary": "完整替换角色数据范围规则",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/tenants/{tenantId}/memberships/{membershipId}/roles",
+      "operationId": "replaceMembershipRoles",
+      "tag": "role",
+      "summary": "完整替换成员角色集合并递增策略版本",
+      "source": "table",
+      "domain": "角色与权限",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/settings",
+      "operationId": "getTenantSettings",
+      "tag": "settings",
+      "summary": "查询租户常规设置",
+      "source": "table",
+      "domain": "租户设置",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/settings",
+      "operationId": "updateTenantSettings",
+      "tag": "settings",
+      "summary": "更新租户名称、时区、语言和日期格式",
+      "source": "table",
+      "domain": "租户设置",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/settings/ai",
+      "operationId": "getAiSettings",
+      "tag": "settings",
+      "summary": "查询已批准模型选择与 AI 功能开关",
+      "source": "table",
+      "domain": "租户设置",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/settings/ai",
+      "operationId": "updateAiSettings",
+      "tag": "settings",
+      "summary": "更新 AI 模型选择、数据分类与功能开关",
+      "source": "table",
+      "domain": "租户设置",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/audit/events",
+      "operationId": "listAuditEvents",
+      "tag": "audit",
+      "summary": "查询授权范围内的脱敏审计记录",
+      "source": "table",
+      "domain": "审计",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/notifications",
+      "operationId": "listNotifications",
+      "tag": "notification",
+      "summary": "查询当前成员通知",
+      "source": "table",
+      "domain": "通知",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/notifications/{notificationId}:mark-read",
+      "operationId": "markNotificationRead",
+      "tag": "notification",
+      "summary": "标记通知已读",
+      "source": "table",
+      "domain": "通知",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform/tenants",
+      "operationId": "listPlatformTenants",
+      "tag": "platform",
+      "summary": "以平台身份查询租户状态",
+      "source": "table",
+      "domain": "平台运营",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform/tenants/{tenantId}",
+      "operationId": "getPlatformTenant",
+      "tag": "platform",
+      "summary": "以平台身份查询租户详情",
+      "source": "table",
+      "domain": "平台运营",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform/tenants/{tenantId}/usage",
+      "operationId": "getPlatformTenantUsage",
+      "tag": "platform",
+      "summary": "以平台身份查询租户基础用量",
+      "source": "table",
+      "domain": "平台运营",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/departments",
+      "operationId": "listDepartments",
+      "tag": "department",
+      "summary": "查询部门列表",
+      "source": "table",
+      "domain": "组织",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/departments",
+      "operationId": "createDepartment",
+      "tag": "department",
+      "summary": "创建部门",
+      "source": "table",
+      "domain": "组织",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/departments/{id}",
+      "operationId": "getDepartment",
+      "tag": "department",
+      "summary": "查询部门详情",
+      "source": "table",
+      "domain": "组织",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/departments/{id}",
+      "operationId": "updateDepartment",
+      "tag": "department",
+      "summary": "更新部门",
+      "source": "table",
+      "domain": "组织",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/positions",
+      "operationId": "listPositions",
+      "tag": "position",
+      "summary": "查询岗位列表",
+      "source": "table",
+      "domain": "岗位",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/positions",
+      "operationId": "createPosition",
+      "tag": "position",
+      "summary": "创建岗位",
+      "source": "table",
+      "domain": "岗位",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/positions/{id}",
+      "operationId": "getPosition",
+      "tag": "position",
+      "summary": "查询岗位详情",
+      "source": "table",
+      "domain": "岗位",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/positions/{id}",
+      "operationId": "updatePosition",
+      "tag": "position",
+      "summary": "更新岗位",
+      "source": "table",
+      "domain": "岗位",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employees",
+      "operationId": "listEmployees",
+      "tag": "employee",
+      "summary": "查询员工目录（目录行以用工关系为单位）",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/employees",
+      "operationId": "createEmployee",
+      "tag": "employee",
+      "summary": "创建员工档案",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employees/{id}",
+      "operationId": "getEmployee",
+      "tag": "employee",
+      "summary": "查询员工详情；关系级字段仅在带 employmentId 时返回",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/employees/{id}",
+      "operationId": "updateEmployee",
+      "tag": "employee",
+      "summary": "更新员工档案",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employments",
+      "operationId": "listEmployments",
+      "tag": "employment",
+      "summary": "查询用工关系",
+      "source": "table",
+      "domain": "用工关系",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/employments",
+      "operationId": "createEmployment",
+      "tag": "employment",
+      "summary": "创建用工关系（入职）",
+      "source": "table",
+      "domain": "用工关系",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employments/{id}",
+      "operationId": "getEmployment",
+      "tag": "employment",
+      "summary": "查询用工关系详情",
+      "source": "table",
+      "domain": "用工关系",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/onboarding-cases",
+      "operationId": "listOnboardingCases",
+      "tag": "onboarding",
+      "summary": "查询入职办理列表",
+      "source": "table",
+      "domain": "入职",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/onboarding-cases",
+      "operationId": "createOnboardingCase",
+      "tag": "onboarding",
+      "summary": "创建入职办理草稿",
+      "source": "table",
+      "domain": "入职",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/onboarding-cases/{caseId}",
+      "operationId": "getOnboardingCase",
+      "tag": "onboarding",
+      "summary": "查询入职办理详情与允许动作",
+      "source": "table",
+      "domain": "入职",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/onboarding-cases/{caseId}",
+      "operationId": "updateOnboardingCase",
+      "tag": "onboarding",
+      "summary": "补充或修改入职办理草稿",
+      "source": "table",
+      "domain": "入职",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/onboarding-cases/{caseId}:submit",
+      "operationId": "submitOnboardingCase",
+      "tag": "onboarding",
+      "summary": "提交入职办理并请求启动流程",
+      "source": "table",
+      "domain": "入职",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/onboarding-cases/{caseId}:complete",
+      "operationId": "completeOnboardingCase",
+      "tag": "onboarding",
+      "summary": "完成入职办理并写入员工/用工关系状态",
+      "source": "table",
+      "domain": "入职",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/probation-reviews",
+      "operationId": "listProbationReviews",
+      "tag": "probation",
+      "summary": "查询转正评价列表",
+      "source": "table",
+      "domain": "转正",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/probation-reviews",
+      "operationId": "createProbationReview",
+      "tag": "probation",
+      "summary": "创建转正评价草稿",
+      "source": "table",
+      "domain": "转正",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/probation-reviews/{reviewId}",
+      "operationId": "getProbationReview",
+      "tag": "probation",
+      "summary": "查询转正评价详情",
+      "source": "table",
+      "domain": "转正",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/probation-reviews/{reviewId}",
+      "operationId": "updateProbationReview",
+      "tag": "probation",
+      "summary": "更新转正评价草稿",
+      "source": "table",
+      "domain": "转正",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/probation-reviews/{reviewId}:submit",
+      "operationId": "submitProbationReview",
+      "tag": "probation",
+      "summary": "提交转正评价并请求启动流程",
+      "source": "table",
+      "domain": "转正",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/probation-reviews/{reviewId}:complete",
+      "operationId": "completeProbationReview",
+      "tag": "probation",
+      "summary": "完成转正评价并写入生效决定",
+      "source": "table",
+      "domain": "转正",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases",
+      "operationId": "listOffboardingCases",
+      "tag": "offboarding",
+      "summary": "查询离职办理列表",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases",
+      "operationId": "createOffboardingCase",
+      "tag": "offboarding",
+      "summary": "创建离职办理草稿",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases/{caseId}",
+      "operationId": "getOffboardingCase",
+      "tag": "offboarding",
+      "summary": "查询离职办理详情",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases/{caseId}",
+      "operationId": "updateOffboardingCase",
+      "tag": "offboarding",
+      "summary": "更新离职办理草稿",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases/{caseId}:submit",
+      "operationId": "submitOffboardingCase",
+      "tag": "offboarding",
+      "summary": "提交离职办理并请求启动流程",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases/{caseId}:complete",
+      "operationId": "completeOffboardingCase",
+      "tag": "offboarding",
+      "summary": "完成离职办理并写入用工关系结束状态",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/requisitions",
+      "operationId": "listRequisitions",
+      "tag": "recruitment",
+      "summary": "查询招聘需求",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/requisitions",
+      "operationId": "createRequisition",
+      "tag": "recruitment",
+      "summary": "创建招聘需求",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/candidates",
+      "operationId": "listCandidates",
+      "tag": "recruitment",
+      "summary": "查询候选人",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/candidates",
+      "operationId": "createCandidate",
+      "tag": "recruitment",
+      "summary": "创建候选人",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/applications",
+      "operationId": "listApplications",
+      "tag": "recruitment",
+      "summary": "查询招聘申请",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/applications",
+      "operationId": "createApplication",
+      "tag": "recruitment",
+      "summary": "创建招聘申请",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/attendance/records",
+      "operationId": "listAttendanceRecords",
+      "tag": "attendance",
+      "summary": "查询考勤记录",
+      "source": "table",
+      "domain": "考勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/attendance/policies",
+      "operationId": "listAttendancePolicies",
+      "tag": "attendance",
+      "summary": "查询适用考勤规则",
+      "source": "table",
+      "domain": "考勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/leave-accounts",
+      "operationId": "listLeaveAccounts",
+      "tag": "leave",
+      "summary": "查询假期账户余额",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/leave-applications",
+      "operationId": "listLeaveApplications",
+      "tag": "leave",
+      "summary": "查询请假申请",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/leave-applications/{applicationId}",
+      "operationId": "getLeaveApplication",
+      "tag": "leave",
+      "summary": "查询请假申请详情",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/leave-applications:preview",
+      "operationId": "previewLeaveApplication",
+      "tag": "leave",
+      "summary": "预览请假申请，不创建业务单据",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/leave-applications",
+      "operationId": "submitLeaveApplication",
+      "tag": "leave",
+      "summary": "提交请假申请并写入 Outbox 事件",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/leave-applications/{applicationId}:withdraw",
+      "operationId": "withdrawLeaveApplication",
+      "tag": "leave",
+      "summary": "撤回尚未终结的请假申请并释放预占额度",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/leave-applications/{applicationId}:retry-workflow-start",
+      "operationId": "retryLeaveApplicationWorkflowStart",
+      "tag": "leave",
+      "summary": "重放被阻塞的流程启动事件",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": true,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/periods",
+      "operationId": "listPayrollPeriods",
+      "tag": "payroll",
+      "summary": "查询授权范围内的发薪周期",
+      "source": "table",
+      "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/payslips/{id}",
+      "operationId": "getPayslip",
+      "tag": "payroll",
+      "summary": "查询本人工资单",
+      "source": "table",
+      "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/performance/cycles",
+      "operationId": "listPerformanceCycles",
+      "tag": "performance",
+      "summary": "查询绩效周期",
+      "source": "table",
+      "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/cycles",
+      "operationId": "createPerformanceCycle",
+      "tag": "performance",
+      "summary": "创建绩效周期",
+      "source": "table",
+      "domain": "绩效",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/performance/reviews",
+      "operationId": "listPerformanceReviews",
+      "tag": "performance",
+      "summary": "查询绩效评价",
+      "source": "table",
+      "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/reviews",
+      "operationId": "createPerformanceReview",
+      "tag": "performance",
+      "summary": "创建绩效评价",
+      "source": "table",
+      "domain": "绩效",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/training/courses",
+      "operationId": "listTrainingCourses",
+      "tag": "training",
+      "summary": "查询培训课程",
+      "source": "table",
+      "domain": "培训",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/training/courses",
+      "operationId": "createTrainingCourse",
+      "tag": "training",
+      "summary": "创建培训课程",
+      "source": "table",
+      "domain": "培训",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/training/enrollments",
+      "operationId": "listTrainingEnrollments",
+      "tag": "training",
+      "summary": "查询培训报名",
+      "source": "table",
+      "domain": "培训",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/workflows/instances/{id}",
+      "operationId": "getWorkflowInstance",
+      "tag": "workflow",
+      "summary": "查询流程实例状态",
+      "source": "table",
+      "domain": "Workflow",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/workflows/tasks",
+      "operationId": "listWorkflowTasks",
+      "tag": "workflow",
+      "summary": "查询待办任务",
+      "source": "table",
+      "domain": "Workflow",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/workflows/tasks/{id}:act",
+      "operationId": "actOnWorkflowTask",
+      "tag": "workflow",
+      "summary": "处理待办并发起审批动作",
+      "source": "table",
+      "domain": "Workflow",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/knowledge/bases",
+      "operationId": "listKnowledgeBases",
+      "tag": "knowledge",
+      "summary": "查询知识库",
+      "source": "table",
+      "domain": "知识库",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/knowledge/bases",
+      "operationId": "createKnowledgeBase",
+      "tag": "knowledge",
+      "summary": "创建知识库",
+      "source": "table",
+      "domain": "知识库",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/knowledge/documents:upload",
+      "operationId": "uploadKnowledgeDocument",
+      "tag": "knowledge",
+      "summary": "创建文档草稿与对象存储直传会话",
+      "source": "table",
+      "domain": "知识库",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/knowledge/documents/{documentId}:finalize",
+      "operationId": "finalizeKnowledgeDocument",
+      "tag": "knowledge",
+      "summary": "校验文件元数据并启动隔离解析与索引",
+      "source": "table",
+      "domain": "知识库",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        202
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/tenants/{tenantId}/knowledge/documents/{documentId}/acl",
+      "operationId": "replaceKnowledgeDocumentAcl",
+      "tag": "knowledge",
+      "summary": "完整替换文档 ACL 并递增权限版本",
+      "source": "table",
+      "domain": "知识库",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/knowledge/search",
+      "operationId": "searchKnowledge",
+      "tag": "knowledge",
+      "summary": "在权限范围内检索知识库",
+      "source": "table",
+      "domain": "知识库",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/analytics/catalog",
+      "operationId": "getAnalyticsCatalog",
+      "tag": "analytics",
+      "summary": "查询固定指标目录",
+      "source": "table",
+      "domain": "分析",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/analytics/queries",
+      "operationId": "runAnalyticsQuery",
+      "tag": "analytics",
+      "summary": "执行授权范围聚合查询",
+      "source": "table",
+      "domain": "分析",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/runs",
+      "operationId": "listAiRuns",
+      "tag": "ai",
+      "summary": "列出当前成员可访问的近期 Run",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/conversations",
+      "operationId": "createAiConversation",
+      "tag": "ai",
+      "summary": "创建会话",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/conversations",
+      "operationId": "listAiConversations",
+      "tag": "ai",
+      "summary": "列出当前成员可访问的会话",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/conversations/{conversationId}/messages",
+      "operationId": "listAiConversationMessages",
+      "tag": "ai",
+      "summary": "读取会话消息",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/conversations/{conversationId}/runs",
+      "operationId": "createAiRun",
+      "tag": "ai",
+      "summary": "创建异步 Run",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        202
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/runs/{runId}",
+      "operationId": "getAiRun",
+      "tag": "ai",
+      "summary": "查询 Run 状态和可展示结果",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/runs/{runId}/events",
+      "operationId": "streamAiRunEvents",
+      "tag": "ai",
+      "summary": "读取可续传 SSE 事件流",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/runs/{runId}:cancel",
+      "operationId": "cancelAiRun",
+      "tag": "ai",
+      "summary": "取消未完成 Run",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/runs/{runId}/confirmations/{requestId}:decide",
+      "operationId": "decideAiRunConfirmation",
+      "tag": "ai",
+      "summary": "确认或拒绝待执行动作",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/memory",
+      "operationId": "listAiMemory",
+      "tag": "ai",
+      "summary": "查看当前成员可管理的偏好记忆",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/memory",
+      "operationId": "createAiMemory",
+      "tag": "ai",
+      "summary": "在明确授权后创建偏好记忆",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/ai/memory/{memoryId}",
+      "operationId": "updateAiMemory",
+      "tag": "ai",
+      "summary": "修改偏好记忆",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/tenants/{tenantId}/ai/memory/{memoryId}",
+      "operationId": "deleteAiMemory",
+      "tag": "ai",
+      "summary": "删除偏好记忆",
+      "source": "table",
+      "domain": "AI",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        204
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/knowledge/documents/{documentId}",
+      "operationId": "getKnowledgeDocument",
+      "tag": "knowledge",
+      "summary": "查询知识文档版本、处理状态与允许动作",
+      "source": "prose",
+      "domain": "知识库",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/knowledge/citations/{citationId}",
+      "operationId": "getKnowledgeCitation",
+      "tag": "knowledge",
+      "summary": "打开引用并再次授权",
+      "source": "prose",
+      "domain": "知识库",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    }
+  ],
+  "events": [
+    {
+      "type": "com.aihr.attendance.leave_application.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification、AI Runtime",
+      "$defs": "leaveApplicationSubmittedV1",
+      "schema": "com.aihr.attendance.leave_application.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.leave_application.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.attendance.leave_application.submitted"
+    },
+    {
+      "type": "com.aihr.attendance.leave_application.withdrawn.v1",
+      "source": "urn:aihr:attendance",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "$defs": "leaveApplicationWithdrawnV1",
+      "schema": "com.aihr.attendance.leave_application.withdrawn.v1.json",
+      "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.leave_application.withdrawn.v1.schema.json",
+      "natsSubject": "hr.v1.attendance.leave_application.withdrawn"
+    },
+    {
+      "type": "com.aihr.workflow.instance.started.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "业务域、Notification、AI Runtime",
+      "$defs": "workflowInstanceStartedV1",
+      "schema": "com.aihr.workflow.instance.started.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.instance.started.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.instance.started"
+    },
+    {
+      "type": "com.aihr.workflow.instance.completed.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "业务域、Notification、AI Runtime",
+      "$defs": "workflowInstanceCompletedV1",
+      "schema": "com.aihr.workflow.instance.completed.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.instance.completed.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.instance.completed"
+    },
+    {
+      "type": "com.aihr.workflow.instance.rejected.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "业务域、Notification、AI Runtime",
+      "$defs": "workflowInstanceRejectedV1",
+      "schema": "com.aihr.workflow.instance.rejected.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.instance.rejected.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.instance.rejected"
+    },
+    {
+      "type": "com.aihr.workflow.task.assigned.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "Notification、AI Runtime",
+      "$defs": "workflowTaskAssignedV1",
+      "schema": "com.aihr.workflow.task.assigned.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.task.assigned.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.task.assigned"
+    },
+    {
+      "type": "com.aihr.workflow.task.completed.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "Notification、AI Runtime 与任务界面投影",
+      "$defs": "workflowTaskCompletedV1",
+      "schema": "com.aihr.workflow.task.completed.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.task.completed.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.task.completed"
+    },
+    {
+      "type": "com.aihr.employee.employment.started.v1",
+      "source": "urn:aihr:employee",
+      "producers": "Employee",
+      "consumers": "Payroll、Attendance、Notification",
+      "$defs": "employmentStartedV1",
+      "schema": "com.aihr.employee.employment.started.v1.json",
+      "$id": "https://schemas.aihr.example/events/employee/com.aihr.employee.employment.started.v1.schema.json",
+      "natsSubject": "hr.v1.employee.employment.started"
+    },
+    {
+      "type": "com.aihr.employee.employment.ended.v1",
+      "source": "urn:aihr:employee",
+      "producers": "Employee",
+      "consumers": "Payroll、Attendance、IAM",
+      "$defs": "employmentEndedV1",
+      "schema": "com.aihr.employee.employment.ended.v1.json",
+      "$id": "https://schemas.aihr.example/events/employee/com.aihr.employee.employment.ended.v1.schema.json",
+      "natsSubject": "hr.v1.employee.employment.ended"
+    },
+    {
+      "type": "com.aihr.ai.run.awaiting_confirmation.v1",
+      "source": "urn:aihr:ai",
+      "producers": "AI Runtime",
+      "consumers": "Notification、AI UI gateway",
+      "$defs": "aiRunAwaitingConfirmationV1",
+      "schema": "com.aihr.ai.run.awaiting_confirmation.v1.json",
+      "$id": "https://schemas.aihr.example/events/ai/com.aihr.ai.run.awaiting_confirmation.v1.schema.json",
+      "natsSubject": "hr.v1.ai.run.awaiting_confirmation"
+    },
+    {
+      "type": "com.aihr.ai.run.completed.v1",
+      "source": "urn:aihr:ai",
+      "producers": "AI Runtime",
+      "consumers": "AI UI gateway、Usage",
+      "$defs": "aiRunCompletedV1",
+      "schema": "com.aihr.ai.run.completed.v1.json",
+      "$id": "https://schemas.aihr.example/events/ai/com.aihr.ai.run.completed.v1.schema.json",
+      "natsSubject": "hr.v1.ai.run.completed"
+    },
+    {
+      "type": "com.aihr.ai.run.rejected.v1",
+      "source": "urn:aihr:ai",
+      "producers": "AI Runtime",
+      "consumers": "AI UI gateway、Usage",
+      "$defs": "aiRunRejectedV1",
+      "schema": "com.aihr.ai.run.rejected.v1.json",
+      "$id": "https://schemas.aihr.example/events/ai/com.aihr.ai.run.rejected.v1.schema.json",
+      "natsSubject": "hr.v1.ai.run.rejected"
+    },
+    {
+      "type": "com.aihr.ai.run.failed.v1",
+      "source": "urn:aihr:ai",
+      "producers": "AI Runtime",
+      "consumers": "AI UI gateway、Operations",
+      "$defs": "aiRunFailedV1",
+      "schema": "com.aihr.ai.run.failed.v1.json",
+      "$id": "https://schemas.aihr.example/events/ai/com.aihr.ai.run.failed.v1.schema.json",
+      "natsSubject": "hr.v1.ai.run.failed"
+    },
+    {
+      "type": "com.aihr.knowledge.document.indexed.v1",
+      "source": "urn:aihr:knowledge",
+      "producers": "Knowledge",
+      "consumers": "AI Runtime、Search",
+      "$defs": "knowledgeDocumentIndexedV1",
+      "schema": "com.aihr.knowledge.document.indexed.v1.json",
+      "$id": "https://schemas.aihr.example/events/knowledge/com.aihr.knowledge.document.indexed.v1.schema.json",
+      "natsSubject": "hr.v1.knowledge.document.indexed"
+    },
+    {
+      "type": "com.aihr.knowledge.document.access_revoked.v1",
+      "source": "urn:aihr:knowledge",
+      "producers": "Knowledge",
+      "consumers": "AI Runtime、Search、Vector cleanup",
+      "$defs": "knowledgeDocumentAccessRevokedV1",
+      "schema": "com.aihr.knowledge.document.access_revoked.v1.json",
+      "$id": "https://schemas.aihr.example/events/knowledge/com.aihr.knowledge.document.access_revoked.v1.schema.json",
+      "natsSubject": "hr.v1.knowledge.document.access_revoked"
+    }
+  ],
+  "proto": {
+    "package": "aihr.v1",
+    "goPackage": "example.com/aihr/hrms/api/gen/go/aihr/v1;aihrv1",
+    "imports": [
+      "google/protobuf/timestamp.proto"
+    ],
+    "directory": "contracts/proto/hr/v1",
+    "files": [
+      {
+        "service": "EmployeeService",
+        "file": "employee.proto"
+      },
+      {
+        "service": "AttendanceService",
+        "file": "attendance.proto"
+      },
+      {
+        "service": "WorkflowService",
+        "file": "workflow.proto"
+      },
+      {
+        "service": "KnowledgeService",
+        "file": "knowledge.proto"
+      }
+    ],
+    "services": [
+      {
+        "name": "EmployeeService",
+        "file": "employee.proto",
+        "methods": [
+          {
+            "name": "GetSelfProfile",
+            "request": "GetSelfProfileRequest",
+            "response": "EmployeeProfile"
+          },
+          {
+            "name": "GetEmployee",
+            "request": "GetEmployeeRequest",
+            "response": "EmployeeProfile"
+          },
+          {
+            "name": "ListEmployees",
+            "request": "ListEmployeesRequest",
+            "response": "ListEmployeesResponse"
+          }
+        ]
+      },
+      {
+        "name": "AttendanceService",
+        "file": "attendance.proto",
+        "methods": [
+          {
+            "name": "GetLeaveBalance",
+            "request": "GetLeaveBalanceRequest",
+            "response": "LeaveBalance"
+          },
+          {
+            "name": "PreviewLeaveApplication",
+            "request": "PreviewLeaveApplicationRequest",
+            "response": "LeaveApplicationPreview"
+          },
+          {
+            "name": "SubmitLeaveApplication",
+            "request": "SubmitLeaveApplicationRequest",
+            "response": "LeaveApplication"
+          }
+        ]
+      },
+      {
+        "name": "WorkflowService",
+        "file": "workflow.proto",
+        "methods": [
+          {
+            "name": "GetInstance",
+            "request": "GetWorkflowInstanceRequest",
+            "response": "WorkflowInstance"
+          },
+          {
+            "name": "ListTasks",
+            "request": "ListWorkflowTasksRequest",
+            "response": "ListWorkflowTasksResponse"
+          },
+          {
+            "name": "ActOnTask",
+            "request": "ActOnWorkflowTaskRequest",
+            "response": "WorkflowTask"
+          }
+        ]
+      },
+      {
+        "name": "KnowledgeService",
+        "file": "knowledge.proto",
+        "methods": [
+          {
+            "name": "SearchKnowledge",
+            "request": "SearchKnowledgeRequest",
+            "response": "SearchKnowledgeResponse"
+          },
+          {
+            "name": "GetCitation",
+            "request": "GetCitationRequest",
+            "response": "Citation"
+          }
+        ]
+      }
+    ],
+    "messages": [
+      {
+        "name": "GetSelfProfileRequest",
+        "file": "employee.proto",
+        "fields": []
+      },
+      {
+        "name": "GetEmployeeRequest",
+        "file": "employee.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "employee_id",
+            "number": 1
+          },
+          {
+            "label": "repeated",
+            "type": "string",
+            "name": "requested_fields",
+            "number": 2
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "employment_id",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "name": "ListEmployeesRequest",
+        "file": "employee.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "page_token",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "uint32",
+            "name": "page_size",
+            "number": 2
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "department_id",
+            "number": 3
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "status",
+            "number": 4
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "employment_id",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "name": "ListEmployeesResponse",
+        "file": "employee.proto",
+        "fields": [
+          {
+            "label": "repeated",
+            "type": "EmployeeDirectoryItem",
+            "name": "items",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "next_page_token",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "name": "EmployeeDirectoryItem",
+        "file": "employee.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "employee_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "employment_id",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "employee_number",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "display_name",
+            "number": 4
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "legal_entity_id",
+            "number": 5
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "department_id",
+            "number": 6
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "department_name",
+            "number": 7
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "position_id",
+            "number": 8
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "employment_status",
+            "number": 9
+          }
+        ]
+      },
+      {
+        "name": "EmployeeProfile",
+        "file": "employee.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "employee_id",
+            "number": 1
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "employee_number",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "display_name",
+            "number": 3
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "department_id",
+            "number": 4
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "department_name",
+            "number": 5
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "position_id",
+            "number": 6
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "hired_on",
+            "number": 7
+          },
+          {
+            "label": "",
+            "type": "uint64",
+            "name": "version",
+            "number": 8
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "gender_code",
+            "number": 9
+          },
+          {
+            "label": "repeated",
+            "type": "EmploymentSummary",
+            "name": "employments",
+            "number": 10
+          }
+        ]
+      },
+      {
+        "name": "EmploymentSummary",
+        "file": "employee.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "employment_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "employment_number",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "legal_entity_id",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "status",
+            "number": 4
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "hired_on",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "name": "GetLeaveBalanceRequest",
+        "file": "attendance.proto",
+        "fields": [
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "leave_type_code",
+            "number": 1
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "employment_id",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "name": "LeaveBalance",
+        "file": "attendance.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "leave_type_code",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "available_days",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "unit",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "google.protobuf.Timestamp",
+            "name": "as_of",
+            "number": 4
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "policy_version",
+            "number": 5
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "balance_version",
+            "number": 6
+          }
+        ]
+      },
+      {
+        "name": "PreviewLeaveApplicationRequest",
+        "file": "attendance.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "leave_type_code",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "google.protobuf.Timestamp",
+            "name": "start_at",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "google.protobuf.Timestamp",
+            "name": "end_at",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "reason",
+            "number": 4
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "employment_id",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "name": "LeaveApplicationPreview",
+        "file": "attendance.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "requested_days",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "available_days",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "policy_version",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "balance_version",
+            "number": 4
+          },
+          {
+            "label": "repeated",
+            "type": "string",
+            "name": "warnings",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "name": "SubmitLeaveApplicationRequest",
+        "file": "attendance.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "leave_type_code",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "google.protobuf.Timestamp",
+            "name": "start_at",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "google.protobuf.Timestamp",
+            "name": "end_at",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "reason",
+            "number": 4
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "expected_policy_version",
+            "number": 5
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "idempotency_key",
+            "number": 6
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "expected_balance_version",
+            "number": 7
+          }
+        ]
+      },
+      {
+        "name": "LeaveApplication",
+        "file": "attendance.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "application_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "application_number",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "status",
+            "number": 3
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "workflow_instance_id",
+            "number": 4
+          },
+          {
+            "label": "",
+            "type": "uint64",
+            "name": "version",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "name": "GetWorkflowInstanceRequest",
+        "file": "workflow.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "instance_id",
+            "number": 1
+          }
+        ]
+      },
+      {
+        "name": "ListWorkflowTasksRequest",
+        "file": "workflow.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "page_token",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "uint32",
+            "name": "page_size",
+            "number": 2
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "status",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "name": "ListWorkflowTasksResponse",
+        "file": "workflow.proto",
+        "fields": [
+          {
+            "label": "repeated",
+            "type": "WorkflowTask",
+            "name": "items",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "next_page_token",
+            "number": 2
+          }
+        ]
+      },
+      {
+        "name": "ActOnWorkflowTaskRequest",
+        "file": "workflow.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "task_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "action_code",
+            "number": 2
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "comment",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "idempotency_key",
+            "number": 4
+          },
+          {
+            "label": "",
+            "type": "uint64",
+            "name": "expected_instance_version",
+            "number": 5
+          },
+          {
+            "label": "",
+            "type": "uint64",
+            "name": "expected_task_version",
+            "number": 6
+          }
+        ]
+      },
+      {
+        "name": "WorkflowInstance",
+        "file": "workflow.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "instance_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "status",
+            "number": 2
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "current_node_code",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "uint64",
+            "name": "version",
+            "number": 4
+          }
+        ]
+      },
+      {
+        "name": "WorkflowTask",
+        "file": "workflow.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "task_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "instance_id",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "status",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "google.protobuf.Timestamp",
+            "name": "due_at",
+            "number": 4
+          },
+          {
+            "label": "",
+            "type": "uint64",
+            "name": "version",
+            "number": 5
+          }
+        ]
+      },
+      {
+        "name": "SearchKnowledgeRequest",
+        "file": "knowledge.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "query",
+            "number": 1
+          },
+          {
+            "label": "repeated",
+            "type": "string",
+            "name": "knowledge_base_ids",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "uint32",
+            "name": "top_k",
+            "number": 3
+          }
+        ]
+      },
+      {
+        "name": "SearchKnowledgeResponse",
+        "file": "knowledge.proto",
+        "fields": [
+          {
+            "label": "repeated",
+            "type": "Citation",
+            "name": "citations",
+            "number": 1
+          }
+        ]
+      },
+      {
+        "name": "GetCitationRequest",
+        "file": "knowledge.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "citation_id",
+            "number": 1
+          }
+        ]
+      },
+      {
+        "name": "Citation",
+        "file": "knowledge.proto",
+        "fields": [
+          {
+            "label": "",
+            "type": "string",
+            "name": "citation_id",
+            "number": 1
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "document_id",
+            "number": 2
+          },
+          {
+            "label": "",
+            "type": "uint32",
+            "name": "document_version",
+            "number": 3
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "title",
+            "number": 4
+          },
+          {
+            "label": "optional",
+            "type": "string",
+            "name": "section",
+            "number": 5
+          },
+          {
+            "label": "optional",
+            "type": "uint32",
+            "name": "page",
+            "number": 6
+          },
+          {
+            "label": "",
+            "type": "string",
+            "name": "excerpt",
+            "number": 7
+          },
+          {
+            "label": "",
+            "type": "bytes",
+            "name": "content_hash",
+            "number": 8
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.leave_application.submitted.v1.schema.json",
+  "title": "com.aihr.attendance.leave_application.submitted.v1",
+  "description": "CloudEvents 1.0 信封 + com.aihr.attendance.leave_application.submitted.v1 的 data 载荷；消费者按 type 选择 data Schema 并忽略未知新增字段",
+  "allOf": [
+    {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/cloudEventV1"
+    }
+  ],
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "com.aihr.attendance.leave_application.submitted.v1"
+    },
+    "source": {
+      "const": "urn:aihr:attendance"
+    },
+    "data": {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/leaveApplicationSubmittedV1"
+    }
+  },
+  "required": [
+    "type",
+    "source",
+    "data"
+  ]
+}

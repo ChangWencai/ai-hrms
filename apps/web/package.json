@@ -1,0 +1,37 @@
+{
+  "name": "@ai-hr/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "AI Native HR 企业 Web 与员工自助 H5 前端",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vue-tsc --noEmit -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@element-plus/icons-vue": "2.3.1",
+    "axios": "1.8.4",
+    "echarts": "5.6.0",
+    "element-plus": "2.9.7",
+    "pinia": "3.0.1",
+    "vue": "3.5.13",
+    "vue-router": "4.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.14.0",
+    "@vitejs/plugin-vue": "5.2.3",
+    "@vue/test-utils": "2.4.6",
+    "jsdom": "26.0.0",
+    "typescript": "5.8.2",
+    "vite": "6.2.4",
+    "vitest": "3.1.1",
+    "vue-tsc": "2.2.8"
+  }
+}

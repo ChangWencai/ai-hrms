@@ -1,0 +1,31 @@
+// AI Native HR 内部 gRPC 契约（源：docs/ai-native-hr/API_DESIGN.md §4.3）
+// KnowledgeService：权限内知识检索与引用打开。
+// 生成代码不手工编辑；字段号按文档草案固定，发布后仅可追加新字段号。
+syntax = "proto3";
+
+package aihr.v1;
+
+option go_package = "example.com/aihr/hrms/api/gen/go/aihr/v1;aihrv1";
+
+service KnowledgeService {
+  rpc SearchKnowledge(SearchKnowledgeRequest) returns (SearchKnowledgeResponse);
+  rpc GetCitation(GetCitationRequest) returns (Citation);
+}
+
+message SearchKnowledgeRequest {
+  string query = 1;
+  repeated string knowledge_base_ids = 2;
+  uint32 top_k = 3;
+}
+message SearchKnowledgeResponse { repeated Citation citations = 1; }
+message GetCitationRequest { string citation_id = 1; }
+message Citation {
+  string citation_id = 1;
+  string document_id = 2;
+  uint32 document_version = 3;
+  string title = 4;
+  optional string section = 5;
+  optional uint32 page = 6;
+  string excerpt = 7;
+  bytes content_hash = 8;
+}

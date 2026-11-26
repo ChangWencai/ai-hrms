@@ -1,0 +1,242 @@
+import type { AiTenantSettings, DataScopeRule, Member, PlatformUsage, Role } from '@/api/types'
+import type { TenantDataset } from './db'
+import { MockProblem } from './types'
+import {
+  bodyOf,
+  created,
+  createEntityId,
+  define,
+  nowIso,
+  ok,
+  paginate,
+  readPage,
+  requireCapability,
+  requireIdempotency,
+  requireIfMatch,
+  requirePlatform,
+  requirePlatformCapability,
+  requireString,
+  requireTenant,
+  maskEmail,
+} from './routes-core'
+
+/* ------------------------------ 设置与审计 ------------------------------ */
+
+define('GET', '/v1/tenants/:tenantId/members', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.member.manage')
+  return ok({ items: tenant.dataset.members })
+})
+
+define('POST', '/v1/tenants/:tenantId/invitations', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.member.manage')
+  requireIdempotency(ctx)
+  const body = bodyOf<{ email?: string; roleId?: string; employeeId?: string | null; displayName?: string }>(ctx)
+  const email = requireString(body.email, 'email')
+  const roleId = body.roleId ?? 'role_employee'
+  const role = tenant.dataset.roles.find((item) => item.roleId === roleId)
+  if (!role) throw new MockProblem(422, 'VALIDATION_FAILED', '角色不存在。')
+  const member: Member = {
+    membershipId: createEntityId('mem'),
+    displayName: body.displayName ?? email.split('@')[0] ?? '待接受邀请',
+    phone: { value: null, masked: false },
+    email: { value: maskEmail(email), masked: true },
+    roles: [{ roleId: role.roleId, name: role.name }],
+    status: 'invited',
+    employeeId: body.employeeId ?? null,
+    joinedAt: nowIso().slice(0, 10),
+    version: 1,
+  }
+  tenant.dataset.members.push(member)
+  role.memberCount += 1
+  return created(member)
+})
+
+define('GET', '/v1/tenants/:tenantId/permissions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  return ok({ items: ctx.db.permissionCatalog })
+})
+
+function findRole(dataset: TenantDataset, roleId: string): Role {
+  const role = dataset.roles.find((item) => item.roleId === roleId)
+  if (!role) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
+  return role
+}
+
+define('GET', '/v1/tenants/:tenantId/roles', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  return ok({ items: tenant.dataset.roles })
+})
+
+define('POST', '/v1/tenants/:tenantId/roles', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  requireIdempotency(ctx)
+  const body = bodyOf<{ code?: string; name?: string; description?: string; permissionCodes?: string[] }>(ctx)
+  const role: Role = {
+    roleId: createEntityId('role'),
+    code: requireString(body.code, 'code'),
+    name: requireString(body.name, 'name'),
+    description: body.description ?? '',
+    system: false,
+    permissionCodes: body.permissionCodes ?? [],
+    memberCount: 0,
+    version: 1,
+  }
+  tenant.dataset.roles.push(role)
+  return created(role)
+})
+
+define('PATCH', '/v1/tenants/:tenantId/roles/:roleId', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  const role = findRole(tenant.dataset, ctx.params.roleId)
+  if (role.system) throw new MockProblem(409, 'SYSTEM_ROLE_IMMUTABLE', '系统角色的固定信息不可修改。')
+  requireIfMatch(ctx, role.version)
+  const body = bodyOf<{ name?: string; description?: string }>(ctx)
+  if (body.name !== undefined) role.name = requireString(body.name, 'name')
+  if (body.description !== undefined) role.description = body.description
+  role.version += 1
+  return ok(role)
+})
+
+define('PUT', '/v1/tenants/:tenantId/roles/:roleId/permissions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  const role = findRole(tenant.dataset, ctx.params.roleId)
+  if (role.system) throw new MockProblem(409, 'SYSTEM_ROLE_IMMUTABLE', '系统角色的固定权限不可改写。')
+  const body = bodyOf<{ permissionCodes?: string[] }>(ctx)
+  if (!Array.isArray(body.permissionCodes)) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', 'permissionCodes 必须是数组。')
+  }
+  role.permissionCodes = [...body.permissionCodes]
+  role.version += 1
+  return ok(role)
+})
+
+define('PUT', '/v1/tenants/:tenantId/memberships/:membershipId/roles', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  const member = tenant.dataset.members.find((item) => item.membershipId === ctx.params.membershipId)
+  if (!member) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
+  const body = bodyOf<{ roleIds?: string[] }>(ctx)
+  if (!Array.isArray(body.roleIds)) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', 'roleIds 必须是数组。')
+  }
+  const roles = body.roleIds.map((roleId) => findRole(tenant.dataset, roleId))
+  member.roles = roles.map((role) => ({ roleId: role.roleId, name: role.name }))
+  member.version += 1
+  const capabilities = new Set<string>()
+  for (const role of roles) {
+    for (const code of role.permissionCodes) capabilities.add(code)
+  }
+  for (const user of ctx.db.users) {
+    for (const membership of user.memberships) {
+      if (membership.membershipId === member.membershipId) {
+        membership.roleCodes = roles.map((role) => role.code)
+        membership.capabilityCodes = [...capabilities]
+        membership.policyVersion = 'policy-' + tenant.dataset.tenantId + '-v' + Date.now()
+      }
+    }
+  }
+  return ok(member)
+})
+
+const DEFAULT_DATA_SCOPES: DataScopeRule[] = [
+  { resourceCode: 'people.employee', resourceName: '员工档案', scopeType: 'department', scopeConfig: [] },
+  { resourceCode: 'attendance.leave', resourceName: '假勤记录', scopeType: 'department', scopeConfig: [] },
+  { resourceCode: 'workflow.task', resourceName: '审批任务', scopeType: 'self', scopeConfig: [] },
+  { resourceCode: 'audit.event', resourceName: '审计记录', scopeType: 'tenant', scopeConfig: [] },
+]
+
+define('GET', '/v1/tenants/:tenantId/roles/:roleId/data-scopes', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  findRole(tenant.dataset, ctx.params.roleId)
+  return ok({ items: DEFAULT_DATA_SCOPES })
+})
+
+define('PUT', '/v1/tenants/:tenantId/roles/:roleId/data-scopes', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.role.manage')
+  const role = findRole(tenant.dataset, ctx.params.roleId)
+  const body = bodyOf<{ items?: DataScopeRule[] }>(ctx)
+  if (!Array.isArray(body.items)) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', 'items 必须是数组。')
+  }
+  const allowed = new Set(['self', 'department', 'organization', 'tenant'])
+  for (const item of body.items) {
+    if (!allowed.has(item.scopeType)) {
+      throw new MockProblem(422, 'VALIDATION_FAILED', 'scopeType 仅允许 self、department、organization 或 tenant。')
+    }
+  }
+  role.version += 1
+  return ok({ items: body.items })
+})
+
+define('GET', '/v1/tenants/:tenantId/settings/ai', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.ai.manage')
+  return ok(tenant.dataset.aiSettings)
+})
+
+define('PATCH', '/v1/tenants/:tenantId/settings/ai', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'settings.ai.manage')
+  const settings = tenant.dataset.aiSettings
+  requireIfMatch(ctx, settings.version)
+  const body = bodyOf<Partial<AiTenantSettings>>(ctx)
+  if (body.modelConfigId !== undefined) settings.modelConfigId = body.modelConfigId
+  if (body.modelName !== undefined) settings.modelName = body.modelName
+  if (body.features !== undefined) settings.features = body.features
+  if (body.allowedDataCategories !== undefined) settings.allowedDataCategories = body.allowedDataCategories
+  settings.version += 1
+  return ok(settings)
+})
+
+define('GET', '/v1/tenants/:tenantId/audit/events', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'audit.ai.read')
+  const from = ctx.query.get('from')
+  const to = ctx.query.get('to')
+  const actionCode = ctx.query.get('actionCode')
+  const outcome = ctx.query.get('outcome')
+  const category = ctx.query.get('category')
+  let events = tenant.dataset.auditEvents.slice()
+  if (from) events = events.filter((item) => item.occurredAt >= from)
+  if (to) events = events.filter((item) => item.occurredAt <= to)
+  if (actionCode) events = events.filter((item) => item.actionCode.includes(actionCode))
+  if (outcome) events = events.filter((item) => item.outcome === outcome)
+  if (category) events = events.filter((item) => item.category === category)
+  events = events.sort((left, right) => right.occurredAt.localeCompare(left.occurredAt))
+  return ok(paginate(events, readPage(ctx)))
+})
+
+/* --------------------------------- 平台 --------------------------------- */
+
+define('GET', '/v1/platform/tenants', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.tenant.read')
+  return ok({ items: ctx.db.platformTenants })
+})
+
+define('GET', '/v1/platform/tenants/:tenantId/usage', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.usage.read')
+  const tenant = ctx.db.platformTenants.find((item) => item.tenantId === ctx.params.tenantId)
+  if (!tenant) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
+  const usage = ctx.db.platformUsage.get(ctx.params.tenantId) as PlatformUsage | undefined
+  if (!usage) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '暂无该租户的用量数据。')
+  return ok(usage)
+})
+
+define('GET', '/v1/platform/tenants/:tenantId', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.tenant.read')
+  const tenant = ctx.db.platformTenants.find((item) => item.tenantId === ctx.params.tenantId)
+  if (!tenant) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
+  return ok(tenant)
+})

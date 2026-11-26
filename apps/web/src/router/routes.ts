@@ -1,0 +1,234 @@
+import type { RouteRecordRaw } from 'vue-router'
+import EnterpriseLayout from '@/layouts/EnterpriseLayout.vue'
+import SelfLayout from '@/layouts/SelfLayout.vue'
+import PlatformLayout from '@/layouts/PlatformLayout.vue'
+
+const enterpriseChildren: RouteRecordRaw[] = [
+  {
+    path: '',
+    name: 'tenant-home',
+    component: () => import('@/views/tenant/TenantHomeView.vue'),
+    meta: { title: '首页', layout: 'enterprise' },
+  },
+  {
+    path: 'ai',
+    name: 'ai-workspace',
+    component: () => import('@/views/ai/AiWorkspaceView.vue'),
+    meta: { capability: 'ai.chat.use', title: 'AI 工作台', group: 'AI', layout: 'enterprise' },
+  },
+  {
+    path: 'ai/tasks',
+    name: 'ai-tasks',
+    component: () => import('@/views/ai/AiTasksView.vue'),
+    meta: { capability: 'ai.chat.use', title: '任务中心', group: 'AI', layout: 'enterprise' },
+  },
+  {
+    path: 'org/departments',
+    name: 'org-departments',
+    component: () => import('@/views/org/DepartmentsView.vue'),
+    meta: { capability: 'org.department.read', title: '组织架构', group: '组织人事', layout: 'enterprise' },
+  },
+  {
+    path: 'org/positions',
+    name: 'org-positions',
+    component: () => import('@/views/org/PositionsView.vue'),
+    meta: { capability: 'org.position.read', title: '岗位', group: '组织人事', layout: 'enterprise' },
+  },
+  {
+    path: 'people',
+    name: 'people',
+    component: () => import('@/views/people/PeopleListView.vue'),
+    meta: { capability: 'people.directory.read', title: '员工目录', group: '组织人事', layout: 'enterprise' },
+  },
+  {
+    path: 'people/cases',
+    name: 'people-cases',
+    component: () => import('@/views/people/CasesListView.vue'),
+    meta: { capability: 'people.case.read', title: '入转离办理', group: '组织人事', layout: 'enterprise' },
+  },
+  {
+    path: 'people/cases/:caseId',
+    name: 'people-case-detail',
+    component: () => import('@/views/people/CaseDetailView.vue'),
+    meta: { capability: 'people.case.read', title: '办理详情', group: '组织人事', layout: 'enterprise' },
+  },
+  {
+    path: 'people/:employeeId',
+    name: 'people-detail',
+    component: () => import('@/views/people/PersonDetailView.vue'),
+    meta: { capability: 'people.employee.read', title: '员工档案', group: '组织人事', layout: 'enterprise' },
+  },
+  {
+    path: 'workflow/tasks',
+    name: 'workflow-tasks',
+    component: () => import('@/views/workflow/TasksView.vue'),
+    meta: { capability: 'workflow.task.read', title: '我的待办', group: '工作流', layout: 'enterprise' },
+  },
+  {
+    path: 'workflow/instances/:instanceId',
+    name: 'workflow-instance',
+    component: () => import('@/views/workflow/InstanceDetailView.vue'),
+    meta: { capability: 'workflow.instance.read', title: '审批详情', group: '工作流', layout: 'enterprise' },
+  },
+  {
+    path: 'knowledge',
+    name: 'knowledge',
+    component: () => import('@/views/knowledge/KnowledgeView.vue'),
+    meta: { capability: 'knowledge.document.read', title: '知识库', group: '知识库', layout: 'enterprise' },
+  },
+  {
+    path: 'knowledge/documents/:documentId',
+    name: 'knowledge-document',
+    component: () => import('@/views/knowledge/DocumentDetailView.vue'),
+    meta: { capability: 'knowledge.document.read', title: '文档详情', group: '知识库', layout: 'enterprise' },
+  },
+  {
+    path: 'settings/members',
+    name: 'settings-members',
+    component: () => import('@/views/settings/MembersView.vue'),
+    meta: { capability: 'settings.member.manage', title: '成员', group: '设置', layout: 'enterprise' },
+  },
+  {
+    path: 'settings/roles',
+    name: 'settings-roles',
+    component: () => import('@/views/settings/RolesView.vue'),
+    meta: { capability: 'settings.role.manage', title: '角色与权限', group: '设置', layout: 'enterprise' },
+  },
+  {
+    path: 'settings/ai',
+    name: 'settings-ai',
+    component: () => import('@/views/settings/AiSettingsView.vue'),
+    meta: { capability: 'settings.ai.manage', title: 'AI 配置', group: '设置', layout: 'enterprise' },
+  },
+  {
+    path: 'audit/ai',
+    name: 'audit-ai',
+    component: () => import('@/views/audit/AuditAiView.vue'),
+    meta: { capability: 'audit.ai.read', title: 'AI 审计', group: '审计', layout: 'enterprise' },
+  },
+]
+
+const selfChildren: RouteRecordRaw[] = [
+  {
+    path: '',
+    name: 'self-home',
+    component: () => import('@/views/self/SelfHomeView.vue'),
+    meta: { capability: 'employee.self.read', title: '工作台', layout: 'self' },
+  },
+  {
+    path: 'leave/new',
+    name: 'self-leave-new',
+    component: () => import('@/views/self/LeaveNewView.vue'),
+    meta: { capability: 'attendance.leave.create_self', title: '请假', layout: 'self' },
+  },
+  {
+    path: 'requests',
+    name: 'self-requests',
+    component: () => import('@/views/self/RequestsView.vue'),
+    meta: { capability: 'attendance.leave.read_self', title: '我的申请', layout: 'self' },
+  },
+  {
+    path: 'requests/:applicationId',
+    name: 'self-request-detail',
+    component: () => import('@/views/self/RequestDetailView.vue'),
+    meta: { capability: 'attendance.leave.read_self', title: '申请详情', layout: 'self' },
+  },
+  {
+    path: 'todo',
+    name: 'self-todo',
+    component: () => import('@/views/self/SelfTodoView.vue'),
+    meta: { capability: 'workflow.task.read', title: '待我审批', layout: 'self' },
+  },
+  {
+    path: 'policies',
+    name: 'self-policies',
+    component: () => import('@/views/self/SelfPoliciesView.vue'),
+    meta: { capability: 'knowledge.document.read', title: '问制度', layout: 'self' },
+  },
+  {
+    path: 'profile',
+    name: 'self-profile',
+    component: () => import('@/views/self/ProfileView.vue'),
+    meta: { capability: 'employee.self.read', title: '我的档案', layout: 'self' },
+  },
+  {
+    path: 'preferences',
+    name: 'self-preferences',
+    component: () => import('@/views/self/PreferencesView.vue'),
+    meta: { capability: 'employee.self.read', title: 'AI 偏好', layout: 'self' },
+  },
+]
+
+export const routes: RouteRecordRaw[] = [
+  {
+    path: '/',
+    name: 'root',
+    redirect: '/login',
+  },
+  {
+    path: '/login',
+    name: 'login',
+    component: () => import('@/views/auth/LoginView.vue'),
+    meta: { public: true, layout: 'auth', title: '登录' },
+  },
+  {
+    path: '/register',
+    name: 'register',
+    component: () => import('@/views/auth/RegisterView.vue'),
+    meta: { public: true, layout: 'auth', title: '企业注册' },
+  },
+  {
+    path: '/select-tenant',
+    name: 'select-tenant',
+    component: () => import('@/views/auth/SelectTenantView.vue'),
+    meta: { layout: 'auth', title: '选择企业' },
+  },
+  {
+    path: '/t/:tenantId',
+    component: EnterpriseLayout,
+    children: enterpriseChildren,
+    meta: { layout: 'enterprise' },
+  },
+  {
+    path: '/self',
+    component: SelfLayout,
+    children: selfChildren,
+    meta: { layout: 'self' },
+  },
+  {
+    path: '/platform',
+    component: PlatformLayout,
+    meta: { platformOnly: true, layout: 'platform' },
+    children: [
+      {
+        path: '',
+        name: 'platform-home',
+        redirect: '/platform/tenants',
+      },
+      {
+        path: 'tenants',
+        name: 'platform-tenants',
+        component: () => import('@/views/platform/PlatformTenantsView.vue'),
+        meta: { platformOnly: true, title: '租户', layout: 'platform' },
+      },
+      {
+        path: 'usage',
+        name: 'platform-usage',
+        component: () => import('@/views/platform/PlatformUsageView.vue'),
+        meta: { platformOnly: true, title: '资源用量', layout: 'platform' },
+      },
+    ],
+  },
+  {
+    path: '/forbidden',
+    name: 'forbidden',
+    component: () => import('@/views/errors/ForbiddenView.vue'),
+    meta: { public: true, layout: 'blank', title: '无权限' },
+  },
+  {
+    path: '/:pathMatch(.*)*',
+    name: 'not-found',
+    component: () => import('@/views/errors/NotFoundView.vue'),
+    meta: { public: true, layout: 'blank', title: '页面不存在' },
+  },
+]

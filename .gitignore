@@ -1,0 +1,8 @@
+.env
+.env.*
+!.env.example
+.local/
+bin/
+coverage.out
+*.test
+.DS_Store

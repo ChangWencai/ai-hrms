@@ -1,0 +1,71 @@
+// AI Native HR 内部 gRPC 契约（源：docs/ai-native-hr/API_DESIGN.md §4.3）
+// EmployeeService：员工目录、员工详情与自助档案查询。
+// 生成代码不手工编辑；字段号按文档草案固定，发布后仅可追加新字段号。
+syntax = "proto3";
+
+package aihr.v1;
+
+option go_package = "example.com/aihr/hrms/api/gen/go/aihr/v1;aihrv1";
+
+service EmployeeService {
+  rpc GetSelfProfile(GetSelfProfileRequest) returns (EmployeeProfile);
+  rpc GetEmployee(GetEmployeeRequest) returns (EmployeeProfile);
+  rpc ListEmployees(ListEmployeesRequest) returns (ListEmployeesResponse);
+}
+
+message GetSelfProfileRequest {}
+
+message GetEmployeeRequest {
+  string employee_id = 1;
+  repeated string requested_fields = 2;
+  optional string employment_id = 3;
+}
+
+message ListEmployeesRequest {
+  string page_token = 1;
+  uint32 page_size = 2;
+  optional string department_id = 3;
+  optional string status = 4;
+  // Directory rows are employment-scoped. The response still includes employee_id.
+  optional string employment_id = 5;
+}
+
+message ListEmployeesResponse {
+  repeated EmployeeDirectoryItem items = 1;
+  string next_page_token = 2;
+}
+
+message EmployeeDirectoryItem {
+  string employee_id = 1;
+  string employment_id = 2;
+  string employee_number = 3;
+  string display_name = 4;
+  optional string legal_entity_id = 5;
+  optional string department_id = 6;
+  optional string department_name = 7;
+  optional string position_id = 8;
+  string employment_status = 9;
+}
+
+message EmployeeProfile {
+  string employee_id = 1;
+  // Present only when employment_id identifies the employment context.
+  optional string employee_number = 2;
+  string display_name = 3;
+  optional string department_id = 4;
+  optional string department_name = 5;
+  optional string position_id = 6;
+  // Calendar date in YYYY-MM-DD form, mapped from employments.hired_on.
+  optional string hired_on = 7;
+  uint64 version = 8;
+  optional string gender_code = 9;
+  repeated EmploymentSummary employments = 10;
+}
+
+message EmploymentSummary {
+  string employment_id = 1;
+  string employment_number = 2;
+  string legal_entity_id = 3;
+  string status = 4;
+  string hired_on = 5;
+}

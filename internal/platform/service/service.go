@@ -1,0 +1,97 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"example.com/aihr/hrms/internal/app"
+	"example.com/aihr/hrms/internal/platform/config"
+	"example.com/aihr/hrms/internal/platform/probes"
+	"github.com/zeromicro/go-zero/core/service"
+	"github.com/zeromicro/go-zero/core/trace"
+	"github.com/zeromicro/go-zero/rest"
+)
+
+// Run starts the shared process. The API installs the full route table; the
+// worker registers event consumers and only becomes ready once they exist.
+func Run(name string, worker bool) error {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	cfg, err := config.FromEnvironment(worker)
+	if err != nil {
+		return err
+	}
+	address := cfg.HTTPAddress
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return errors.New("invalid health endpoint address")
+	}
+	port, err := config.ParsePort(address)
+	if err != nil {
+		return err
+	}
+
+	startupCtx, cancelStartup := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancelStartup()
+	application, err := app.New(startupCtx, cfg, log)
+	if err != nil {
+		log.Error("application initialization failed", "service", name, "error", err.Error())
+		return errors.New("application initialization failed")
+	}
+	defer func() {
+		if closeErr := application.Close(); closeErr != nil {
+			log.Error("close application resources", "error", closeErr.Error())
+		}
+	}()
+
+	server, err := rest.NewServer(rest.RestConf{
+		ServiceConf: service.ServiceConf{
+			Name:      name,
+			Mode:      service.DevMode,
+			Telemetry: trace.Config{Name: name, Endpoint: cfg.OTLPEndpoint, Batcher: "otlpgrpc", Sampler: cfg.OTELSampleRate},
+		},
+		Host:        host,
+		Port:        port,
+		Timeout:     30000,
+		Middlewares: rest.MiddlewaresConf{Trace: true, Log: false, Prometheus: false, MaxConns: true, Breaker: false, Shedding: false, Timeout: true, Recover: true, Metrics: false, MaxBytes: true, Gunzip: true},
+	})
+	if err != nil {
+		return errors.New("could not initialize HTTP server")
+	}
+	for _, middleware := range application.Middlewares() {
+		server.Use(rest.ToMiddleware(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(middleware(next.ServeHTTP))
+		}))
+	}
+
+	ready := application.Ready(worker)
+	deps := probes.Dependencies{
+		DB:         application.Connections.SQL,
+		Redis:      application.Connections.Redis,
+		NATS:       application.NATS,
+		NeedsDB:    true,
+		NeedsCache: cfg.CacheDriver == config.DriverRedis,
+		NeedsNATS:  cfg.BrokerDriver == config.DriverNATS,
+	}
+	routes := probes.Routes(deps, ready)
+	if !worker {
+		routes = append(routes, application.Routes()...)
+	}
+	server.AddRoutes(routes)
+
+	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
+	defer cancelBackground()
+	application.RunBackground(backgroundCtx)
+	if worker {
+		log.Warn("event worker has no registered consumers yet")
+	}
+
+	defer server.Stop()
+	log.Info("service starting", "service", name, "address", address, "ready", ready, "db", cfg.DBDriver, "broker", cfg.BrokerDriver)
+	server.Start()
+	return nil
+}

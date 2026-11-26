@@ -1,0 +1,48 @@
+// AI Native HR 内部 gRPC 契约（源：docs/ai-native-hr/API_DESIGN.md §4.3）
+// WorkflowService：流程实例查询、待办查询与审批动作。
+// 生成代码不手工编辑；字段号按文档草案固定，发布后仅可追加新字段号。
+syntax = "proto3";
+
+package aihr.v1;
+
+option go_package = "example.com/aihr/hrms/api/gen/go/aihr/v1;aihrv1";
+
+import "google/protobuf/timestamp.proto";
+
+service WorkflowService {
+  rpc GetInstance(GetWorkflowInstanceRequest) returns (WorkflowInstance);
+  rpc ListTasks(ListWorkflowTasksRequest) returns (ListWorkflowTasksResponse);
+  rpc ActOnTask(ActOnWorkflowTaskRequest) returns (WorkflowTask);
+}
+
+message GetWorkflowInstanceRequest { string instance_id = 1; }
+message ListWorkflowTasksRequest {
+  string page_token = 1;
+  uint32 page_size = 2;
+  optional string status = 3;
+}
+message ListWorkflowTasksResponse {
+  repeated WorkflowTask items = 1;
+  string next_page_token = 2;
+}
+message ActOnWorkflowTaskRequest {
+  string task_id = 1;
+  string action_code = 2;
+  optional string comment = 3;
+  string idempotency_key = 4;
+  uint64 expected_instance_version = 5;
+  uint64 expected_task_version = 6;
+}
+message WorkflowInstance {
+  string instance_id = 1;
+  string status = 2;
+  optional string current_node_code = 3;
+  uint64 version = 4;
+}
+message WorkflowTask {
+  string task_id = 1;
+  string instance_id = 2;
+  string status = 3;
+  google.protobuf.Timestamp due_at = 4;
+  uint64 version = 5;
+}

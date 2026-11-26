@@ -1,0 +1,121 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
+import { useSessionStore } from '@/stores/session'
+import { enterpriseLanding } from '@/router/landing'
+
+const router = useRouter()
+const session = useSessionStore()
+const switchingTenantId = ref('')
+
+const activeMemberships = computed(() => session.memberships.filter((item) => item.status === 'active'))
+const pendingMemberships = computed(() => session.memberships.filter((item) => item.status !== 'active'))
+
+onMounted(async () => {
+  if (!session.isAuthenticated) {
+    const restored = await session.restore()
+    if (!restored) await router.replace('/login')
+  }
+})
+
+async function choose(tenantId: string): Promise<void> {
+  switchingTenantId.value = tenantId
+  try {
+    const ok = await session.switchTenant(tenantId)
+    if (ok) await router.replace(enterpriseLanding(session, tenantId))
+  } finally {
+    switchingTenantId.value = ''
+  }
+}
+
+async function logout(): Promise<void> {
+  await session.logout()
+  await router.replace('/login')
+}
+</script>
+
+<template>
+  <section class="card">
+    <h1 class="title">选择企业</h1>
+    <p class="muted small">你在多个企业有有效成员关系。选择后将按该成员身份签发令牌，并清空上一家企业的缓存与页面状态。</p>
+
+    <div v-if="activeMemberships.length === 0" class="empty-state">
+      <el-empty description="当前账号没有有效企业成员关系" :image-size="72">
+        <el-button type="primary" plain @click="logout">退出登录</el-button>
+      </el-empty>
+    </div>
+
+    <ul v-else class="tenant-list">
+      <li v-for="item in activeMemberships" :key="item.tenantId" class="tenant-item">
+        <div>
+          <strong>{{ item.tenantName }}</strong>
+          <p class="muted small">{{ item.displayName }} · {{ item.membershipId }}</p>
+        </div>
+        <el-button
+          type="primary"
+          :loading="switchingTenantId === item.tenantId"
+          @click="choose(item.tenantId)"
+        >
+          进入企业
+        </el-button>
+      </li>
+    </ul>
+
+    <div v-if="pendingMemberships.length > 0" class="pending">
+      <p class="field-label">待处理邀请</p>
+      <p v-for="item in pendingMemberships" :key="item.membershipId" class="muted small">
+        {{ item.tenantName }} · {{ item.status === 'invited' ? '待接受邀请' : '成员已失效' }}
+      </p>
+    </div>
+
+    <p class="muted small help">
+      找不到企业？请联系该企业管理员邀请；受邀人需先完成手机号登录，再验证邀请邮箱后接受邀请。
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.title {
+  font-size: 22px;
+  margin-bottom: 4px;
+}
+
+.tenant-list {
+  list-style: none;
+  margin: 16px 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tenant-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--aihr-border);
+  border-radius: 10px;
+  padding: 12px 14px;
+}
+
+.pending {
+  border-top: 1px dashed var(--aihr-border);
+  padding-top: 12px;
+}
+
+.help {
+  margin-top: 16px;
+}
+
+@media (max-width: 480px) {
+  .tenant-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .tenant-item .el-button {
+    width: 100%;
+  }
+}
+</style>

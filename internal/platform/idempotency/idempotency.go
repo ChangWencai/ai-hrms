@@ -1,0 +1,192 @@
+// Package idempotency implements API idempotency records. A reservation is
+// stored inside the business transaction so a retried request replays the first
+// stored outcome instead of creating a second business effect.
+package idempotency
+
+import (
+	"context"
+	"crypto/sha256"
+	"errors"
+	"time"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/types"
+	"gorm.io/gorm"
+)
+
+// ErrInProgress is returned when the first request with the same key has not
+// finished yet.
+var ErrInProgress = apperr.New(409, "IDEMPOTENCY_IN_PROGRESS", "Request in progress", "相同幂等键的请求正在处理中，请稍后重试。")
+
+// Record is one idempotency record.
+type Record struct {
+	TenantID          uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	ID                uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
+	ActorMembershipID *uint64   `gorm:"column:actor_membership_id"`
+	OperationCode     string    `gorm:"column:operation_code;size:96;not null"`
+	IdempotencyKey    string    `gorm:"column:idempotency_key;size:128;not null"`
+	RequestHash       []byte    `gorm:"column:request_hash;type:binary(32);not null"`
+	ResponseStatus    *uint16   `gorm:"column:response_status"`
+	ResponseRefType   *string   `gorm:"column:response_ref_type;size:48"`
+	ResponseRefID     *uint64   `gorm:"column:response_ref_id"`
+	Status            string    `gorm:"column:status;size:24;not null;default:processing"`
+	ExpiresAt         time.Time `gorm:"column:expires_at;not null"`
+	CreatedAt         time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt         time.Time `gorm:"column:updated_at;autoUpdateTime"`
+}
+
+// TableName binds the model to the baseline table.
+func (Record) TableName() string { return "idempotency_records" }
+
+// Request describes one idempotent operation.
+type Request struct {
+	TenantID          uint64
+	ActorMembershipID uint64
+	OperationCode     string
+	Key               string
+	RequestHash       []byte
+}
+
+// Reservation is the outcome of reserving an idempotency key.
+type Reservation struct {
+	RecordID uint64
+	Replay   bool
+	Status   int
+	RefType  string
+	RefID    uint64
+}
+
+// Store persists idempotency records.
+type Store struct {
+	nextID func() (uint64, error)
+	now    func() time.Time
+	ttl    time.Duration
+}
+
+// NewStore builds an idempotency store with a 24 hour window.
+func NewStore(nextID func() (uint64, error)) (*Store, error) {
+	if nextID == nil {
+		return nil, errors.New("idempotency ID generator is required")
+	}
+	return &Store{nextID: nextID, now: time.Now, ttl: 24 * time.Hour}, nil
+}
+
+// HashRequest derives the canonical request digest for a body.
+func HashRequest(body []byte) []byte {
+	digest := sha256.Sum256(body)
+	return digest[:]
+}
+
+// Reserve claims a key. Replays return the stored outcome; concurrent requests
+// with a different body hash return IDEMPOTENCY_KEY_REUSED.
+func (s *Store) Reserve(ctx context.Context, tx *gorm.DB, request Request) (Reservation, error) {
+	if tx == nil {
+		return Reservation{}, errors.New("idempotency reservation requires a transaction")
+	}
+	if request.TenantID == 0 || request.OperationCode == "" || request.Key == "" || len(request.RequestHash) != 32 {
+		return Reservation{}, errors.New("idempotency request is incomplete")
+	}
+	var existing Record
+	err := tx.WithContext(ctx).
+		Where("tenant_id = ? AND operation_code = ? AND idempotency_key = ?", request.TenantID, request.OperationCode, request.Key).
+		First(&existing).Error
+	switch {
+	case err == nil:
+		if !equalHash(existing.RequestHash, request.RequestHash) {
+			return Reservation{}, apperr.IdempotencyKeyReused
+		}
+		if existing.Status == "completed" {
+			reservation := Reservation{RecordID: existing.ID, Replay: true, Status: 200, RefType: derefString(existing.ResponseRefType), RefID: derefUint64(existing.ResponseRefID)}
+			if existing.ResponseStatus != nil {
+				reservation.Status = int(*existing.ResponseStatus)
+			}
+			return reservation, nil
+		}
+		if existing.ExpiresAt.After(s.now().UTC()) {
+			return Reservation{}, ErrInProgress
+		}
+		if err := tx.WithContext(ctx).Where("tenant_id = ? AND id = ?", existing.TenantID, existing.ID).Delete(&Record{}).Error; err != nil {
+			return Reservation{}, errors.New("could not clear expired idempotency record")
+		}
+	case errors.Is(err, gorm.ErrRecordNotFound):
+	default:
+		return Reservation{}, errors.New("could not read idempotency record")
+	}
+
+	recordID, err := s.nextID()
+	if err != nil {
+		return Reservation{}, errors.New("could not allocate idempotency ID")
+	}
+	now := s.now().UTC()
+	row := Record{
+		TenantID:       request.TenantID,
+		ID:             recordID,
+		OperationCode:  request.OperationCode,
+		IdempotencyKey: request.Key,
+		RequestHash:    request.RequestHash,
+		Status:         "processing",
+		ExpiresAt:      now.Add(s.ttl),
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	if request.ActorMembershipID != 0 {
+		actor := request.ActorMembershipID
+		row.ActorMembershipID = &actor
+	}
+	if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
+		return Reservation{}, errors.New("could not reserve idempotency key")
+	}
+	return Reservation{RecordID: recordID}, nil
+}
+
+// Complete stores the first outcome for a reservation.
+func (s *Store) Complete(ctx context.Context, tx *gorm.DB, tenantID, recordID uint64, status int, refType string, refID uint64) error {
+	if tx == nil {
+		return errors.New("idempotency completion requires a transaction")
+	}
+	updates := map[string]any{"status": "completed", "response_status": status}
+	if refType != "" {
+		updates["response_ref_type"] = refType
+	}
+	if refID != 0 {
+		updates["response_ref_id"] = refID
+	}
+	result := tx.WithContext(ctx).Model(&Record{}).
+		Where("tenant_id = ? AND id = ?", tenantID, recordID).
+		Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not complete idempotency record")
+	}
+	if result.RowsAffected == 0 {
+		return errors.New("idempotency record was not found")
+	}
+	return nil
+}
+
+func equalHash(left, right []byte) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for i := range left {
+		if left[i] != right[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func derefString(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}
+
+func derefUint64(value *uint64) uint64 {
+	if value == nil {
+		return 0
+	}
+	return *value
+}
+
+var _ = types.UUID{}

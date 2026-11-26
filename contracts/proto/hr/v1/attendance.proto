@@ -1,0 +1,66 @@
+// AI Native HR 内部 gRPC 契约（源：docs/ai-native-hr/API_DESIGN.md §4.3）
+// AttendanceService：假期余额、请假预览与提交。
+// 生成代码不手工编辑；字段号按文档草案固定，发布后仅可追加新字段号。
+syntax = "proto3";
+
+package aihr.v1;
+
+option go_package = "example.com/aihr/hrms/api/gen/go/aihr/v1;aihrv1";
+
+import "google/protobuf/timestamp.proto";
+
+service AttendanceService {
+  rpc GetLeaveBalance(GetLeaveBalanceRequest) returns (LeaveBalance);
+  rpc PreviewLeaveApplication(PreviewLeaveApplicationRequest)
+      returns (LeaveApplicationPreview);
+  rpc SubmitLeaveApplication(SubmitLeaveApplicationRequest)
+      returns (LeaveApplication);
+}
+
+message GetLeaveBalanceRequest {
+  optional string leave_type_code = 1;
+  optional string employment_id = 2;
+}
+
+message LeaveBalance {
+  string leave_type_code = 1;
+  string available_days = 2;
+  string unit = 3;
+  google.protobuf.Timestamp as_of = 4;
+  string policy_version = 5;
+  string balance_version = 6;
+}
+
+message PreviewLeaveApplicationRequest {
+  string leave_type_code = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  string reason = 4;
+  optional string employment_id = 5;
+}
+
+message LeaveApplicationPreview {
+  string requested_days = 1;
+  string available_days = 2;
+  string policy_version = 3;
+  string balance_version = 4;
+  repeated string warnings = 5;
+}
+
+message SubmitLeaveApplicationRequest {
+  string leave_type_code = 1;
+  google.protobuf.Timestamp start_at = 2;
+  google.protobuf.Timestamp end_at = 3;
+  string reason = 4;
+  string expected_policy_version = 5;
+  string idempotency_key = 6;
+  string expected_balance_version = 7;
+}
+
+message LeaveApplication {
+  string application_id = 1;
+  string application_number = 2;
+  string status = 3;
+  optional string workflow_instance_id = 4;
+  uint64 version = 5;
+}

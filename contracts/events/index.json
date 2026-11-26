@@ -1,0 +1,155 @@
+{
+  "$comment": "MVP 事件目录：type -> 独立可引用 Schema 与 NATS subject",
+  "events": [
+    {
+      "type": "com.aihr.attendance.leave_application.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "$defs": "leaveApplicationSubmittedV1",
+      "schema": "com.aihr.attendance.leave_application.submitted.v1.json",
+      "natsSubject": "hr.v1.attendance.leave_application.submitted",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification、AI Runtime",
+      "payload": "申请 ID、员工 ID、`submitted` 状态；流程实例尚未创建"
+    },
+    {
+      "type": "com.aihr.attendance.leave_application.withdrawn.v1",
+      "source": "urn:aihr:attendance",
+      "$defs": "leaveApplicationWithdrawnV1",
+      "schema": "com.aihr.attendance.leave_application.withdrawn.v1.json",
+      "natsSubject": "hr.v1.attendance.leave_application.withdrawn",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "payload": "申请 ID、撤回人引用、状态"
+    },
+    {
+      "type": "com.aihr.workflow.instance.started.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowInstanceStartedV1",
+      "schema": "com.aihr.workflow.instance.started.v1.json",
+      "natsSubject": "hr.v1.workflow.instance.started",
+      "producers": "Workflow",
+      "consumers": "业务域、Notification、AI Runtime",
+      "payload": "实例 ID、单据类型与引用、状态、所选模板版本"
+    },
+    {
+      "type": "com.aihr.workflow.instance.completed.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowInstanceCompletedV1",
+      "schema": "com.aihr.workflow.instance.completed.v1.json",
+      "natsSubject": "hr.v1.workflow.instance.completed",
+      "producers": "Workflow",
+      "consumers": "业务域、Notification、AI Runtime",
+      "payload": "实例 ID、单据引用、完成状态与时间"
+    },
+    {
+      "type": "com.aihr.workflow.instance.rejected.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowInstanceRejectedV1",
+      "schema": "com.aihr.workflow.instance.rejected.v1.json",
+      "natsSubject": "hr.v1.workflow.instance.rejected",
+      "producers": "Workflow",
+      "consumers": "业务域、Notification、AI Runtime",
+      "payload": "实例 ID、单据引用、拒绝状态与时间"
+    },
+    {
+      "type": "com.aihr.workflow.task.assigned.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowTaskAssignedV1",
+      "schema": "com.aihr.workflow.task.assigned.v1.json",
+      "natsSubject": "hr.v1.workflow.task.assigned",
+      "producers": "Workflow",
+      "consumers": "Notification、AI Runtime",
+      "payload": "Task ID、Instance ID、受理成员引用、截止时间"
+    },
+    {
+      "type": "com.aihr.workflow.task.completed.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowTaskCompletedV1",
+      "schema": "com.aihr.workflow.task.completed.v1.json",
+      "natsSubject": "hr.v1.workflow.task.completed",
+      "producers": "Workflow",
+      "consumers": "Notification、AI Runtime 与任务界面投影",
+      "payload": "Task ID、Instance ID、动作代码及当前 Instance 状态；业务域只消费 Instance 终态事件"
+    },
+    {
+      "type": "com.aihr.employee.employment.started.v1",
+      "source": "urn:aihr:employee",
+      "$defs": "employmentStartedV1",
+      "schema": "com.aihr.employee.employment.started.v1.json",
+      "natsSubject": "hr.v1.employee.employment.started",
+      "producers": "Employee",
+      "consumers": "Payroll、Attendance、Notification",
+      "payload": "Employee ID、Employment ID、生效日"
+    },
+    {
+      "type": "com.aihr.employee.employment.ended.v1",
+      "source": "urn:aihr:employee",
+      "$defs": "employmentEndedV1",
+      "schema": "com.aihr.employee.employment.ended.v1.json",
+      "natsSubject": "hr.v1.employee.employment.ended",
+      "producers": "Employee",
+      "consumers": "Payroll、Attendance、IAM",
+      "payload": "Employee ID、Employment ID、离职生效日"
+    },
+    {
+      "type": "com.aihr.ai.run.awaiting_confirmation.v1",
+      "source": "urn:aihr:ai",
+      "$defs": "aiRunAwaitingConfirmationV1",
+      "schema": "com.aihr.ai.run.awaiting_confirmation.v1.json",
+      "natsSubject": "hr.v1.ai.run.awaiting_confirmation",
+      "producers": "AI Runtime",
+      "consumers": "Notification、AI UI gateway",
+      "payload": "Run ID、请求 ID、过期时间"
+    },
+    {
+      "type": "com.aihr.ai.run.completed.v1",
+      "source": "urn:aihr:ai",
+      "$defs": "aiRunCompletedV1",
+      "schema": "com.aihr.ai.run.completed.v1.json",
+      "natsSubject": "hr.v1.ai.run.completed",
+      "producers": "AI Runtime",
+      "consumers": "AI UI gateway、Usage",
+      "payload": "Run ID、结果消息 ID、最终状态"
+    },
+    {
+      "type": "com.aihr.ai.run.rejected.v1",
+      "source": "urn:aihr:ai",
+      "$defs": "aiRunRejectedV1",
+      "schema": "com.aihr.ai.run.rejected.v1.json",
+      "natsSubject": "hr.v1.ai.run.rejected",
+      "producers": "AI Runtime",
+      "consumers": "AI UI gateway、Usage",
+      "payload": "Run ID、拒绝类型、结果消息 ID"
+    },
+    {
+      "type": "com.aihr.ai.run.failed.v1",
+      "source": "urn:aihr:ai",
+      "$defs": "aiRunFailedV1",
+      "schema": "com.aihr.ai.run.failed.v1.json",
+      "natsSubject": "hr.v1.ai.run.failed",
+      "producers": "AI Runtime",
+      "consumers": "AI UI gateway、Operations",
+      "payload": "Run ID、安全错误代码"
+    },
+    {
+      "type": "com.aihr.knowledge.document.indexed.v1",
+      "source": "urn:aihr:knowledge",
+      "$defs": "knowledgeDocumentIndexedV1",
+      "schema": "com.aihr.knowledge.document.indexed.v1.json",
+      "natsSubject": "hr.v1.knowledge.document.indexed",
+      "producers": "Knowledge",
+      "consumers": "AI Runtime、Search",
+      "payload": "Document ID、版本、索引状态"
+    },
+    {
+      "type": "com.aihr.knowledge.document.access_revoked.v1",
+      "source": "urn:aihr:knowledge",
+      "$defs": "knowledgeDocumentAccessRevokedV1",
+      "schema": "com.aihr.knowledge.document.access_revoked.v1.json",
+      "natsSubject": "hr.v1.knowledge.document.access_revoked",
+      "producers": "Knowledge",
+      "consumers": "AI Runtime、Search、Vector cleanup",
+      "payload": "Document ID、版本、权限版本"
+    }
+  ]
+}

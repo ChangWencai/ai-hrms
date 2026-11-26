@@ -1,0 +1,79 @@
+name: aihr-local
+services:
+  mysql:
+    image: mysql:8.4@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902
+    environment:
+      TZ: UTC
+      MYSQL_DATABASE: hrms
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?run make init}
+      HR_API_PASSWORD: ${HR_API_PASSWORD:?run make init}
+      HR_WORKER_PASSWORD: ${HR_WORKER_PASSWORD:?run make init}
+    ports:
+      - "127.0.0.1:${HR_MYSQL_PORT:-13306}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - ./docs/ai-native-hr/DATABASE_SCHEMA.sql:/docker-entrypoint-initdb.d/01-baseline.sql:ro
+      - ./migrations/0002_audit_context.sql:/docker-entrypoint-initdb.d/02-audit-context.sql:ro
+      - ./migrations/0003_employee_gender_code.sql:/docker-entrypoint-initdb.d/03-employee-gender-code.sql:ro
+      - ./migrations/0004_invitation_employee_link.sql:/docker-entrypoint-initdb.d/04-invitation-employee-link.sql:ro
+      - ./migrations/0005_job_assignment_primary_check.sql:/docker-entrypoint-initdb.d/05-job-assignment-primary-check.sql:ro
+      - ./deployments/docker/mysql/90-accounts.sh:/docker-entrypoint-initdb.d/90-accounts.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "MYSQL_PWD=$$HR_WORKER_PASSWORD mysql --protocol=tcp -h127.0.0.1 -uhr_worker hrms -Ne 'SELECT tenant_id FROM outbox_events LIMIT 0'"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+      start_period: 20s
+  redis:
+    image: redis:7-alpine@sha256:7b1753b4c5ad8458906c272a8132b8c15f5557b000379eb115fb239706a384b7
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?run make init}
+    command: ["sh", "-ec", "exec redis-server --requirepass \"$$REDISCLI_AUTH\""]
+    ports: ["127.0.0.1:16379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  nats:
+    image: nats:2.15-alpine@sha256:558394a23dd3c36f2d3a64b51865fd09908010e80a542cea5e75c2af543ed62a
+    command: ["-c", "/etc/nats/nats.conf"]
+    environment:
+      NATS_TOKEN: ${NATS_TOKEN:?run make init}
+    ports: ["127.0.0.1:14222:4222"]
+    volumes:
+      - nats-data:/data
+      - ./deployments/docker/nats/nats.conf:/etc/nats/nats.conf:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null 'http://127.0.0.1:8222/healthz?js-enabled-only=true'"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+  jaeger:
+    image: jaegertracing/all-in-one:1.76.0@sha256:ab6f1a1f0fb49ea08bcd19f6b84f6081d0d44b364b6de148e1798eb5816bacac
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "127.0.0.1:14317:4317"
+      - "127.0.0.1:16686:16686"
+  qdrant:
+    profiles: [ai]
+    image: qdrant/qdrant:v1.20.2@sha256:d277592721d2e3b73f9b797b53cf05e6a5bb2134f6d13fdbda4ca51782afbcac
+    environment:
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY:?run make init}
+      QDRANT__TELEMETRY_DISABLED: "true"
+    ports: ["127.0.0.1:16333:6333"]
+    volumes: [qdrant-data:/qdrant/storage]
+  object-store:
+    profiles: [storage]
+    image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-s3.autoCreateBucket", "-dir=/data", "-ip.bind=0.0.0.0"]
+    ports: ["127.0.0.1:18333:8333"]
+    volumes:
+      - seaweedfs-data:/data
+      - ./.local/s3.json:/etc/seaweedfs/s3.json:ro
+volumes:
+  mysql-data:
+  nats-data:
+  qdrant-data:
+  seaweedfs-data:

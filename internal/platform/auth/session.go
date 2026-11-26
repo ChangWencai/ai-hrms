@@ -1,0 +1,148 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sync"
+	"time"
+
+	"github.com/redis/go-redis/v9"
+)
+
+// ErrSessionNotFound is returned when a refresh session is missing or expired.
+var ErrSessionNotFound = errors.New("refresh session not found")
+
+// Session is the server-side record bound to a refresh token.
+type Session struct {
+	UserID        uint64    `json:"userId"`
+	MembershipID  uint64    `json:"membershipId"`
+	TenantID      uint64    `json:"tenantId"`
+	PolicyVersion string    `json:"policyVersion"`
+	CreatedAt     time.Time `json:"createdAt"`
+	ExpiresAt     time.Time `json:"expiresAt"`
+}
+
+// SessionStore persists refresh sessions keyed by token hash.
+type SessionStore interface {
+	Save(ctx context.Context, tokenHash string, session Session) error
+	Get(ctx context.Context, tokenHash string) (Session, error)
+	Delete(ctx context.Context, tokenHash string) error
+}
+
+// NewMemorySessionStore builds an in-process session store for tests and
+// embedded local development.
+func NewMemorySessionStore(now func() time.Time) *MemorySessionStore {
+	if now == nil {
+		now = time.Now
+	}
+	return &MemorySessionStore{entries: map[string]Session{}, now: now}
+}
+
+// MemorySessionStore is an in-memory SessionStore.
+type MemorySessionStore struct {
+	mu      sync.Mutex
+	entries map[string]Session
+	now     func() time.Time
+}
+
+// Save stores a session until its expiry.
+func (s *MemorySessionStore) Save(_ context.Context, tokenHash string, session Session) error {
+	if tokenHash == "" || session.UserID == 0 {
+		return errors.New("session is incomplete")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.entries[tokenHash] = session
+	return nil
+}
+
+// Get returns a non-expired session.
+func (s *MemorySessionStore) Get(_ context.Context, tokenHash string) (Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	session, ok := s.entries[tokenHash]
+	if !ok {
+		return Session{}, ErrSessionNotFound
+	}
+	if !s.now().UTC().Before(session.ExpiresAt) {
+		delete(s.entries, tokenHash)
+		return Session{}, ErrSessionNotFound
+	}
+	return session, nil
+}
+
+// Delete removes a session.
+func (s *MemorySessionStore) Delete(_ context.Context, tokenHash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.entries, tokenHash)
+	return nil
+}
+
+// RedisSessionStore stores refresh sessions in Redis with native expiry.
+type RedisSessionStore struct {
+	client redis.UniversalClient
+	prefix string
+}
+
+// NewRedisSessionStore builds a Redis-backed session store.
+func NewRedisSessionStore(client redis.UniversalClient) (*RedisSessionStore, error) {
+	if client == nil {
+		return nil, errors.New("redis client is required")
+	}
+	return &RedisSessionStore{client: client, prefix: "hr:auth:session:"}, nil
+}
+
+// Save stores a session with a TTL derived from its expiry.
+func (s *RedisSessionStore) Save(ctx context.Context, tokenHash string, session Session) error {
+	payload, err := json.Marshal(session)
+	if err != nil {
+		return errors.New("could not encode session")
+	}
+	ttl := time.Until(session.ExpiresAt)
+	if ttl <= 0 {
+		return errors.New("session is already expired")
+	}
+	if err := s.client.Set(ctx, s.prefix+tokenHash, payload, ttl).Err(); err != nil {
+		return errors.New("could not store session")
+	}
+	return nil
+}
+
+// Get returns the session or ErrSessionNotFound.
+func (s *RedisSessionStore) Get(ctx context.Context, tokenHash string) (Session, error) {
+	payload, err := s.client.Get(ctx, s.prefix+tokenHash).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return Session{}, ErrSessionNotFound
+	}
+	if err != nil {
+		return Session{}, errors.New("could not read session")
+	}
+	var session Session
+	if err := json.Unmarshal(payload, &session); err != nil {
+		return Session{}, errors.New("session record is malformed")
+	}
+	return session, nil
+}
+
+// Delete removes the session.
+func (s *RedisSessionStore) Delete(ctx context.Context, tokenHash string) error {
+	if err := s.client.Del(ctx, s.prefix+tokenHash).Err(); err != nil {
+		return errors.New("could not delete session")
+	}
+	return nil
+}
+
+// ConsumeVerificationCode removes a one-time code when it matches. It returns
+// true when the code was valid and consumed exactly once.
+func ConsumeVerificationCode(client redis.UniversalClient, key, codeHash string) (bool, error) {
+	const script = "local value = redis.call('GET', KEYS[1]); " +
+		"if value == ARGV[1] then redis.call('DEL', KEYS[1]); return 1 end; " +
+		"return 0"
+	result, err := client.Eval(context.Background(), script, []string{key}, codeHash).Int()
+	if err != nil {
+		return false, errors.New("could not consume verification code")
+	}
+	return result == 1, nil
+}
