@@ -202,6 +202,20 @@ AI 工具已扩展：在既有制度检索、本人假期余额/预览/提交之
 
 后续工作：Mock 演示数据补全、生产容器环境验证。
 
+### 尚未落地的设计项（已知差距）
+
+以下内容在设计文档中有定义，但当前实现尚未覆盖，记录以便后续迭代：
+
+1. **内部 gRPC 服务**：契约已定义 4 个 proto（Employee/Attendance/Workflow/Knowledge，11 个 RPC），但尚未生成 Go stub 与实现；当前跨域访问通过进程内领域接口完成。
+2. **生产模型接入**：AI 运行时使用确定性 Mock 网关，尚未接入真实模型供应商；`model_providers`/`tenant_model_configs` 未使用。
+3. **向量检索**：RAG 使用密文片段的应用层词法匹配，未接入 Qdrant 向量召回与 Embedding 流水线；`knowledge_chunks.vector_ref` 为占位值。
+4. **对象存储**：文件走文件系统驱动，未接入 S3 兼容存储直传与预签名 URL。
+5. **AI 治理与计量**：`ai_usage_records`、`ai_feedback`、`ai_evaluation_*`、`ai_guardrail_events` 未实现。
+6. **通知偏好与渠道**：仅站内信，未实现渠道偏好与邮件/短信投递。
+7. **生产基础设施验证**：MySQL/Redis/NATS/Qdrant/S3 容器编排与生产 profile 启动、迁移执行需容器环境。
+8. **事件消费者归属**：worker 已接入 Outbox 中继，通知/分析消费注册在 API 进程内；生产需明确归属与分区策略。
+
+
 员工自助已打通：`POST /v1/user-registrations` 用手机号验证码创建个人账号（无租户成员身份），登录后验证受邀邮箱、接受邀请并把成员关系绑定到员工档案，随后可使用本人假勤、审批待办等自助接口。集成测试覆盖「注册 → 邮箱验证 → 接受邀请 → 额度授予 → 预览 → 提交 → 流程启动 → 撤回 → 额度释放」全链路。
 
 业务身份认证、RBAC / ABAC、HR Repository、业务 REST / gRPC 方法、事件消费者、NATS Stream 与 durable consumer、Outbox Relay、迁移协调器、密钥 KMS、S3 bucket 权限和生产部署均需对应业务阶段实现。它们不由健康检查骨架宣称已完成。
