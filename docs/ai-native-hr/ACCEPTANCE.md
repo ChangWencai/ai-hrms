@@ -74,3 +74,18 @@ cd apps/web && pnpm install && pnpm dev
 ```
 
 修改模型列后需 `make dev-reset` 重建内嵌库。
+
+
+## 6. 路由交叉校验结论（第 63–65 轮）
+
+`scripts/contracts/check-routes.mjs` 将实现侧路由与 OpenAPI 契约逐条比对。首轮报告 5 条「契约有、实现无」，逐条核实结果：
+
+| 路由 | 结论 |
+| --- | --- |
+| `GET /departments/{departmentId}` | 已补齐（此前确实缺失） |
+| `GET /positions/{positionId}` | 已补齐（此前确实缺失） |
+| `POST /workflows/tasks/{id}/actions/act` | 已实现；契约用 `{id}`、代码用 `{taskId}`，参数名差异导致误报 |
+| `GET /payroll/payslips/{id}` | 已实现；代码用 `{payslipId}`，同上属误报 |
+| `GET /attendance/records` | 确未实现：当前考勤仅覆盖规则、假期类型、额度与请假，无打卡/考勤记录表 |
+
+因此真实缺口只剩 `attendance/records`，它需要新增考勤记录表与迁移，属独立范围。脚本的路径参数名归一化待完善，完善前保持建议模式（不加 `--strict`）。
