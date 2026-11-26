@@ -49,7 +49,7 @@ export function finalizeDocument(
 
 export function retryDocument(tenantId: string, documentId: string): Promise<KnowledgeDocument> {
   return apiPost<KnowledgeDocument>(
-    tenantPath(tenantId, '/knowledge/documents/' + encodeURIComponent(documentId) + ':retry'),
+    tenantPath(tenantId, '/knowledge/documents/' + encodeURIComponent(documentId) + '/actions/retry'),
     {},
     { idempotencyKey: createIdempotencyKey() },
   )

@@ -103,6 +103,7 @@ db-check:
 	node scripts/db/check-migrations.mjs
 	node scripts/contracts/check-routes.mjs --strict
 	node scripts/contracts/check-handler-guards.mjs
+	node scripts/contracts/check-web-api.mjs
 
 # Validate the OpenAPI, event schema and proto contract sources.
 contracts-check:

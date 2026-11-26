@@ -11,7 +11,7 @@ import type {
 } from './types'
 
 export function listMembers(tenantId: string): Promise<{ items: Member[] }> {
-  return apiGet<{ items: Member[] }>(tenantPath(tenantId, '/members'))
+  return apiGet<{ items: Member[] }>(tenantPath(tenantId, '/memberships'))
 }
 
 export function inviteMember(

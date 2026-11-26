@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 204,
-    "routesFromTable": 119,
+    "routesTotal": 205,
+    "routesFromTable": 120,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2877,6 +2877,20 @@
       "ifMatch": false,
       "successStatuses": [
         200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/knowledge/documents/{documentId}/actions/retry",
+      "operationId": "retryKnowledgeDocumentIndexing",
+      "tag": "knowledge",
+      "summary": "重试文档索引",
+      "source": "table",
+      "domain": "知识库与RAG",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        202
       ]
     }
   ],

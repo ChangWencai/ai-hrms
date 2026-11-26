@@ -977,6 +977,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/documents:upload", a.KnowledgeHandlers.UploadDocument),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/documents/:documentId", a.KnowledgeHandlers.GetDocument),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/finalize", a.KnowledgeHandlers.FinalizeDocument),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/retry", a.KnowledgeHandlers.RetryDocumentIndexing),
 		tenant(http.MethodPut, "/v1/tenants/:tenantId/knowledge/documents/:documentId/acl", a.KnowledgeHandlers.ReplaceACL),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/knowledge/search", a.KnowledgeHandlers.Search),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/citations/:citationId", a.KnowledgeHandlers.GetCitation),

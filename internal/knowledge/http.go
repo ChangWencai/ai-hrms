@@ -335,3 +335,21 @@ func (h *Handlers) GetCitation(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, citation)
 }
+
+// RetryDocumentIndexing handles
+// POST /v1/tenants/{tenantId}/knowledge/documents/{documentId}/actions/retry.
+func (h *Handlers) RetryDocumentIndexing(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "knowledge.document.write") {
+		return
+	}
+	documentID, ok := pathID(w, r, "documentId", ids.Document)
+	if !ok {
+		return
+	}
+	view, err := h.service.RetryDocumentIndexing(r.Context(), documentID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusAccepted, view)
+}
