@@ -6,12 +6,18 @@ import (
 	"log/slog"
 	"time"
 
+	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
 )
+
+// HireSink creates onboarding records for an accepted offer.
+type HireSink interface {
+	CreateOnboardingFromHire(ctx context.Context, input employee.HireOnboardingInput) (employee.HireOnboardingResult, error)
+}
 
 // Identity validates membership references used by requisitions.
 type Identity interface {
@@ -32,6 +38,7 @@ type Options struct {
 	Audit    *audit.Store
 	Identity Identity
 	Org      OrgDirectory
+	Hire     HireSink
 	Log      *slog.Logger
 }
 
@@ -42,6 +49,7 @@ type Service struct {
 	audit    *audit.Store
 	identity Identity
 	org      OrgDirectory
+	hire     HireSink
 	log      *slog.Logger
 	now      func() time.Time
 }
@@ -58,7 +66,7 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, identity: options.Identity, org: options.Org, log: logger, now: time.Now}, nil
+	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, identity: options.Identity, org: options.Org, hire: options.Hire, log: logger, now: time.Now}, nil
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {

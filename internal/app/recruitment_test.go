@@ -18,8 +18,13 @@ func TestHTTPRecruitmentFlow(t *testing.T) {
 	}
 	departmentID := stringField(t, departments["items"].([]any)[0].(map[string]any), "id")
 
+	status, positions := client.request(http.MethodGet, base+"/positions", nil, accessToken)
+	if status != http.StatusOK || len(positions["items"].([]any)) == 0 {
+		t.Fatalf("positions = %d %v", status, positions)
+	}
+	positionID := stringField(t, positions["items"].([]any)[0].(map[string]any), "id")
 	status, requisition := client.request(http.MethodPost, base+"/requisitions", map[string]any{
-		"departmentId": departmentID, "headcount": 2, "targetStartOn": "2026-12-01",
+		"departmentId": departmentID, "positionId": positionID, "headcount": 2, "targetStartOn": "2026-12-01",
 		"salaryMin": "20000", "salaryMax": "30000", "requirements": "三年以上经验",
 	}, accessToken)
 	if status != http.StatusCreated {
@@ -98,5 +103,18 @@ func TestHTTPRecruitmentFlow(t *testing.T) {
 	status, detail := client.request(http.MethodGet, base+"/applications/"+applicationID, nil, accessToken)
 	if status != http.StatusOK || detail["stage"] != "hired" {
 		t.Fatalf("application detail = %d %v", status, detail)
+	} // The accepted offer produces an onboarding case in the employee domain.
+	status, cases := client.request(http.MethodGet, base+"/onboarding-cases", nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("onboarding cases = %d %v", status, cases)
 	}
+	items := cases["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("onboarding cases = %v", items)
+	}
+	createdCase := items[0].(map[string]any)
+	if stringField(t, createdCase, "employeeName") != "王五" {
+		t.Fatalf("onboarding candidate name = %v", createdCase["employeeName"])
+	}
+
 }

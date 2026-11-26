@@ -385,3 +385,20 @@ func (s *Store) UpdateOffer(tx *gorm.DB, tenantID, id uint64, updates map[string
 	}
 	return nil
 }
+
+// UpdateCandidateConversion records the employee/employment created for a hired
+// candidate.
+func (s *Store) UpdateCandidateConversion(tx *gorm.DB, tenantID, candidateID uint64, employeeID, employmentID uint64) error {
+	updates := map[string]any{"status": CandidateHired}
+	if employeeID != 0 {
+		updates["converted_employee_id"] = employeeID
+	}
+	if employmentID != 0 {
+		updates["converted_employment_id"] = employmentID
+	}
+	result := s.conn(tx).Model(&Candidate{}).Where("tenant_id = ? AND id = ?", tenantID, candidateID).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update candidate conversion")
+	}
+	return nil
+}

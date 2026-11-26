@@ -7,8 +7,10 @@ import (
 	"strings"
 	"time"
 
+	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
 )
 
@@ -382,6 +384,9 @@ func (s *Service) RespondOffer(ctx context.Context, offerID uint64, input Respon
 	if err != nil {
 		return OfferView{}, apperr.From(err)
 	}
+	if input.Accepted {
+		s.startOnboardingForHire(ctx, actor, record.ApplicationID)
+	}
 	updated, err := s.store.OfferByID(ctx, actor.TenantID, offerID)
 	if err != nil {
 		return OfferView{}, apperr.From(err)
@@ -417,4 +422,60 @@ func parseTimestamp(value string) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return parsed.UTC(), nil
+}
+
+// startOnboardingForHire creates the onboarding case for an accepted offer and
+// records the candidate-to-employee conversion. Failures are logged and left to
+// retry; the offer acceptance itself is already committed.
+func (s *Service) startOnboardingForHire(ctx context.Context, actor tenant.Context, applicationID uint64) {
+	if s.hire == nil {
+		return
+	}
+	application, err := s.store.ApplicationByID(ctx, actor.TenantID, applicationID)
+	if err != nil {
+		return
+	}
+	candidate, profile, err := s.store.CandidateByID(ctx, actor.TenantID, application.CandidateID)
+	if err != nil {
+		return
+	}
+	if candidate.ConvertedEmployeeID != nil {
+		return
+	}
+	opening, err := s.openingByID(ctx, actor.TenantID, application.JobOpeningID)
+	if err != nil {
+		return
+	}
+	requisition, err := s.store.RequisitionByID(ctx, actor.TenantID, opening.RequisitionID)
+	if err != nil {
+		return
+	}
+	if requisition.PositionID == nil {
+		// Onboarding requires a concrete position; requisitions without one are
+		// completed by HR before the hire can be converted.
+		s.log.Warn("skipped onboarding for an accepted offer without a position", "applicationId", applicationID)
+		return
+	}
+	candidateName, _ := s.cipher.DecryptString(profile.FullNameCiphertext)
+	result, hireErr := s.hire.CreateOnboardingFromHire(ctx, employee.HireOnboardingInput{
+		CandidateName: candidateName,
+		DepartmentID:  requisition.DepartmentID,
+		PositionID:    departmentPositionID(requisition),
+		HiredOn:       s.now().UTC().Format("2006-01-02"),
+		SourceRef:     ids.Encode(ids.Application, applicationID),
+	})
+	if hireErr != nil {
+		s.log.Warn("could not create onboarding for an accepted offer", "applicationId", applicationID, "error", hireErr.Error())
+		return
+	}
+	if updateErr := s.store.UpdateCandidateConversion(nil, actor.TenantID, candidate.ID, result.EmployeeID, result.EmploymentID); updateErr != nil {
+		s.log.Warn("could not record candidate conversion", "candidateId", candidate.ID, "error", updateErr.Error())
+	}
+}
+
+func departmentPositionID(requisition Requisition) uint64 {
+	if requisition.PositionID == nil {
+		return 0
+	}
+	return *requisition.PositionID
 }

@@ -397,6 +397,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Audit:    auditStore,
 		Identity: iamService,
 		Org:      orgService,
+		Hire:     employeeService,
 		Log:      log,
 	})
 	if err != nil {

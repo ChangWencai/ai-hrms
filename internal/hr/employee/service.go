@@ -42,6 +42,7 @@ type OrgDirectory interface {
 	Position(ctx context.Context, tenantID, id uint64) (org.Position, error)
 	JobLevel(ctx context.Context, tenantID, id uint64) (org.JobLevel, error)
 	LegalEntity(ctx context.Context, tenantID, id uint64) (org.LegalEntity, error)
+	ListLegalEntities(ctx context.Context) ([]org.LegalEntityView, error)
 	DescendantDepartmentIDsForTenant(ctx context.Context, tenantID, rootID uint64) ([]uint64, error)
 }
 

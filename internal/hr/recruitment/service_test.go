@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
@@ -35,6 +36,13 @@ func (stubOrg) DepartmentName(context.Context, uint64, uint64) (string, bool) {
 }
 func (stubOrg) PositionExists(context.Context, uint64, uint64) (bool, error) { return true, nil }
 
+type stubHire struct{ calls int }
+
+func (s *stubHire) CreateOnboardingFromHire(context.Context, employee.HireOnboardingInput) (employee.HireOnboardingResult, error) {
+	s.calls++
+	return employee.HireOnboardingResult{CaseID: "ob_test", EmployeeID: 9001, EmploymentID: 9002}, nil
+}
+
 func newTestService(t *testing.T) (*Service, context.Context) {
 	t.Helper()
 	dsn := "file:recruitment_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"
@@ -58,7 +66,7 @@ func newTestService(t *testing.T) (*Service, context.Context) {
 	if err != nil {
 		t.Fatalf("cipher: %v", err)
 	}
-	service, err := NewService(Options{Store: store, Cipher: cipher, Identity: stubIdentity{}, Org: stubOrg{}})
+	service, err := NewService(Options{Store: store, Cipher: cipher, Identity: stubIdentity{}, Org: stubOrg{}, Hire: &stubHire{}})
 	if err != nil {
 		t.Fatalf("service: %v", err)
 	}
@@ -169,6 +177,16 @@ func TestRecruitmentFlow(t *testing.T) {
 	if err != nil || finalApplication.Stage != StageHired || finalApplication.Status != ApplicationHired {
 		t.Fatalf("application after accept = %+v, %v", finalApplication, err)
 	}
+	// Accepting the offer creates the onboarding case and records conversion.
+	candidateAfter, profileAfter, lookupErr := service.store.CandidateByID(ctx, testTenantID, candidateID)
+	if lookupErr != nil {
+		t.Fatalf("candidate after hire: %v", lookupErr)
+	}
+	if candidateAfter.Status != CandidateHired || candidateAfter.ConvertedEmployeeID == nil {
+		t.Fatalf("candidate conversion = %+v", candidateAfter)
+	}
+	_ = profileAfter
+
 	// A closed application cannot move again.
 	if _, err := service.AdvanceApplication(ctx, applicationID, AdvanceApplicationInput{Stage: StageRejected}); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
 		t.Fatalf("advance after hire error = %v", err)
