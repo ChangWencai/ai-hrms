@@ -399,6 +399,10 @@ func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input
 			return deleteErr
 		}
 		rows := make([]Chunk, 0, len(chunks))
+		vectorStoreCode := "mysql"
+		if s.vectors != nil {
+			vectorStoreCode = "qdrant"
+		}
 		for index, chunk := range chunks {
 			chunkID, idErr := s.store.NewID()
 			if idErr != nil {
@@ -418,7 +422,7 @@ func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input
 				ChunkTextCiphertext: sealed,
 				SourceOffsetStart:   &offsetStart,
 				SourceOffsetEnd:     &offsetEnd,
-				VectorStoreCode:     "mysql",
+				VectorStoreCode:     vectorStoreCode,
 				VectorRef:           fmt.Sprintf("doc:%d:chunk:%d", documentID, index),
 				EmbeddingModelCode:  embeddingModelCodeOf(s.embedding),
 				MetadataJSON:        vectorMetadata(s.embedding, ctx, chunk.Text),

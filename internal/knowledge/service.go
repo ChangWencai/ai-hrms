@@ -16,6 +16,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
+	"example.com/aihr/hrms/internal/platform/vectorstore"
 	"gorm.io/gorm"
 )
 
@@ -44,35 +45,39 @@ type OrgDirectory interface {
 
 // Options configures the knowledge service.
 type Options struct {
-	Store          *Store
-	Cipher         *secrets.Cipher
-	Blob           blob.Store
-	Outbox         *outbox.Writer
-	Audit          *audit.Store
-	Identity       Identity
-	Embedding      embedding.Provider
-	Employment     EmploymentDirectory
-	Org            OrgDirectory
-	UploadTTL      time.Duration
-	MaxUploadBytes int64
-	Log            *slog.Logger
+	Store            *Store
+	Cipher           *secrets.Cipher
+	Blob             blob.Store
+	Outbox           *outbox.Writer
+	Audit            *audit.Store
+	Identity         Identity
+	Embedding        embedding.Provider
+	Vectors          vectorstore.Index
+	VectorCollection string
+	Employment       EmploymentDirectory
+	Org              OrgDirectory
+	UploadTTL        time.Duration
+	MaxUploadBytes   int64
+	Log              *slog.Logger
 }
 
 // Service implements knowledge base, document and search use cases.
 type Service struct {
-	store          *Store
-	cipher         *secrets.Cipher
-	blob           blob.Store
-	outbox         *outbox.Writer
-	audit          *audit.Store
-	identity       Identity
-	embedding      embedding.Provider
-	employment     EmploymentDirectory
-	org            OrgDirectory
-	uploadTTL      time.Duration
-	maxUploadBytes int64
-	log            *slog.Logger
-	now            func() time.Time
+	store            *Store
+	cipher           *secrets.Cipher
+	blob             blob.Store
+	outbox           *outbox.Writer
+	audit            *audit.Store
+	identity         Identity
+	embedding        embedding.Provider
+	vectors          vectorstore.Index
+	vectorCollection string
+	employment       EmploymentDirectory
+	org              OrgDirectory
+	uploadTTL        time.Duration
+	maxUploadBytes   int64
+	log              *slog.Logger
+	now              func() time.Time
 }
 
 // NewService builds the knowledge service.
@@ -100,19 +105,21 @@ func NewService(options Options) (*Service, error) {
 		maxBytes = 10 << 20
 	}
 	return &Service{
-		store:          options.Store,
-		cipher:         options.Cipher,
-		blob:           options.Blob,
-		outbox:         options.Outbox,
-		audit:          options.Audit,
-		identity:       options.Identity,
-		embedding:      options.Embedding,
-		employment:     options.Employment,
-		org:            options.Org,
-		uploadTTL:      uploadTTL,
-		maxUploadBytes: maxBytes,
-		log:            logger,
-		now:            time.Now,
+		store:            options.Store,
+		cipher:           options.Cipher,
+		blob:             options.Blob,
+		outbox:           options.Outbox,
+		audit:            options.Audit,
+		identity:         options.Identity,
+		embedding:        options.Embedding,
+		vectors:          options.Vectors,
+		vectorCollection: options.VectorCollection,
+		employment:       options.Employment,
+		org:              options.Org,
+		uploadTTL:        uploadTTL,
+		maxUploadBytes:   maxBytes,
+		log:              logger,
+		now:              time.Now,
 	}, nil
 }
 

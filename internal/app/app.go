@@ -39,6 +39,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/probes"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/store"
+	"example.com/aihr/hrms/internal/platform/vectorstore"
 	"example.com/aihr/hrms/internal/workflow"
 	"github.com/nats-io/nats.go"
 	"github.com/zeromicro/go-zero/rest"
@@ -307,23 +308,33 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if embedErr != nil {
 		return nil, errors.New("could not initialise the embedding provider")
 	}
+	var vectorIndex vectorstore.Index
+	if cfg.Vector.Address != "" {
+		qdrant, qdrantErr := vectorstore.NewQdrant(vectorstore.QdrantConfig{BaseURL: cfg.Vector.Address, APIKey: cfg.Vector.APIKey})
+		if qdrantErr != nil {
+			return nil, errors.New("could not initialise the vector index")
+		}
+		vectorIndex = qdrant
+	}
 	knowledgeStore, err := knowledge.NewStore(connections.DB, identifier.Next)
 	if err != nil {
 		return nil, errors.New("could not initialize the knowledge store")
 	}
 	knowledgeService, err := knowledge.NewService(knowledge.Options{
-		Store:          knowledgeStore,
-		Cipher:         cipher,
-		Blob:           blobStore,
-		Outbox:         outboxWriter,
-		Audit:          auditStore,
-		Identity:       iamService,
-		Embedding:      embeddingProvider,
-		Employment:     employeeService,
-		Org:            orgService,
-		UploadTTL:      cfg.ObjectStore.UploadTTL,
-		MaxUploadBytes: 10 << 20,
-		Log:            log,
+		Store:            knowledgeStore,
+		Cipher:           cipher,
+		Blob:             blobStore,
+		Outbox:           outboxWriter,
+		Audit:            auditStore,
+		Identity:         iamService,
+		Embedding:        embeddingProvider,
+		Vectors:          vectorIndex,
+		VectorCollection: cfg.Vector.Collection,
+		Employment:       employeeService,
+		Org:              orgService,
+		UploadTTL:        cfg.ObjectStore.UploadTTL,
+		MaxUploadBytes:   10 << 20,
+		Log:              log,
 	})
 	if err != nil {
 		return nil, err
