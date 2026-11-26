@@ -48,22 +48,29 @@ const (
 	RecruitmentCandidateRead    Code = "recruitment.candidate.read"
 	RecruitmentCandidateWrite   Code = "recruitment.candidate.write"
 
-	AttendancePolicyRead      Code = "attendance.policy.read"
-	AttendancePolicyWrite     Code = "attendance.policy.write"
-	AttendanceRecordRead      Code = "attendance.record.read"
-	AttendanceLeaveTypeRead   Code = "attendance.leave_type.read"
-	AttendanceLeaveTypeWrite  Code = "attendance.leave_type.write"
-	AttendanceLeaveRead       Code = "attendance.leave.read"
-	AttendanceLeaveReadSelf   Code = "attendance.leave.read_self"
-	AttendanceLeaveCreate     Code = "attendance.leave.create_self"
-	AttendanceLeaveApprove    Code = "attendance.leave.approve"
-	AttendanceBalanceManage   Code = "attendance.leave.balance.manage"
-	AttendanceOvertimeRead    Code = "attendance.overtime.read"
-	AttendanceOvertimeCreate  Code = "attendance.overtime.create_self"
-	AttendanceOvertimeApprove Code = "attendance.overtime.approve"
-	AttendanceTripRead        Code = "attendance.trip.read"
-	AttendanceTripCreate      Code = "attendance.trip.create_self"
-	AttendanceTripApprove     Code = "attendance.trip.approve"
+	AttendancePolicyRead        Code = "attendance.policy.read"
+	AttendancePolicyWrite       Code = "attendance.policy.write"
+	AttendanceRecordRead        Code = "attendance.record.read"
+	AttendanceLeaveTypeRead     Code = "attendance.leave_type.read"
+	AttendanceLeaveTypeWrite    Code = "attendance.leave_type.write"
+	AttendanceLeaveRead         Code = "attendance.leave.read"
+	AttendanceLeaveReadSelf     Code = "attendance.leave.read_self"
+	AttendanceLeaveCreate       Code = "attendance.leave.create_self"
+	AttendanceLeaveApprove      Code = "attendance.leave.approve"
+	AttendanceBalanceManage     Code = "attendance.leave.balance.manage"
+	AttendanceOvertimeRead      Code = "attendance.overtime.read"
+	AttendanceOvertimeCreate    Code = "attendance.overtime.create_self"
+	AttendanceOvertimeApprove   Code = "attendance.overtime.approve"
+	AttendanceTripRead          Code = "attendance.trip.read"
+	AttendanceTripCreate        Code = "attendance.trip.create_self"
+	AttendanceTripApprove       Code = "attendance.trip.approve"
+	AttendanceAdjustmentRead    Code = "attendance.adjustment.read"
+	AttendanceAdjustmentCreate  Code = "attendance.adjustment.create_self"
+	AttendanceAdjustmentApprove Code = "attendance.adjustment.approve"
+	AttendanceShiftRead         Code = "attendance.shift.read"
+	AttendanceShiftWrite        Code = "attendance.shift.write"
+	AttendanceScheduleRead      Code = "attendance.schedule.read"
+	AttendanceScheduleWrite     Code = "attendance.schedule.write"
 
 	WorkflowTemplateRead  Code = "workflow.template.read"
 	WorkflowTemplateWrite Code = "workflow.template.write"
@@ -150,6 +157,19 @@ var Catalog = []Definition{
 	{AttendanceLeaveCreate, "attendance.leave", "create_self", "预览和提交本人请假", false},
 	{AttendanceLeaveApprove, "attendance.leave", "approve", "处理受派请假审批", true},
 	{AttendanceBalanceManage, "attendance.leave.balance", "manage", "授予或调整假期额度", true},
+	{AttendanceOvertimeRead, "attendance.overtime", "read", "查看加班申请", true},
+	{AttendanceOvertimeCreate, "attendance.overtime", "create_self", "提交本人加班申请", false},
+	{AttendanceOvertimeApprove, "attendance.overtime", "approve", "审批加班申请", true},
+	{AttendanceTripRead, "attendance.trip", "read", "查看出差申请", true},
+	{AttendanceTripCreate, "attendance.trip", "create_self", "提交本人出差申请", false},
+	{AttendanceTripApprove, "attendance.trip", "approve", "审批出差申请", true},
+	{AttendanceAdjustmentRead, "attendance.adjustment", "read", "查看补卡申请", true},
+	{AttendanceAdjustmentCreate, "attendance.adjustment", "create_self", "提交本人补卡申请", false},
+	{AttendanceAdjustmentApprove, "attendance.adjustment", "approve", "审批补卡申请", true},
+	{AttendanceShiftRead, "attendance.shift", "read", "查看班次", true},
+	{AttendanceShiftWrite, "attendance.shift", "write", "维护班次", true},
+	{AttendanceScheduleRead, "attendance.schedule", "read", "查看排班", true},
+	{AttendanceScheduleWrite, "attendance.schedule", "write", "维护排班", true},
 	{WorkflowTemplateRead, "workflow.template", "read", "查看流程模板", true},
 	{WorkflowTemplateWrite, "workflow.template", "write", "维护流程模板", true},
 	{WorkflowInstanceRead, "workflow.instance", "read", "查看流程实例", true},
@@ -249,6 +269,9 @@ var RoleTemplates = []RoleTemplate{
 			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage, EmployeeLifecycleApprove,
 			AttendancePolicyRead, AttendancePolicyWrite, AttendanceLeaveTypeRead, AttendanceLeaveTypeWrite,
 			AttendanceLeaveRead, AttendanceRecordRead,
+			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
+			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
+			AttendanceShiftRead, AttendanceShiftWrite, AttendanceScheduleRead, AttendanceScheduleWrite,
 			WorkflowTemplateRead, WorkflowTemplateWrite, WorkflowInstanceRead, WorkflowTaskRead,
 			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
 			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
@@ -267,6 +290,9 @@ var RoleTemplates = []RoleTemplate{
 			RecruitmentRequisitionRead, RecruitmentRequisitionWrite, RecruitmentCandidateRead, RecruitmentCandidateWrite,
 			AttendancePolicyRead, AttendanceRecordRead, AttendanceLeaveTypeRead, AttendanceLeaveTypeWrite,
 			AttendanceLeaveRead, AttendanceLeaveApprove, AttendanceBalanceManage,
+			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
+			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
+			AttendanceShiftRead, AttendanceShiftWrite, AttendanceScheduleRead, AttendanceScheduleWrite,
 			WorkflowTemplateRead, WorkflowInstanceRead, WorkflowTaskRead, WorkflowStartRecover,
 			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
 			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
@@ -279,6 +305,9 @@ var RoleTemplates = []RoleTemplate{
 			OrgDepartmentRead, OrgPositionRead,
 			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage, EmployeeDocumentRead,
 			AttendanceRecordRead, AttendanceLeaveRead, AttendanceLeaveApprove,
+			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
+			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
+			AttendanceShiftRead, AttendanceScheduleRead, AttendanceScheduleWrite,
 			WorkflowInstanceRead, WorkflowTaskRead,
 			KnowledgeDocumentRead, AIUse, NotificationRead,
 		},
@@ -298,6 +327,8 @@ var RoleTemplates = []RoleTemplate{
 		Code: "employee", Name: "普通员工", Description: "本人档案、假勤与自助服务",
 		Permissions: []Code{
 			EmployeeSelfRead, AttendanceLeaveReadSelf, AttendanceLeaveCreate, AttendanceLeaveRead,
+			AttendanceOvertimeCreate, AttendanceOvertimeRead, AttendanceTripCreate, AttendanceTripRead,
+			AttendanceAdjustmentCreate, AttendanceAdjustmentRead, AttendanceRecordRead,
 			PayrollPayslipSelf, KnowledgeDocumentRead, WorkflowTaskRead, AIMemorySelf, AIUse, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeSelf},

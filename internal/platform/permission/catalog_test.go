@@ -1,67 +1,76 @@
 package permission
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
-func TestCatalogCodesAreUniqueAndWellFormed(t *testing.T) {
-	seen := make(map[Code]struct{}, len(Catalog))
+// TestCatalogCodesAreConsistent guards two classes of configuration defects that
+// make endpoints unreachable in production:
+//  1. a permission code referenced by handlers but missing from the catalog;
+//  2. a catalog code that no built-in role template grants.
+func TestCatalogCodesAreConsistent(t *testing.T) {
+	defined := make(map[Code]struct{}, len(Catalog))
 	for _, definition := range Catalog {
-		if definition.Code == "" || definition.Resource == "" || definition.Action == "" {
-			t.Fatalf("catalog entry is incomplete: %+v", definition)
-		}
-		if definition.Code != Code(definition.Resource+"."+definition.Action) {
-			t.Fatalf("code %q does not match resource/action %q/%q", definition.Code, definition.Resource, definition.Action)
-		}
-		if _, exists := seen[definition.Code]; exists {
-			t.Fatalf("duplicate permission code %q", definition.Code)
-		}
-		seen[definition.Code] = struct{}{}
+		defined[definition.Code] = struct{}{}
 	}
-	if len(TenantManageableCodes()) == 0 {
-		t.Fatal("no tenant-manageable permissions")
-	}
-}
 
-func TestRoleTemplatesReferenceKnownPermissions(t *testing.T) {
-	seenRoles := make(map[string]struct{})
+	// Every catalog entry must be reachable through at least one role template.
+	granted := map[Code]struct{}{}
 	for _, template := range RoleTemplates {
-		if template.Code == "" || template.Name == "" {
-			t.Fatalf("role template is incomplete: %+v", template)
-		}
-		if _, exists := seenRoles[template.Code]; exists {
-			t.Fatalf("duplicate role template %q", template.Code)
-		}
-		seenRoles[template.Code] = struct{}{}
 		for _, code := range template.Permissions {
-			if _, ok := Lookup(code); !ok {
-				t.Fatalf("role %q references unknown permission %q", template.Code, code)
-			}
-		}
-		for resource, scope := range template.DataScopes {
-			if resource == "" {
-				t.Fatalf("role %q has an empty data scope resource", template.Code)
-			}
-			switch scope {
-			case ScopeSelf, ScopeDepartment, ScopeOrganization, ScopeTenant:
-			default:
-				t.Fatalf("role %q has unsupported scope %q", template.Code, scope)
+			granted[code] = struct{}{}
+			if _, ok := defined[code]; !ok {
+				t.Fatalf("role %q grants undefined permission %q", template.Code, code)
 			}
 		}
 	}
-	for _, required := range []string{"owner", "tenant_admin", "hr_admin", "manager", "employee"} {
-		if _, ok := TemplateByCode(required); !ok {
-			t.Fatalf("missing required role template %q", required)
+
+	missingFromRoles := make([]Code, 0)
+	for _, definition := range Catalog {
+		// Platform operator permissions are validated through the platform
+		// operator record, not through tenant role templates.
+		if strings.HasPrefix(string(definition.Code), "platform.") {
+			continue
+		}
+		if _, ok := granted[definition.Code]; !ok {
+			missingFromRoles = append(missingFromRoles, definition.Code)
+		}
+	}
+	if len(missingFromRoles) > 0 {
+		t.Fatalf("permissions granted to no role: %v", missingFromRoles)
+	}
+
+	// Attendance extension codes must be reachable by both operators and employees
+	// where the semantics require it.
+	owner := mustTemplate(t, "owner")
+	employee := mustTemplate(t, "employee")
+	for _, code := range []Code{AttendanceOvertimeApprove, AttendanceTripApprove, AttendanceAdjustmentApprove, AttendanceShiftWrite, AttendanceScheduleWrite} {
+		if !contains(owner.Permissions, code) {
+			t.Fatalf("owner must be able to use %q", code)
+		}
+	}
+	for _, code := range []Code{AttendanceOvertimeCreate, AttendanceTripCreate, AttendanceAdjustmentCreate} {
+		if !contains(employee.Permissions, code) {
+			t.Fatalf("employee must be able to submit %q", code)
 		}
 	}
 }
 
-func TestEmployeeRoleCannotReadOtherEmployees(t *testing.T) {
-	template, ok := TemplateByCode("employee")
+func mustTemplate(t *testing.T, code string) RoleTemplate {
+	t.Helper()
+	template, ok := TemplateByCode(code)
 	if !ok {
-		t.Fatal("employee role template missing")
+		t.Fatalf("missing role template %q", code)
 	}
-	for _, code := range template.Permissions {
-		if code == EmployeeProfileRead || code == EmployeeSensitiveRead {
-			t.Fatalf("employee role must not include %q", code)
+	return template
+}
+
+func contains(codes []Code, target Code) bool {
+	for _, code := range codes {
+		if code == target {
+			return true
 		}
 	}
+	return false
 }

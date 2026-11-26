@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-security smoke-concurrency smoke-idempotency fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency fmt test vet lint security check build clean web-install web-build web-test contracts-check
 
 init:
 	./scripts/init-env.sh .env
@@ -34,6 +34,10 @@ smoke:
 # Deep business chains: recruitment→onboarding, payroll run/approve, performance review.
 smoke-business:
 	set -a; . ./.env; set +a; python3 scripts/smoke/business.py
+
+# Approval reachability: attendance request endpoints and their permission wiring.
+smoke-approval:
+	set -a; . ./.env; set +a; python3 scripts/smoke/approval.py
 
 # Security checks: knowledge ACL replacement, citation lookup, AI confirmation flow.
 smoke-security:
