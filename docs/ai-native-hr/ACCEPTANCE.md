@@ -110,6 +110,59 @@ cd apps/web && pnpm install && pnpm dev
 172 个操作 / 134 条路径 / 27 个领域 / 15 个事件 / 4 个 proto，`make contracts-check` 42 项全部通过。
 
 ### 仍未覆盖
-1. 容器化生产验证（MySQL/Redis/NATS/Qdrant/S3 编排、生产 profile、迁移执行）——需容器环境。
-2. 真实模型端到端联调——需外部 API Key（网关与配置已就绪）。
-3. 生产部署约定：gRPC mTLS 终止与 sidecar 注入、事件消费者归属与分区策略。
+1. 真实模型端到端联调——需外部 API Key（网关与配置已就绪）。
+2. 生产部署约定：gRPC mTLS 终止与 sidecar 注入约定。
+3. 通知渠道扩展（邮件/短信与偏好表）——基线库仅定义站内信，属需求扩展。
+4. 可观测性告警与指标看板（trace 已验证，尚无告警规则）。
+
+> 容器化生产验证与事件消费者归属已在第 8、9 节完成。
+
+## 8. 容器化生产验证（Docker 环境就绪后）
+
+### 环境
+`make up` 启动 MySQL 8.4、Redis 7、NATS 2.15（JetStream）、Qdrant、SeaweedFS（S3）、Jaeger，
+全部 healthy；`hrms` 库应用基线 + 迁移 0002–0008，共 **111 张表**，所有迁移列就位。
+
+### 运行验证
+| 项 | 结果 |
+| --- | --- |
+| 网关（生产配置） | `db=mysql broker=nats`，监听 127.0.0.1:18080 |
+| event-worker | `ready:true`，`/healthz` `/readyz` 均 200 |
+| 端到端冒烟 | `make smoke` 26 项通过 |
+| Outbox 中继 | 积压 0，事件已投递 JetStream |
+| 链路追踪 | Jaeger 出现 `gateway-api` / `event-worker` 两个服务 |
+
+### 验证中发现并修复的生产缺陷
+这些缺陷在 SQLite + 内存依赖的本地配置下**完全无法暴露**：
+
+| # | 缺陷 | 影响 | 修复 |
+| --- | --- | --- | --- |
+| 1 | `compose.yaml` 只挂载迁移 0002–0005 | 生产库缺 0006–0008 的列 | 补齐三个挂载 |
+| 2 | MySQL 应用账号只有 4 张表的列级权限 | API 启动即失败（读权限目录被拒） | 改为全库 DML（DDL 归 root） |
+| 3 | JetStream durable 名含点号（`workflow.submission` 等） | 四个事件消费者全部订阅失败 | broker 适配层规范化名称，并包装底层错误 |
+| 4 | SeaweedFS 身份缺 Admin | `autoCreateBucket` 返回 403 | 本地 profile 增加 Admin 并注明生产应预建 bucket |
+| 5 | SeaweedFS 每节点默认 5 个 volume | 新集合无卷可用，上传 500 | `-volume.max=64` |
+| 6 | worker readiness 在消费者注册前计算 | `/readyz` 恒 503，生产会反复重启 | 调整 `RunBackground` 与 `Ready` 顺序 |
+| 7 | API 与 worker 都注册事件消费者 | 消费归属不明 | 新增 `HR_CONSUMER_ROLE=api\|worker\|both` |
+
+## 9. 并发与一致性验证
+
+`make smoke-concurrency` 与 `make smoke-idempotency` 在生产栈上执行真实并发请求。
+
+| # | 缺陷 | 现象 | 修复 |
+| --- | --- | --- | --- |
+| 8 | 招聘创建幂等从未生效 | 相同 `Idempotency-Key` 并发创建出 5 条需求 | 构造函数保存 store；接入 Reserve/Complete |
+| 9 | 部门/岗位/员工乐观锁竞态 | 6 个相同 If-Match 请求中 4 个成功 | 版本条件下推到 UPDATE，按 RowsAffected 判冲突 |
+| 10 | 培训重复报名 | 并发触发唯一索引返回 500 | 识别重复后回查重放 |
+| 11 | 培训容量超卖 | 统计与插入之间存在竞态 | 事务内 `SELECT ... FOR UPDATE` 锁场次行 |
+| 12 | 薪酬月并发重复 | 唯一索引冲突返回 500 | 回查并返回已有薪酬月 |
+| 13 | 部门/知识库并发重复 | 唯一索引冲突返回 500 | 返回 409 业务冲突 |
+
+### 验证结果
+- 乐观锁：并发 6 请求 → **1 成功 + 5×412**
+- 幂等：并发 5 请求 → **只产生 1 条**；顺序重试重放；同键异体 409
+- 全部检查：`make check`、`make build`、`make db-check`（含路由严格对齐）、`make contracts-check`、前端 64 项测试均通过
+
+### 不可在此层验证的行为
+- 培训容量多人抢座：报名为「本人」语义，需多个真实员工账号；改由服务层行锁 + 单元测试保证
+- 真实模型调用：需外部 API Key
