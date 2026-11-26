@@ -371,6 +371,10 @@ func TestHTTPOrganizationAndEmployeeLifecycle(t *testing.T) {
 		t.Fatalf("create position status = %d, body = %v", status, position)
 	}
 	positionID := stringField(t, position, "id")
+	status, positionDetail := client.request(http.MethodGet, base+"/positions/"+positionID, nil, accessToken)
+	if status != http.StatusOK || stringField(t, positionDetail, "id") != positionID {
+		t.Fatalf("position detail = %d %v", status, positionDetail)
+	}
 
 	status, entities := client.request(http.MethodGet, base+"/legal-entities", nil, accessToken)
 	if status != http.StatusOK {

@@ -422,3 +422,31 @@ func (h *Handlers) UpdatePosition(w http.ResponseWriter, r *http.Request) {
 
 // Keep strconv referenced for query parsing helpers used by future filters.
 var _ = strconv.Atoi
+
+// DepartmentDetail handles GET /v1/tenants/{tenantId}/departments/{departmentId}.
+func (h *Handlers) DepartmentDetail(w http.ResponseWriter, r *http.Request) {
+	departmentID, ok := pathID(w, r, "departmentId", ids.Department)
+	if !ok {
+		return
+	}
+	view, err := h.service.DepartmentDetail(r.Context(), departmentID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// PositionDetail handles GET /v1/tenants/{tenantId}/positions/{positionId}.
+func (h *Handlers) PositionDetail(w http.ResponseWriter, r *http.Request) {
+	positionID, ok := pathID(w, r, "positionId", ids.Position)
+	if !ok {
+		return
+	}
+	view, err := h.service.PositionDetail(r.Context(), positionID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}

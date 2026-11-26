@@ -804,3 +804,35 @@ func SortedDepartmentIDs(values []uint64) []uint64 {
 }
 
 var _ = fmt.Sprintf
+
+// DepartmentDetail returns one department with its parent reference.
+func (s *Service) DepartmentDetail(ctx context.Context, departmentID uint64) (DepartmentView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return DepartmentView{}, err
+	}
+	department, err := s.store.DepartmentByID(ctx, actor.TenantID, departmentID)
+	if err != nil {
+		return DepartmentView{}, apperr.From(err)
+	}
+	byID := map[uint64]Department{department.ID: department}
+	if department.ParentID != nil {
+		if parent, parentErr := s.store.DepartmentByID(ctx, actor.TenantID, *department.ParentID); parentErr == nil {
+			byID[parent.ID] = parent
+		}
+	}
+	return departmentView(department, byID), nil
+}
+
+// PositionDetail returns one position.
+func (s *Service) PositionDetail(ctx context.Context, positionID uint64) (PositionView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return PositionView{}, err
+	}
+	position, err := s.store.PositionByID(ctx, actor.TenantID, positionID)
+	if err != nil {
+		return PositionView{}, apperr.From(err)
+	}
+	return positionView(position), nil
+}

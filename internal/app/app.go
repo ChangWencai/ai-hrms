@@ -785,6 +785,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/job-levels/:jobLevelId", a.OrgHandlers.UpdateJobLevel),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/positions", a.OrgHandlers.ListPositions),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/positions", a.OrgHandlers.CreatePosition),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/positions/:positionId", a.OrgHandlers.PositionDetail),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/positions/:positionId", a.OrgHandlers.UpdatePosition),
 
 		// Employee directory and employments.
