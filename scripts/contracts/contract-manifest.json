@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 199,
-    "routesFromTable": 114,
+    "routesTotal": 204,
+    "routesFromTable": 119,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2803,6 +2803,76 @@
       "summary": "复核简历解析结果",
       "source": "table",
       "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/contribution-rules",
+      "operationId": "listRegionalContributionRules",
+      "tag": "payroll",
+      "summary": "查询地区法定缴费规则",
+      "source": "table",
+      "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/contribution-rules",
+      "operationId": "createRegionalContributionRule",
+      "tag": "payroll",
+      "summary": "新增地区法定缴费规则版本",
+      "source": "table",
+      "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/statutory-profiles",
+      "operationId": "setStatutoryProfile",
+      "tag": "payroll",
+      "summary": "设置员工法定缴费档案",
+      "source": "table",
+      "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/statutory-profiles:effective",
+      "operationId": "getStatutoryProfile",
+      "tag": "payroll",
+      "summary": "查询生效的法定缴费档案",
+      "source": "table",
+      "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/contributions:calculate",
+      "operationId": "calculateStatutoryContributions",
+      "tag": "payroll",
+      "summary": "计算员工当月法定缴费",
+      "source": "table",
+      "domain": "薪酬",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

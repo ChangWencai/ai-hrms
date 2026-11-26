@@ -3,6 +3,7 @@ package payroll
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -438,4 +439,78 @@ func (s *Store) ActiveRuleSet(ctx context.Context, tx *gorm.DB, tenantID uint64)
 // CreateRuleSet inserts a rule set.
 func (s *Store) CreateRuleSet(tx *gorm.DB, record RuleSet) error {
 	return s.conn(tx).Create(&record).Error
+}
+
+// NextRuleVersion returns the next version number for a region rule.
+func (s *Store) NextRuleVersion(tx *gorm.DB, tenantID uint64, regionCode, ruleCode string) (uint32, error) {
+	var latest int64
+	if err := s.conn(tx).Model(&RegionalContributionRule{}).
+		Where("tenant_id = ? AND region_code = ? AND rule_code = ?", tenantID, regionCode, ruleCode).
+		Select("COALESCE(MAX(version_no), 0)").Scan(&latest).Error; err != nil {
+		return 0, errors.New("could not read contribution rule version")
+	}
+	if latest < 0 {
+		latest = 0
+	}
+	return uint32(latest) + 1, nil
+}
+
+// CreateRegionalRule inserts a contribution rule version.
+func (s *Store) CreateRegionalRule(tx *gorm.DB, record RegionalContributionRule) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// RegionalRules lists contribution rules, optionally filtered by region.
+func (s *Store) RegionalRules(ctx context.Context, tenantID uint64, regionCode string, limit int) ([]RegionalContributionRule, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if strings.TrimSpace(regionCode) != "" {
+		query = query.Where("region_code = ?", regionCode)
+	}
+	var records []RegionalContributionRule
+	if err := query.Order("region_code ASC, rule_code ASC, version_no DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list contribution rules")
+	}
+	return records, nil
+}
+
+// EffectiveRegionalRule returns the rule effective on a date for a region.
+func (s *Store) EffectiveRegionalRule(ctx context.Context, tenantID uint64, regionCode string, onDate time.Time) (RegionalContributionRule, error) {
+	var record RegionalContributionRule
+	query := s.db.WithContext(ctx).Where("tenant_id = ? AND region_code = ? AND status = ?", tenantID, regionCode, RuleActive).
+		Where("effective_from <= ?", onDate).
+		Where("(effective_to IS NULL OR effective_to >= ?)", onDate).
+		Order("version_no DESC")
+	err := query.First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return RegionalContributionRule{}, apperr.NotFound
+	}
+	if err != nil {
+		return RegionalContributionRule{}, errors.New("could not read contribution rule")
+	}
+	return record, nil
+}
+
+// CreateStatutoryProfile inserts a statutory profile.
+func (s *Store) CreateStatutoryProfile(tx *gorm.DB, record EmployeeStatutoryProfile) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// StatutoryProfileOn returns the profile effective on a date for an employment.
+func (s *Store) StatutoryProfileOn(ctx context.Context, tenantID, employmentID uint64, onDate time.Time) (EmployeeStatutoryProfile, error) {
+	var record EmployeeStatutoryProfile
+	err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND employment_id = ?", tenantID, employmentID).
+		Where("valid_from <= ?", onDate).
+		Where("(valid_to IS NULL OR valid_to >= ?)", onDate).
+		Order("valid_from DESC").First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return EmployeeStatutoryProfile{}, apperr.NotFound
+	}
+	if err != nil {
+		return EmployeeStatutoryProfile{}, errors.New("could not read statutory profile")
+	}
+	return record, nil
 }

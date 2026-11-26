@@ -906,6 +906,11 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/periods/:periodId/actions/run", a.PayrollHandlers.RunCalculation),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/runs/:runId", a.PayrollHandlers.GetRun),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/runs/:runId/actions/approve", a.PayrollHandlers.ApproveRun),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/contribution-rules", a.PayrollHandlers.ListRegionalRules),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/contribution-rules", a.PayrollHandlers.CreateRegionalRule),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/statutory-profiles", a.PayrollHandlers.SetStatutoryProfile),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/statutory-profiles:effective", a.PayrollHandlers.GetStatutoryProfile),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/contributions:calculate", a.PayrollHandlers.CalculateContributions),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/payslips", a.PayrollHandlers.ListPayslips),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/payslips/:payslipId", a.PayrollHandlers.GetPayslip),
 

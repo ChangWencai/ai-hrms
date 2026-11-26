@@ -69,6 +69,8 @@ const (
 	CandidateDocument        = "cdoc_"
 	EmploymentDocument       = "edoc_"
 	ResumeParse              = "rpr_"
+	ContributionRule         = "crule_"
+	StatutoryProfile         = "sprof_"
 	Application              = "app_"
 	Interview                = "intv_"
 	Offer                    = "offer_"

@@ -293,3 +293,108 @@ func (h *Handlers) GetPayslip(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+type createRegionalRuleRequest struct {
+	RegionCode    string                 `json:"regionCode"`
+	RuleCode      string                 `json:"ruleCode"`
+	Parameters    ContributionParameters `json:"parameters"`
+	EffectiveFrom string                 `json:"effectiveFrom"`
+	EffectiveTo   string                 `json:"effectiveTo"`
+}
+
+// CreateRegionalRule handles POST /v1/tenants/{tenantId}/payroll/contribution-rules.
+func (h *Handlers) CreateRegionalRule(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[createRegionalRuleRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.CreateRegionalRule(r.Context(), CreateRegionalRuleInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListRegionalRules handles GET /v1/tenants/{tenantId}/payroll/contribution-rules.
+func (h *Handlers) ListRegionalRules(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.ListRegionalRules(r.Context(), r.URL.Query().Get("regionCode"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type setStatutoryProfileRequest struct {
+	EmploymentID string `json:"employmentId"`
+	RegionCode   string `json:"regionCode"`
+	BaseAmount   string `json:"baseAmount"`
+	HousingBase  string `json:"housingFundBase"`
+	ValidFrom    string `json:"validFrom"`
+	ValidTo      string `json:"validTo"`
+}
+
+// SetStatutoryProfile handles POST /v1/tenants/{tenantId}/payroll/statutory-profiles.
+func (h *Handlers) SetStatutoryProfile(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[setStatutoryProfileRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(body.EmploymentID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, err := h.service.SetStatutoryProfile(r.Context(), SetStatutoryProfileInput{
+		EmploymentID: employmentID, RegionCode: body.RegionCode, BaseAmount: body.BaseAmount,
+		HousingBase: body.HousingBase, ValidFrom: body.ValidFrom, ValidTo: body.ValidTo,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// GetStatutoryProfile handles GET /v1/tenants/{tenantId}/payroll/statutory-profiles:effective.
+func (h *Handlers) GetStatutoryProfile(w http.ResponseWriter, r *http.Request) {
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(r.URL.Query().Get("employmentId")))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, err := h.service.GetStatutoryProfile(r.Context(), employmentID, r.URL.Query().Get("onDate"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+type calculateContributionsRequest struct {
+	EmploymentID string `json:"employmentId"`
+	Year         int    `json:"year"`
+	Month        int    `json:"month"`
+}
+
+// CalculateContributions handles POST /v1/tenants/{tenantId}/payroll/contributions:calculate.
+func (h *Handlers) CalculateContributions(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[calculateContributionsRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(body.EmploymentID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, err := h.service.CalculateContributions(r.Context(), CalculateContributionsInput{
+		EmploymentID: employmentID, Year: body.Year, Month: body.Month,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
