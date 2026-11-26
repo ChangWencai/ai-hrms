@@ -225,20 +225,26 @@ func (s *Service) ProvisionTenant(ctx context.Context, tx *gorm.DB, bootstrap ia
 		definition := []byte(spec.Code + ":" + spec.PermissionCode + ":" + spec.RiskLevel)
 		definitionHash := sha256.Sum256(definition)
 		schemaJSON, _ := json.Marshal(spec.InputSchema)
-		description := spec.Description
+		outputSchema, _ := json.Marshal(map[string]any{"type": "object"})
+		confirmationPolicy := "none"
+		if spec.RiskLevel == RiskL3 {
+			confirmationPolicy = "user_confirmation"
+		}
 		tool := Tool{
-			TenantID:        bootstrap.TenantID,
-			ID:              toolID,
-			ToolCode:        spec.Code,
-			VersionNo:       1,
-			DisplayName:     spec.DisplayName,
-			Description:     &description,
-			InputSchemaJSON: schemaJSON,
-			PermissionCode:  spec.PermissionCode,
-			RiskLevel:       spec.RiskLevel,
-			HandlerKey:      spec.Code,
-			DefinitionHash:  definitionHash[:],
-			Status:          "active",
+			TenantID:           bootstrap.TenantID,
+			ID:                 toolID,
+			ToolCode:           spec.Code,
+			VersionNo:          1,
+			OwnerDomain:        "ai",
+			HandlerBuildRef:    spec.Code,
+			Description:        spec.Description,
+			InputSchemaJSON:    schemaJSON,
+			OutputSchemaJSON:   outputSchema,
+			PermissionCode:     spec.PermissionCode,
+			RiskLevel:          spec.RiskLevel,
+			ConfirmationPolicy: confirmationPolicy,
+			DefinitionHash:     definitionHash[:],
+			Status:             "active",
 		}
 		if createErr := s.store.CreateTool(tx, tool); createErr != nil {
 			return createErr

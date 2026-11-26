@@ -79,19 +79,26 @@ func (AgentVersion) TableName() string { return "ai_agent_versions" }
 
 // Tool is one versioned tool directory entry.
 type Tool struct {
-	TenantID        uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_ai_tools_code_version,priority:1"`
-	ID              uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
-	ToolCode        string     `gorm:"column:tool_code;size:96;not null;uniqueIndex:uq_ai_tools_code_version,priority:2"`
-	VersionNo       uint32     `gorm:"column:version_no;not null;uniqueIndex:uq_ai_tools_code_version,priority:3"`
-	DisplayName     string     `gorm:"column:display_name;size:128;not null"`
-	Description     *string    `gorm:"column:description;type:text"`
-	InputSchemaJSON types.JSON `gorm:"column:input_schema_json;type:text"`
-	PermissionCode  string     `gorm:"column:permission_code;size:128;not null"`
-	RiskLevel       string     `gorm:"column:risk_level;size:16;not null"`
-	HandlerKey      string     `gorm:"column:handler_key;size:128;not null"`
-	DefinitionHash  []byte     `gorm:"column:definition_hash;type:binary(32)"`
-	Status          string     `gorm:"column:status;size:24;not null;default:active"`
-	CreatedAt       time.Time  `gorm:"column:created_at;autoCreateTime"`
+	TenantID           uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_ai_tools_code_version,priority:1"`
+	ID                 uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	ToolCode           string     `gorm:"column:tool_code;size:96;not null;uniqueIndex:uq_ai_tools_code_version,priority:2"`
+	VersionNo          uint32     `gorm:"column:version_no;not null;uniqueIndex:uq_ai_tools_code_version,priority:3"`
+	OwnerDomain        string     `gorm:"column:owner_domain;size:64;not null;default:ai"`
+	HandlerBuildRef    string     `gorm:"column:handler_build_ref;size:96;not null"`
+	Description        string     `gorm:"column:description;size:512;not null;default:''"`
+	InputSchemaJSON    types.JSON `gorm:"column:input_schema_json;type:text;not null"`
+	OutputSchemaJSON   types.JSON `gorm:"column:output_schema_json;type:text"`
+	PermissionCode     string     `gorm:"column:permission_code;size:128;not null"`
+	RiskLevel          string     `gorm:"column:risk_level;size:16;not null"`
+	ConfirmationPolicy string     `gorm:"column:confirmation_policy;size:32;not null;default:none"`
+	TimeoutMS          uint32     `gorm:"column:timeout_ms;not null;default:10000"`
+	IdempotencyPolicy  string     `gorm:"column:idempotency_policy;size:24;not null;default:required"`
+	AuditPolicy        string     `gorm:"column:audit_policy;size:24;not null;default:full"`
+	DataClassification string     `gorm:"column:data_classification;size:24;not null;default:internal"`
+	MaxBatchSize       uint16     `gorm:"column:max_batch_size;not null;default:1"`
+	DefinitionHash     []byte     `gorm:"column:definition_hash;type:binary(32)"`
+	Status             string     `gorm:"column:status;size:24;not null;default:active"`
+	CreatedAt          time.Time  `gorm:"column:created_at;autoCreateTime"`
 }
 
 // TableName binds the model to the baseline table.

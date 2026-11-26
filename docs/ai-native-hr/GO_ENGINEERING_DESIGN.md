@@ -193,7 +193,14 @@ P1 业务域后端至此全部落地：招聘、薪酬、绩效、培训。前�
 
 AI 工具已扩展：在既有制度检索、本人假期余额/预览/提交之外，新增 `payroll.payslip.get_self`、`performance.review.get_self`、`training.enrollment.list_self` 三个 L1 只读工具；回答只由对应领域返回的本人数据拼装，工具按权限码授权，领域网关采用两阶段装配避免循环依赖。
 
-后续工作：MySQL 迁移补齐与生产 profile 验证、Mock 演示数据补全。
+### 验证与运行
+
+- 内嵌开发：`make run-api-dev`（sqlite + 内存缓存/内存消息 + DevMailbox），前端 `VITE_USE_MOCK=false pnpm dev` 经 Vite 代理联调真实网关。
+- 全量检查：`make check`（gofmt/vet/test/lint）、`make build`、`make contracts-check`。
+- 生产库：先应用 `DATABASE_SCHEMA.sql` 基线，再按序应用 `migrations/0002`–`0008`；模型列已通过脚本与基线+迁移逐列核对（当前 0 处差异）。
+- 未在本地执行的部分：MySQL 8.4/Redis/NATS/Qdrant/S3 容器与生产 profile 启动，需要具备容器运行环境后按 `docker compose --profile ai --profile storage` 验证。
+
+后续工作：Mock 演示数据补全、生产容器环境验证。
 
 员工自助已打通：`POST /v1/user-registrations` 用手机号验证码创建个人账号（无租户成员身份），登录后验证受邀邮箱、接受邀请并把成员关系绑定到员工档案，随后可使用本人假勤、审批待办等自助接口。集成测试覆盖「注册 → 邮箱验证 → 接受邀请 → 额度授予 → 预览 → 提交 → 流程启动 → 撤回 → 额度释放」全链路。
 
