@@ -912,6 +912,54 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		}
 		return fmt.Sprintf("已提交请假申请 %s，当前状态 %s，审批通过后额度才会转为已用。",
 			application.ApplicationNo, application.Status), nil, nil
+	case ToolPayslipSelf:
+		if s.payroll == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		slips, err := s.payroll.ListPayslips(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(slips) == 0 {
+			return "暂未查询到已发布的工资单。", nil, nil
+		}
+		latest := slips[0]
+		return fmt.Sprintf("你最近一期工资单（%s）实发 %s %s，应发 %s，扣款 %s。", latest.GeneratedAt.Format("2006-01-02"), latest.Net, latest.Currency, latest.Gross, latest.Deductions), nil, nil
+	case ToolPerformanceSelf:
+		if s.performance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		reviews, err := s.performance.ListReviews(ctx, 0, 0, "", true)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(reviews) == 0 {
+			return "暂未查询到你的绩效评价。", nil, nil
+		}
+		latest := reviews[0]
+		rating := latest.OverallRating
+		if rating == "" {
+			rating = "尚未评定"
+		}
+		return fmt.Sprintf("你最近的绩效评价状态为 %s，总体等级 %s。", latest.Status, rating), nil, nil
+	case ToolTrainingSelf:
+		if s.training == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		enrollments, err := s.training.ListEnrollments(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(enrollments) == 0 {
+			return "暂未查询到你的培训报名。", nil, nil
+		}
+		completed := 0
+		for _, enrollment := range enrollments {
+			if enrollment.Status == "completed" {
+				completed++
+			}
+		}
+		return fmt.Sprintf("你共有 %d 条培训报名，其中 %d 条已完成。", len(enrollments), completed), nil, nil
 	default:
 		return "", nil, apperr.New(422, "UNKNOWN_TOOL", "Unknown tool", "未知的 AI 工具。")
 	}

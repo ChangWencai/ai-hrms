@@ -8,6 +8,9 @@ import (
 
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/iam"
+	"example.com/aihr/hrms/internal/hr/payroll"
+	"example.com/aihr/hrms/internal/hr/performance"
+	"example.com/aihr/hrms/internal/hr/training"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
@@ -104,6 +107,7 @@ func newTestEnv(t *testing.T, permissions []string) *testEnv {
 	ctx := tenant.WithContext(context.Background(), tenant.Context{
 		TenantID: testTenantID, UserID: testUserID, MembershipID: testMembershipID,
 	})
+	service.SetDomainGateways(stubPayroll{}, stubPerformance{}, stubTraining{})
 	if err := db.Transaction(func(tx *gorm.DB) error {
 		return service.ProvisionTenant(ctx, tx, iamBootstrap())
 	}); err != nil {
@@ -120,6 +124,24 @@ func iamBootstrap() iam.TenantBootstrap {
 		OwnerDisplayName:  "AI 负责人",
 		Timezone:          "Asia/Shanghai",
 	}
+}
+
+type stubPayroll struct{}
+
+func (stubPayroll) ListPayslips(context.Context) ([]payroll.PayslipView, error) {
+	return []payroll.PayslipView{{PayslipID: "slip_1", Status: "published", Gross: "17000.00", Deductions: "1500.50", Net: "15499.50", Currency: "CNY", GeneratedAt: time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)}}, nil
+}
+
+type stubPerformance struct{}
+
+func (stubPerformance) ListReviews(context.Context, uint64, uint64, string, bool) ([]performance.ReviewView, error) {
+	return []performance.ReviewView{{ReviewID: "prev_1", Status: performance.ReviewAcknowledged, OverallRating: "A"}}, nil
+}
+
+type stubTraining struct{}
+
+func (stubTraining) ListEnrollments(context.Context) ([]training.EnrollmentView, error) {
+	return []training.EnrollmentView{{EnrollmentID: "tre_1", Status: training.EnrollmentCompleted}, {EnrollmentID: "tre_2", Status: training.EnrollmentEnrolled}}, nil
 }
 
 func TestAssistantAnswersBalanceQuestion(t *testing.T) {
@@ -182,6 +204,37 @@ func TestAssistantAnswersBalanceQuestion(t *testing.T) {
 	}
 	if _, err := env.service.RunEvents(env.ctx, runID, events[len(events)-1].SequenceNo); err != nil {
 		t.Fatalf("resume events: %v", err)
+	}
+}
+
+func TestAssistantAnswersP1SelfQueries(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use", "payroll.payslip.read_self", "performance.review.read", "training.course.read"})
+	conversation, err := env.service.CreateConversation(env.ctx, CreateConversationInput{})
+	if err != nil {
+		t.Fatalf("conversation: %v", err)
+	}
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	questions := map[string]string{
+		"我的工资单到手多少？":   "15499.50",
+		"我最近的绩效等级是什么？": "A",
+		"我有哪些培训报名？":    "2 条培训报名",
+	}
+	for question, expected := range questions {
+		result, createErr := env.service.CreateRun(env.ctx, CreateRunInput{ConversationID: conversationID, Message: question}, "p1-"+question)
+		if createErr != nil {
+			t.Fatalf("create run for %s: %v", question, createErr)
+		}
+		if _, processErr := env.service.ProcessRunsOnce(env.ctx); processErr != nil {
+			t.Fatalf("process runs: %v", processErr)
+		}
+		runID, _ := ids.Decode(ids.Run, result.RunID)
+		view, viewErr := env.service.GetRun(env.ctx, runID)
+		if viewErr != nil {
+			t.Fatalf("get run: %v", viewErr)
+		}
+		if view.Status != RunSucceeded || view.ResultText == nil || !strings.Contains(*view.ResultText, expected) {
+			t.Fatalf("answer for %q = %+v", question, view)
+		}
 	}
 }
 

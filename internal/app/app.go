@@ -467,6 +467,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Training = trainingService
+	// Late wiring: the P1 domains are constructed after the AI runtime.
+	aiService.SetDomainGateways(payrollService, performanceService, trainingService)
 	trainingHandlers, err := training.NewHandlers(trainingService, iamService)
 	if err != nil {
 		return nil, err

@@ -11,6 +11,9 @@ import (
 
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/iam"
+	"example.com/aihr/hrms/internal/hr/payroll"
+	"example.com/aihr/hrms/internal/hr/performance"
+	"example.com/aihr/hrms/internal/hr/training"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
@@ -27,6 +30,9 @@ const (
 	ToolLeaveBalance     = "attendance.leave_balance.get_self"
 	ToolLeavePreview     = "attendance.leave_request.preview"
 	ToolLeaveSubmit      = "attendance.leave_request.submit"
+	ToolPayslipSelf      = "payroll.payslip.get_self"
+	ToolPerformanceSelf  = "performance.review.get_self"
+	ToolTrainingSelf     = "training.enrollment.list_self"
 	DefaultAgentCode     = "hr_assistant"
 	TaskTypeGeneral      = "hr.assistant"
 	confirmationTokenTTL = 10 * time.Minute
@@ -50,31 +56,52 @@ type AttendanceGateway interface {
 	SubmitLeave(ctx context.Context, input attendance.SubmitLeaveInput, meta attendance.RequestMeta) (attendance.LeaveApplicationView, error)
 }
 
+// PayrollGateway exposes the caller's payslips to AI tools.
+type PayrollGateway interface {
+	ListPayslips(ctx context.Context) ([]payroll.PayslipView, error)
+}
+
+// PerformanceGateway exposes the caller's performance reviews to AI tools.
+type PerformanceGateway interface {
+	ListReviews(ctx context.Context, cycleID, employmentID uint64, status string, selfOnly bool) ([]performance.ReviewView, error)
+}
+
+// TrainingGateway exposes the caller's training enrollments to AI tools.
+type TrainingGateway interface {
+	ListEnrollments(ctx context.Context) ([]training.EnrollmentView, error)
+}
+
 // Options configures the AI runtime.
 type Options struct {
-	Store      *Store
-	Cipher     *secrets.Cipher
-	Outbox     *outbox.Writer
-	Audit      *audit.Store
-	Identity   Identity
-	Knowledge  KnowledgeGateway
-	Attendance AttendanceGateway
-	Gateway    ModelGateway
-	Log        *slog.Logger
+	Store       *Store
+	Cipher      *secrets.Cipher
+	Outbox      *outbox.Writer
+	Audit       *audit.Store
+	Identity    Identity
+	Knowledge   KnowledgeGateway
+	Attendance  AttendanceGateway
+	Payroll     PayrollGateway
+	Performance PerformanceGateway
+	Training    TrainingGateway
+	Gateway     ModelGateway
+	Log         *slog.Logger
 }
 
 // Service implements conversations, runs, tools and memory.
 type Service struct {
-	store      *Store
-	cipher     *secrets.Cipher
-	outbox     *outbox.Writer
-	audit      *audit.Store
-	identity   Identity
-	knowledge  KnowledgeGateway
-	attendance AttendanceGateway
-	gateway    ModelGateway
-	log        *slog.Logger
-	now        func() time.Time
+	store       *Store
+	cipher      *secrets.Cipher
+	outbox      *outbox.Writer
+	audit       *audit.Store
+	identity    Identity
+	knowledge   KnowledgeGateway
+	attendance  AttendanceGateway
+	payroll     PayrollGateway
+	performance PerformanceGateway
+	training    TrainingGateway
+	gateway     ModelGateway
+	log         *slog.Logger
+	now         func() time.Time
 }
 
 // NewService builds the AI runtime.
@@ -96,17 +123,28 @@ func NewService(options Options) (*Service, error) {
 		gateway = NewMockGateway()
 	}
 	return &Service{
-		store:      options.Store,
-		cipher:     options.Cipher,
-		outbox:     options.Outbox,
-		audit:      options.Audit,
-		identity:   options.Identity,
-		knowledge:  options.Knowledge,
-		attendance: options.Attendance,
-		gateway:    gateway,
-		log:        logger,
-		now:        time.Now,
+		store:       options.Store,
+		cipher:      options.Cipher,
+		outbox:      options.Outbox,
+		audit:       options.Audit,
+		identity:    options.Identity,
+		knowledge:   options.Knowledge,
+		attendance:  options.Attendance,
+		payroll:     options.Payroll,
+		performance: options.Performance,
+		training:    options.Training,
+		gateway:     gateway,
+		log:         logger,
+		now:         time.Now,
 	}, nil
+}
+
+// SetDomainGateways attaches the P1 domain gateways after construction; the
+// runtime and the domains reference each other, so wiring is two-phase.
+func (s *Service) SetDomainGateways(payrollGateway PayrollGateway, performanceGateway PerformanceGateway, trainingGateway TrainingGateway) {
+	s.payroll = payrollGateway
+	s.performance = performanceGateway
+	s.training = trainingGateway
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {

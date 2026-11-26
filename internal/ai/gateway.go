@@ -34,6 +34,21 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{"leaveTypeCode": "string", "startAt": "string", "endAt": "string"},
 		},
 		{
+			Code: ToolPayslipSelf, DisplayName: "查询本人工资单", Description: "读取本人已发布的工资单与明细",
+			PermissionCode: "payroll.payslip.read_self", RiskLevel: RiskL1,
+			InputSchema: map[string]any{"limit": "integer"},
+		},
+		{
+			Code: ToolPerformanceSelf, DisplayName: "查询本人绩效", Description: "读取本人绩效评价与等级",
+			PermissionCode: "performance.review.read", RiskLevel: RiskL1,
+			InputSchema: map[string]any{"cycleId": "string"},
+		},
+		{
+			Code: ToolTrainingSelf, DisplayName: "查询本人培训", Description: "读取本人培训报名与完成情况",
+			PermissionCode: "training.course.read", RiskLevel: RiskL1,
+			InputSchema: map[string]any{},
+		},
+		{
 			Code: ToolLeaveSubmit, DisplayName: "提交请假申请", Description: "创建请假申请并预占额度，须用户确认后执行",
 			PermissionCode: "attendance.leave.create_self", RiskLevel: RiskL3,
 			InputSchema: map[string]any{"leaveTypeCode": "string", "startAt": "string", "endAt": "string", "reason": "string"},
@@ -89,6 +104,21 @@ func (g *MockGateway) Plan(_ context.Context, request PlanRequest) (PlanResponse
 	if wantsBalance(query) {
 		if _, ok := available[ToolLeaveBalance]; ok {
 			calls = append(calls, ToolCall{Code: ToolLeaveBalance, Arguments: map[string]any{"leaveTypeCode": "annual"}})
+		}
+	}
+	if containsAny(query, "工资单", "薪资", "payslip", "到手") {
+		if _, ok := available[ToolPayslipSelf]; ok {
+			calls = append(calls, ToolCall{Code: ToolPayslipSelf, Arguments: map[string]any{"limit": 1}})
+		}
+	}
+	if containsAny(query, "绩效", "考核", "performance") {
+		if _, ok := available[ToolPerformanceSelf]; ok {
+			calls = append(calls, ToolCall{Code: ToolPerformanceSelf, Arguments: map[string]any{}})
+		}
+	}
+	if containsAny(query, "培训", "课程", "training") {
+		if _, ok := available[ToolTrainingSelf]; ok {
+			calls = append(calls, ToolCall{Code: ToolTrainingSelf, Arguments: map[string]any{}})
 		}
 	}
 	if startAt, endAt, ok := extractPeriod(request.Query); ok {
