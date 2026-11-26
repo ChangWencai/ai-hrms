@@ -24,10 +24,66 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       icon: 'checklist',
     },
     {
+      label: '招聘',
+      to: base + '/recruitment',
+      capability: 'recruitment.requisition.read',
+      icon: 'user',
+    },
+    {
+      label: '考勤',
+      to: base + '/attendance',
+      capability: 'attendance.record.read',
+      icon: 'clock',
+      children: [
+        { label: '考勤结果', to: base + '/attendance', capability: 'attendance.record.read' },
+        { label: '加班与出差', to: base + '/attendance/requests', capability: 'attendance.overtime.read' },
+        { label: '补卡申请', to: base + '/attendance/adjustments', capability: 'attendance.adjustment.read' },
+        { label: '排班', to: base + '/attendance/schedules', capability: 'attendance.schedule.read' },
+      ],
+    },
+    {
+      label: '薪酬',
+      to: base + '/payroll',
+      capability: 'payroll.record.read',
+      icon: 'wallet',
+    },
+    {
+      label: '绩效',
+      to: base + '/performance',
+      capability: 'performance.review.read',
+      icon: 'chart',
+    },
+    {
+      label: '培训',
+      to: base + '/training',
+      capability: 'training.course.read',
+      icon: 'book',
+    },
+    {
       label: '知识库',
       to: base + '/knowledge',
       capability: 'knowledge.document.read',
       icon: 'book',
+    },
+    {
+      label: '数据与通知',
+      to: base + '/analytics',
+      capability: 'analytics.metric.read',
+      icon: 'chart',
+      children: [
+        { label: '分析看板', to: base + '/analytics', capability: 'analytics.metric.read' },
+        { label: '通知', to: base + '/notifications', capability: 'notification.read' },
+      ],
+    },
+    {
+      label: 'AI 治理',
+      to: base + '/ai-governance',
+      capability: 'ai.use',
+      icon: 'sparkles',
+      children: [
+        { label: '治理与护栏', to: base + '/ai-governance', capability: 'ai.use' },
+        { label: '评测', to: base + '/ai-evaluations', capability: 'ai.use' },
+      ],
     },
     {
       label: '设置',

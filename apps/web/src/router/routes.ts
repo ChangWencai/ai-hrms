@@ -77,6 +77,30 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'recruitment.requisition.read', title: '招聘', group: '人才', layout: 'enterprise' },
   },
   {
+    path: 'attendance',
+    name: 'attendance',
+    component: () => import('@/views/attendance/AttendanceView.vue'),
+    meta: { capability: 'attendance.record.read', title: '考勤结果', group: '假勤', layout: 'enterprise' },
+  },
+  {
+    path: 'attendance/requests',
+    name: 'attendance-requests',
+    component: () => import('@/views/attendance/AttendanceView.vue'),
+    meta: { capability: 'attendance.overtime.read', title: '加班与出差', group: '假勤', layout: 'enterprise' },
+  },
+  {
+    path: 'attendance/adjustments',
+    name: 'attendance-adjustments',
+    component: () => import('@/views/attendance/AttendanceView.vue'),
+    meta: { capability: 'attendance.adjustment.read', title: '补卡申请', group: '假勤', layout: 'enterprise' },
+  },
+  {
+    path: 'attendance/schedules',
+    name: 'attendance-schedules',
+    component: () => import('@/views/attendance/AttendanceView.vue'),
+    meta: { capability: 'attendance.schedule.read', title: '排班', group: '假勤', layout: 'enterprise' },
+  },
+  {
     path: 'payroll',
     name: 'payroll',
     component: () => import('@/views/payroll/PayrollView.vue'),
