@@ -16,6 +16,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"example.com/aihr/hrms/internal/platform/types"
+	"example.com/aihr/hrms/internal/platform/vectorstore"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -62,6 +63,8 @@ func (stubOrg) DepartmentExists(_ context.Context, _ uint64, departmentID uint64
 	return departmentID == testDepartmentID, nil
 }
 
+var lastVectorIndex vectorstore.Index
+
 func newTestService(t *testing.T) (*Service, *Store, context.Context, *gorm.DB) {
 	t.Helper()
 	dsn := "file:knowledge_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"
@@ -105,19 +108,23 @@ func newTestService(t *testing.T) (*Service, *Store, context.Context, *gorm.DB) 
 		memberships: map[uint64]struct{}{testMembershipID: {}, testOtherMember: {}},
 		roleSet:     map[uint64]struct{}{testRoleID: {}},
 	}
+	vectorIndex := vectorstore.NewMemory()
+	lastVectorIndex = vectorIndex
 	embeddingProvider, err := embedding.NewHashProvider(64, "local-hash")
 	if err != nil {
 		t.Fatalf("embedding: %v", err)
 	}
 	service, err := NewService(Options{
-		Store:      store,
-		Cipher:     cipher,
-		Blob:       blobStore,
-		Outbox:     outboxWriter,
-		Identity:   identity,
-		Embedding:  embeddingProvider,
-		Employment: stubEmployment{departmentID: testDepartmentID},
-		Org:        stubOrg{},
+		Store:            store,
+		Cipher:           cipher,
+		Blob:             blobStore,
+		Outbox:           outboxWriter,
+		Identity:         identity,
+		Embedding:        embeddingProvider,
+		Vectors:          vectorIndex,
+		VectorCollection: "kb_chunks",
+		Employment:       stubEmployment{departmentID: testDepartmentID},
+		Org:              stubOrg{},
 	})
 	if err != nil {
 		t.Fatalf("service: %v", err)
@@ -338,3 +345,35 @@ var (
 	_ = time.Now
 	_ = types.JSON{}
 )
+
+func TestSyncDocumentVectorsFeedsExternalIndex(t *testing.T) {
+	service, _, ctx, _ := newTestService(t)
+	vectorIndex := lastVectorIndex
+	base, err := service.CreateBase(ctx, CreateBaseInput{Code: "policies", Name: "公司制度"})
+	if err != nil {
+		t.Fatalf("create base: %v", err)
+	}
+	baseID, decodeErr := ids.Decode(ids.KnowledgeBase, base.KnowledgeBaseID)
+	if decodeErr != nil {
+		t.Fatalf("decode base: %v", decodeErr)
+	}
+	documentEncoded := uploadAndIndex(t, service, ctx, baseID, "年假制度", "员工每年享有带薪年假。年假申请需要直属上级审批。")
+	documentID, err := ids.Decode(ids.Document, documentEncoded)
+	if err != nil {
+		t.Fatalf("decode document: %v", err)
+	}
+	if err := service.SyncDocumentVectors(ctx, testTenantID, documentID); err != nil {
+		t.Fatalf("sync: %v", err)
+	}
+	hits, err := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 5)
+	if err != nil || len(hits) == 0 {
+		t.Fatalf("external index = %+v, %v", hits, err)
+	}
+	if err := service.SyncDocumentVectors(ctx, testTenantID, documentID); err != nil {
+		t.Fatalf("re-sync: %v", err)
+	}
+	again, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 100)
+	if len(again) != len(hits) {
+		t.Fatalf("idempotency broken: %d vs %d", len(again), len(hits))
+	}
+}

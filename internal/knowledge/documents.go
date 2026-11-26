@@ -19,6 +19,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/types"
+	"example.com/aihr/hrms/internal/platform/vectorstore"
 	"gorm.io/gorm"
 )
 
@@ -716,4 +717,40 @@ func embeddingModelCodeOf(provider embedding.Provider) string {
 		return "pending"
 	}
 	return provider.ModelCode()
+}
+
+// SyncDocumentVectors mirrors one document's chunk vectors into the external
+// index. It is idempotent: points are keyed by chunk identifier, so retries
+// overwrite instead of duplicating. Callers run it from the outbox consumer.
+func (s *Service) SyncDocumentVectors(ctx context.Context, tenantID, documentID uint64) error {
+	if s.vectors == nil {
+		return nil
+	}
+	chunks, err := s.store.ChunksByDocuments(ctx, tenantID, []uint64{documentID}, 10000)
+	if err != nil {
+		return apperr.From(err)
+	}
+	points := make([]vectorstore.Point, 0, len(chunks))
+	for _, chunk := range chunks {
+		vector := storedVector(chunk.MetadataJSON)
+		if len(vector) == 0 {
+			continue
+		}
+		points = append(points, vectorstore.Point{
+			ID:     strconv.FormatUint(chunk.ID, 10),
+			Vector: vector,
+			Payload: map[string]any{
+				"tenantId":   tenantID,
+				"documentId": documentID,
+				"chunkIndex": chunk.ChunkIndex,
+			},
+		})
+	}
+	if len(points) == 0 {
+		return nil
+	}
+	if err := s.vectors.Upsert(ctx, s.vectorCollection, points); err != nil {
+		return apperr.DependencyUnavailable.WithDetail("暂时无法同步向量索引。")
+	}
+	return nil
 }
