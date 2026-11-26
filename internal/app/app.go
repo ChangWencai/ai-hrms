@@ -94,6 +94,7 @@ type App struct {
 	TrainingHandlers     *training.Handlers
 	DevMailer            *iam.DevMailer
 	consumersReady       bool
+	consumersEnabled     bool
 	log                  *slog.Logger
 }
 
@@ -604,6 +605,13 @@ func (a *App) Close() error {
 // RunBackground starts the outbox relay and in-process event consumers until
 // the context ends. In production the worker process owns these consumers; the
 // inbox makes duplicate delivery harmless when the API runs them as well.
+// ConsumerRoleAPI and ConsumerRoleWorker select which process consumes events.
+const (
+	ConsumerRoleAPI    = "api"
+	ConsumerRoleWorker = "worker"
+	ConsumerRoleBoth   = "both"
+)
+
 func (a *App) RunBackground(ctx context.Context) {
 	go func() {
 		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
@@ -682,6 +690,9 @@ func (a *App) RunBackground(ctx context.Context) {
 	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil || a.Attendance == nil {
 		return
 	}
+	if !a.consumersEnabled {
+		return
+	}
 	if err := a.Workflow.Subscribe(ctx, a.Broker, a.Inbox); err != nil {
 		a.log.Error("could not subscribe the workflow consumer", "error", err.Error())
 	}
@@ -698,6 +709,9 @@ func (a *App) RunBackground(ctx context.Context) {
 }
 
 // ConsumersReady reports whether background consumers are registered.
+// SetConsumersEnabled decides whether this process registers event consumers.
+func (a *App) SetConsumersEnabled(enabled bool) { a.consumersEnabled = enabled }
+
 func (a *App) ConsumersReady() bool { return a.consumersReady }
 
 // ProcessOutboxOnce publishes one outbox batch synchronously. It is used by

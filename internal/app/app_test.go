@@ -52,6 +52,7 @@ func startTestServer(t *testing.T) (string, *app.App) {
 	t.Cleanup(func() { _ = application.Close() })
 	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
 	t.Cleanup(cancelBackground)
+	application.SetConsumersEnabled(true)
 	application.RunBackground(backgroundCtx)
 
 	port := freePort(t)

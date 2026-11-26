@@ -102,6 +102,10 @@ type ModelGateway struct {
 type Runtime struct {
 	OutboxInterval time.Duration
 	RunBatchSize   int
+	// ConsumerRole decides which process registers event consumers:
+	// "api" (default), "worker" or "both". Local development runs a single API
+	// process, production usually dedicates the worker to consumption.
+	ConsumerRole string
 }
 
 // FromEnvironment builds and validates configuration. Worker mode selects the
@@ -154,6 +158,7 @@ func FromEnvironment(worker bool) (Config, error) {
 	cfg.populateModel()
 	cfg.Runtime = Runtime{
 		OutboxInterval: seconds("HR_OUTBOX_INTERVAL", 5),
+		ConsumerRole:   strings.ToLower(value("HR_CONSUMER_ROLE", "api")),
 		RunBatchSize:   integer("HR_RUN_BATCH_SIZE", 20),
 	}
 	cfg.DevMailbox = boolean("HR_DEV_MAILBOX", false)

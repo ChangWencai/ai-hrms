@@ -142,7 +142,7 @@ make security   # 检查 Go 依赖漏洞
 make build      # 构建两个入口
 ```
 
-API 提供 `/healthz` 和检查数据库、Redis、NATS 连接的 `/readyz`。Worker 目前仅启动和探测基础依赖。没有消费者注册时，`/readyz` 明确返回不可用，避免被调度到尚未实现的消息工作。
+API 提供 `/healthz` 和检查数据库、Redis、NATS 连接的 `/readyz`。Worker 同样注册事件消费者；`/readyz` 只在消费者注册完成后才返回就绪，未注册时明确返回不可用，避免被调度到尚未就绪的消息工作。消费者归属由 `HR_CONSUMER_ROLE` 决定：`api`（默认，API 进程消费，适合本地单进程）在 API 侧注册、`worker` 仅供 worker 进程注册（生产推荐）、`both` 两侧都注册（靠 Inbox 去重保证幂等）。
 
 ### 8.1 内嵌本地配置
 
@@ -156,6 +156,8 @@ API 提供 `/healthz` 和检查数据库、Redis、NATS 连接的 `/readyz`。Wo
 | `HR_DEV_MAILBOX` | `0`（默认）/ `1` | 开发模式将邀请与验证码写入 WARN 日志；生产必须关闭 |
 | `HR_DEV_VERIFICATION_CODE` | 6–8 位字符串 | 开发模式固定手机验证码；生产不得设置 |
 | `HR_SQLITE_PATH` | 路径 | 内嵌数据库文件，默认 `.local/hrms.db` |
+| `HR_CONSUMER_ROLE` | `api`（默认）/ `worker` / `both` | 事件消费者注册归属；生产建议设为 `worker`，由 worker 进程专用消费 |
+| `HR_GRPC_ADDR` | `host:port`（默认空=关闭） | 内部 gRPC 监听地址，由 sidecar 注入委托身份元数据 |
 
 `make run-api-dev` 组合上述开关启动 API，因此无需外部依赖即可联调 REST、租户、成员与角色接口；`make dev-reset` 清理内嵌数据库。内嵌配置使用 GORM AutoMigrate 仅创建本地结构，不能替代生产迁移。
 

@@ -72,6 +72,8 @@ func Run(name string, worker bool) error {
 	defer cancelBackground()
 	// Consumers are registered synchronously here, so readiness must be read after
 	// this call: otherwise the worker process can never report itself ready.
+	role := cfg.Runtime.ConsumerRole
+	application.SetConsumersEnabled(consumesEvents(role, worker))
 	application.RunBackground(backgroundCtx)
 	ready := application.Ready(worker)
 	deps := probes.Dependencies{
@@ -95,4 +97,18 @@ func Run(name string, worker bool) error {
 	log.Info("service starting", "service", name, "address", address, "ready", ready, "db", cfg.DBDriver, "broker", cfg.BrokerDriver)
 	server.Start()
 	return nil
+}
+
+// consumesEvents decides whether the current process registers consumers.
+// Local development runs a single API process, so "api" is the safe default;
+// production can dedicate the worker via HR_CONSUMER_ROLE=worker.
+func consumesEvents(role string, worker bool) bool {
+	switch role {
+	case "worker":
+		return worker
+	case "both":
+		return true
+	default:
+		return !worker
+	}
 }
