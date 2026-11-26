@@ -430,3 +430,19 @@ func (h *Handlers) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, view)
 }
+
+// ListGuardrails handles GET /v1/tenants/{tenantId}/ai/guardrails.
+func (h *Handlers) ListGuardrails(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			limit = parsed
+		}
+	}
+	events, err := h.service.ListGuardrailEvents(r.Context(), limit)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": events})
+}

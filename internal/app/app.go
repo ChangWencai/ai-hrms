@@ -896,6 +896,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/runs/:runId/events", a.AIHandlers.RunEvents),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/runs/:runId/actions/cancel", a.AIHandlers.CancelRun),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/conversations/:conversationId/feedback", a.AIHandlers.SubmitFeedback),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/guardrails", a.AIHandlers.ListGuardrails),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/runs/:runId/confirmations/:requestId/actions/decide", a.AIHandlers.DecideConfirmation),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/memory", a.AIHandlers.ListMemory),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/memory", a.AIHandlers.CreateMemory),
