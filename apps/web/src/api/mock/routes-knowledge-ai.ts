@@ -111,7 +111,7 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents:upload', (ctx) => {
   return created(response)
 })
 
-define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId:finalize', (ctx) => {
+define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/finalize', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'knowledge.document.manage')
   requireIdempotency(ctx)
@@ -505,7 +505,7 @@ define('POST', '/v1/tenants/:tenantId/ai/conversations/:conversationId/runs', (c
   }
 })
 
-define('POST', '/v1/tenants/:tenantId/ai/runs/:runId:cancel', (ctx) => {
+define('POST', '/v1/tenants/:tenantId/ai/runs/:runId/actions/cancel', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'ai.chat.use')
   const mock = tenant.dataset.runs.get(ctx.params.runId)
@@ -520,7 +520,7 @@ define('POST', '/v1/tenants/:tenantId/ai/runs/:runId:cancel', (ctx) => {
   return ok(mock.run)
 })
 
-define('POST', '/v1/tenants/:tenantId/ai/runs/:runId/confirmations/:requestId:decide', (ctx) => {
+define('POST', '/v1/tenants/:tenantId/ai/runs/:runId/confirmations/:requestId/actions/decide', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'ai.chat.use')
   requireIdempotency(ctx)

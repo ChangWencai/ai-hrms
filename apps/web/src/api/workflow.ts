@@ -20,7 +20,7 @@ export function actOnTask(
   body: ActOnTaskRequest,
 ): Promise<WorkflowTask> {
   return apiPost<WorkflowTask>(
-    tenantPath(tenantId, '/workflows/tasks/' + encodeURIComponent(taskId) + ':act'),
+    tenantPath(tenantId, '/workflows/tasks/' + encodeURIComponent(taskId) + '/actions/act'),
     body,
     { idempotencyKey: createIdempotencyKey() },
   )

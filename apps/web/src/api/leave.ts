@@ -49,7 +49,7 @@ export function withdrawLeave(
   version: number,
 ): Promise<LeaveApplication> {
   return apiPost<LeaveApplication>(
-    tenantPath(tenantId, '/leave-applications/' + encodeURIComponent(applicationId) + ':withdraw'),
+    tenantPath(tenantId, '/leave-applications/' + encodeURIComponent(applicationId) + '/actions/withdraw'),
     {},
     { idempotencyKey: createIdempotencyKey(), ifMatch: version },
   )

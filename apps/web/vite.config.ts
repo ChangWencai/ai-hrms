@@ -12,6 +12,22 @@ export default defineConfig({
   server: {
     host: '127.0.0.1',
     port: 5173,
+    // 真实后端模式：VITE_USE_MOCK=false 时把 /v1 代理到本地网关，避免跨域。
+    proxy: {
+      '/v1': {
+        target: process.env.VITE_API_PROXY_TARGET ?? 'http://127.0.0.1:18080',
+        changeOrigin: false,
+        // SSE（AI Run 事件流）必须禁用代理缓冲。
+        ws: false,
+        configure: (proxy) => {
+          proxy.on('proxyRes', (proxyRes) => {
+            if (proxyRes.headers['content-type']?.includes('text/event-stream')) {
+              proxyRes.headers['cache-control'] = 'no-cache'
+            }
+          })
+        },
+      },
+    },
   },
   preview: {
     host: '127.0.0.1',

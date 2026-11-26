@@ -71,6 +71,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'workflow.instance.read', title: '审批详情', group: '工作流', layout: 'enterprise' },
   },
   {
+    path: 'notifications',
+    name: 'notifications',
+    component: () => import('@/views/notifications/NotificationsView.vue'),
+    meta: { capability: 'notification.read', title: '通知中心', group: '工作台', layout: 'enterprise' },
+  },
+  {
     path: 'knowledge',
     name: 'knowledge',
     component: () => import('@/views/knowledge/KnowledgeView.vue'),

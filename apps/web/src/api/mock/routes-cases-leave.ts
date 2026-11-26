@@ -491,7 +491,7 @@ define('GET', '/v1/tenants/:tenantId/leave-applications/:applicationId', (ctx) =
   return ok(application)
 })
 
-define('POST', '/v1/tenants/:tenantId/leave-applications/:applicationId:withdraw', (ctx) => {
+define('POST', '/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'attendance.leave.create_self')
   requireIdempotency(ctx)

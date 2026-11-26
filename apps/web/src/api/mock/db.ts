@@ -17,6 +17,7 @@ import type {
   LifecycleCase,
   MaskedField,
   Member,
+  NotificationItem,
   PermissionCatalogItem,
   PlatformTenant,
   PlatformUsage,
@@ -137,6 +138,7 @@ export interface TenantDataset {
   messages: Map<string, AiMessage[]>
   runs: Map<string, MockRun>
   memories: AiMemory[]
+  notifications: NotificationItem[]
 }
 
 export interface IdempotencyRecord {
@@ -1649,6 +1651,20 @@ function seedXinghai(): TenantDataset {
     messages,
     runs,
     memories,
+    notifications: [
+      {
+        notificationId: 'ntf_seed_01',
+        templateCode: 'workflow.task.assigned',
+        title: '你有新的审批待办',
+        body: '有一笔请假申请等待你审批，请及时处理。',
+        status: 'sent',
+        businessRefType: 'workflow_task',
+        businessRefId: 'wtask_seed_01',
+        deepLink: null,
+        readAt: null,
+        createdAt: '2026-11-26T02:00:00Z',
+      },
+    ],
   }
 }
 
@@ -1765,6 +1781,7 @@ function seedYunfan(): TenantDataset {
     messages: new Map(),
     runs: new Map(),
     memories: [],
+    notifications: [],
   }
 }
 

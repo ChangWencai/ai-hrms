@@ -114,10 +114,21 @@ function requireTenant(ctx: MockContext): TenantContext {
   return { db: ctx.db, dataset, membership: active, session, user }
 }
 
+/** 自助类权限只作用于本人数据，所有活动成员隐式持有；与后端语义一致。 */
+const SELF_SCOPED_CAPABILITIES = new Set([
+  'notification.read',
+  'employee.self.read',
+  'attendance.leave.read_self',
+  'attendance.leave.create_self',
+  'ai.memory.manage',
+  'payroll.payslip.read_self',
+])
+
 function requireCapability(tenant: TenantContext, code: string): void {
-  if (!tenant.membership.capabilityCodes.includes(code)) {
-    throw new MockProblem(403, 'PERMISSION_DENIED', '缺少权限：' + code + '。')
+  if (tenant.membership.capabilityCodes.includes(code) || SELF_SCOPED_CAPABILITIES.has(code)) {
+    return
   }
+  throw new MockProblem(403, 'PERMISSION_DENIED', '缺少权限：' + code + '。')
 }
 
 function requirePlatform(ctx: MockContext): MockUser {
@@ -418,6 +429,7 @@ function createEmptyDataset(
     messages: new Map(),
     runs: new Map(),
     memories: [],
+    notifications: [],
   }
 }
 

@@ -685,3 +685,23 @@ export interface PlatformUsage {
   metrics: PlatformUsageMetric[]
   series: { label: string; value: number }[]
 }
+
+/** 通知中心 */
+export interface NotificationItem {
+  notificationId: string
+  templateCode?: string | null
+  title: string
+  body: string
+  status: 'queued' | 'sent'
+  businessRefType?: string | null
+  businessRefId?: string | null
+  deepLink?: string | null
+  readAt?: string | null
+  createdAt: string
+}
+
+export interface NotificationInbox {
+  items: NotificationItem[]
+  unreadCount: number
+}
+

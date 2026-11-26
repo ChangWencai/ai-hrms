@@ -40,7 +40,7 @@ export function updateCase(
 
 export function submitCase(tenantId: string, caseType: CaseType, caseId: string): Promise<LifecycleCase> {
   return apiPost<LifecycleCase>(
-    tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId) + ':submit'),
+    tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId) + '/actions/submit'),
     {},
     { idempotencyKey: createIdempotencyKey() },
   )
@@ -48,7 +48,7 @@ export function submitCase(tenantId: string, caseType: CaseType, caseId: string)
 
 export function completeCase(tenantId: string, caseType: CaseType, caseId: string): Promise<LifecycleCase> {
   return apiPost<LifecycleCase>(
-    tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId) + ':complete'),
+    tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId) + '/actions/complete'),
     {},
     { idempotencyKey: createIdempotencyKey() },
   )

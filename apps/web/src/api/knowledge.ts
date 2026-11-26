@@ -41,7 +41,7 @@ export function finalizeDocument(
   body: { contentSha256: string; mimeType: string; size: number },
 ): Promise<KnowledgeDocument> {
   return apiPost<KnowledgeDocument>(
-    tenantPath(tenantId, '/knowledge/documents/' + encodeURIComponent(documentId) + ':finalize'),
+    tenantPath(tenantId, '/knowledge/documents/' + encodeURIComponent(documentId) + '/actions/finalize'),
     body,
     { idempotencyKey: createIdempotencyKey() },
   )

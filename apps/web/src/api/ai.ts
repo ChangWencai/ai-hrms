@@ -59,7 +59,7 @@ export function getRun(tenantId: string, runId: string): Promise<AiRun> {
 }
 
 export function cancelRun(tenantId: string, runId: string): Promise<AiRun> {
-  return apiPost<AiRun>(tenantPath(tenantId, '/ai/runs/' + encodeURIComponent(runId) + ':cancel'), {}, {
+  return apiPost<AiRun>(tenantPath(tenantId, '/ai/runs/' + encodeURIComponent(runId) + '/actions/cancel'), {}, {
     idempotencyKey: createIdempotencyKey(),
   })
 }
@@ -77,7 +77,7 @@ export function decideConfirmation(
         encodeURIComponent(runId) +
         '/confirmations/' +
         encodeURIComponent(requestId) +
-        ':decide',
+        '/actions/decide',
     ),
     body,
     { idempotencyKey: createIdempotencyKey() },
