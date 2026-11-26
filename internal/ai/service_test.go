@@ -434,3 +434,17 @@ func TestGuardrailEventIsRecordedEncrypted(t *testing.T) {
 		t.Fatalf("event payload = %+v", event)
 	}
 }
+func TestListGuardrailEventsDecryptsSummary(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	env.service.recordGuardrail(env.ctx, testTenantID, 7, "attendance.leave_request.submit", "缺少权限。")
+	events, err := env.service.ListGuardrailEvents(env.ctx, 10)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(events) != 1 || events[0].Summary != "缺少权限。" || events[0].Decision != "blocked" {
+		t.Fatalf("events = %+v", events)
+	}
+	if events[0].RunID == nil {
+		t.Fatal("run id must be present")
+	}
+}
