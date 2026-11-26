@@ -577,6 +577,16 @@ func (a *App) RunBackground(ctx context.Context) {
 				} else {
 					a.log.Error("could not initialise the grpc workflow server", "error", workflowErr.Error())
 				}
+				if employeeServer, employeeErr := grpcserver.NewEmployeeServer(a.Employee); employeeErr == nil {
+					employeeServer.Register(server)
+				} else {
+					a.log.Error("could not initialise the grpc employee server", "error", employeeErr.Error())
+				}
+				if attendanceServer, attendanceErr := grpcserver.NewAttendanceServer(a.Attendance); attendanceErr == nil {
+					attendanceServer.Register(server)
+				} else {
+					a.log.Error("could not initialise the grpc attendance server", "error", attendanceErr.Error())
+				}
 				go func() {
 					if serveErr := server.Serve(listener); serveErr != nil {
 						a.log.Error("grpc server stopped", "error", serveErr.Error())
