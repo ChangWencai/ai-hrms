@@ -166,3 +166,50 @@ cd apps/web && pnpm install && pnpm dev
 ### 不可在此层验证的行为
 - 培训容量多人抢座：报名为「本人」语义，需多个真实员工账号；改由服务层行锁 + 单元测试保证
 - 真实模型调用：需外部 API Key
+
+## 10. 业务链路与安全验证
+
+### 深度业务链路（`make smoke-business`）
+
+在生产栈上逐项验证跨模块流程，全部通过：
+
+| 链路 | 步骤 |
+| --- | --- |
+| 招聘 → 入职 | 需求→发布→候选人→申请→逐阶段推进（screening/interview/offer）→创建 Offer→发放→候选人接受→**自动生成入职单据** |
+| 薪酬 | 创建结构→启用→薪酬档案→开启薪酬月→执行核算（含员工明细）→审批 |
+| 绩效 | 创建模板（加权分节）→创建周期→开启→创建评价→提交（总体等级 + 分节评分）→等级回显 |
+
+### 安全与权限（`make smoke-security`）
+
+| 场景 | 结论 |
+| --- | --- |
+| 知识库全链路 | 建库→上传→定稿→检索命中 |
+| ACL 替换 | `PUT /knowledge/documents/{id}/acl` 生效，创建者保留可见 |
+| 引用回查 | 权限变更后引用查询不产生 5xx |
+| AI 会话 / Run | 带幂等键创建 Run，轮询至终止状态 |
+| L3 写操作确认 | 确认卡流程可推进，拒绝路径无 5xx |
+
+### 验证边界说明
+
+以下行为**不在 HTTP 脚本层验证**，由 Go 集成测试覆盖或受环境限制：
+
+| 行为 | 原因 | 保障方式 |
+| --- | --- | --- |
+| 多成员 ACL 撤权即时失效 | 需要第二个成员账号（邀请 + 邮箱验证） | `internal/knowledge` 集成测试覆盖成员/角色/部门主体与 `acl_version` 撤权 |
+| 请假提交→审批→额度扣减 | 需要员工成员账号（自助端身份） | `internal/app/ess_test.go`、`attendance_test.go` 覆盖 |
+| 培训容量多人抢座 | 报名为「本人」语义，需多个员工账号 | 服务层行锁 + 单元测试 |
+| 真实模型调用 | 需要外部 API Key | Mock 网关 + httptest |
+
+### 验证资产清单
+
+| 命令 | 覆盖范围 |
+| --- | --- |
+| `make check` | gofmt / vet / 全量单元与集成测试 / golangci-lint |
+| `make build` | gateway-api、event-worker |
+| `make db-check` | 迁移静态校验 + 实现与契约的路由严格对齐 |
+| `make contracts-check` | OpenAPI / 事件 Schema / proto 与基线清单 |
+| `make smoke` | 26 项基础端到端 |
+| `make smoke-business` | 招聘→入职、薪酬核算审批、绩效评价 |
+| `make smoke-security` | 知识库 ACL / 引用回查 / AI 确认 |
+| `make smoke-concurrency` | 乐观锁并发、并发幂等 |
+| `make smoke-idempotency` | 幂等重放、键复用 |
