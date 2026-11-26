@@ -127,3 +127,52 @@ func (s *Service) RecordEvaluation(ctx context.Context, suiteCode, datasetVersio
 		ModelCode: modelCode, Status: "completed", Metrics: metrics, CreatedAt: run.CreatedAt,
 	}, nil
 }
+
+// EvaluationCaseSpec is one case fed to the planner.
+type EvaluationCaseSpec struct {
+	Query         string
+	ExpectedTools []string
+}
+
+// EvaluateSuite plans each case with the configured gateway and scores tool
+// selection against the expectation. It performs no writes; callers persist the
+// result through RecordEvaluation.
+func (s *Service) EvaluateSuite(ctx context.Context, cases map[string]EvaluationCaseSpec) (map[string]EvaluationCaseScore, error) {
+	if len(cases) == 0 {
+		return nil, apperr.Validation(apperr.FieldError{Field: "cases", Code: "REQUIRED", Message: "评测用例不能为空。"})
+	}
+	if s.gateway == nil {
+		return nil, apperr.DependencyUnavailable.WithDetail("未配置模型网关。")
+	}
+	tools := builtinTools()
+	results := make(map[string]EvaluationCaseScore, len(cases))
+	for caseRef, spec := range cases {
+		plan, err := s.gateway.Plan(ctx, PlanRequest{Query: spec.Query, Tools: tools})
+		if err != nil {
+			results[caseRef] = EvaluationCaseScore{Matched: false, Score: 0, Expected: spec.ExpectedTools}
+			continue
+		}
+		actual := make([]string, 0, len(plan.ToolCalls))
+		seen := map[string]struct{}{}
+		for _, call := range plan.ToolCalls {
+			actual = append(actual, call.Code)
+			seen[call.Code] = struct{}{}
+		}
+		matched := len(spec.ExpectedTools) == 0
+		if len(spec.ExpectedTools) > 0 {
+			matched = true
+			for _, expected := range spec.ExpectedTools {
+				if _, ok := seen[expected]; !ok {
+					matched = false
+					break
+				}
+			}
+		}
+		score := 0.0
+		if matched {
+			score = 1
+		}
+		results[caseRef] = EvaluationCaseScore{Matched: matched, Score: score, Expected: spec.ExpectedTools, Actual: actual}
+	}
+	return results, nil
+}

@@ -471,3 +471,25 @@ func TestRecordEvaluationComputesMetrics(t *testing.T) {
 		t.Fatal("empty cases must be rejected")
 	}
 }
+func TestEvaluateSuiteScoresToolSelection(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	results, err := env.service.EvaluateSuite(env.ctx, map[string]EvaluationCaseSpec{
+		"policy-question":  {Query: "公司年假制度是什么？", ExpectedTools: []string{ToolKnowledgeSearch}},
+		"balance-question": {Query: "我还剩几天年假？", ExpectedTools: []string{ToolLeaveBalance}},
+	})
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(results) != 2 {
+		t.Fatalf("results = %+v", results)
+	}
+	if !results["policy-question"].Matched || results["policy-question"].Score != 1 {
+		t.Fatalf("policy case = %+v", results["policy-question"])
+	}
+	if len(results["policy-question"].Actual) == 0 {
+		t.Fatal("actual tools must be reported")
+	}
+	if _, err := env.service.EvaluateSuite(env.ctx, nil); err == nil {
+		t.Fatal("empty suite must be rejected")
+	}
+}
