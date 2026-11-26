@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/ai"
+	"example.com/aihr/hrms/internal/analytics"
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
@@ -71,6 +72,8 @@ type App struct {
 	AIHandlers           *ai.Handlers
 	Notification         *notification.Service
 	NotificationHandlers *notification.Handlers
+	Analytics            *analytics.Service
+	AnalyticsHandlers    *analytics.Handlers
 	DevMailer            *iam.DevMailer
 	consumersReady       bool
 	log                  *slog.Logger
@@ -356,6 +359,22 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.NotificationHandlers = notificationHandlers
 
+	analyticsService, err := analytics.NewService(analytics.Options{
+		Workforce: employeeService,
+		Leave:     attendanceService,
+		Org:       orgService,
+		Log:       log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Analytics = analyticsService
+	analyticsHandlers, err := analytics.NewHandlers(analyticsService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.AnalyticsHandlers = analyticsHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -605,6 +624,10 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Analytics catalog and metric queries.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/analytics/catalog", a.AnalyticsHandlers.Catalog),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/analytics/queries", a.AnalyticsHandlers.Query),
 
 		// Notification inbox.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/notifications", a.NotificationHandlers.List),
