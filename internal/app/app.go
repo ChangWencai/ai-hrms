@@ -572,6 +572,11 @@ func (a *App) RunBackground(ctx context.Context) {
 			} else {
 				server := grpc.NewServer(grpc.UnaryInterceptor(grpcserver.TenantInterceptor()))
 				knowledgeServer.Register(server)
+				if workflowServer, workflowErr := grpcserver.NewWorkflowServer(a.Workflow); workflowErr == nil {
+					workflowServer.Register(server)
+				} else {
+					a.log.Error("could not initialise the grpc workflow server", "error", workflowErr.Error())
+				}
 				go func() {
 					if serveErr := server.Serve(listener); serveErr != nil {
 						a.log.Error("grpc server stopped", "error", serveErr.Error())
