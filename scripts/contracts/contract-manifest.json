@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 170,
+    "routesTotal": 171,
     "routesFromTable": 89,
-    "routesFromProse": 81,
+    "routesFromProse": 82,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -259,6 +259,20 @@
       "ifMatch": false,
       "successStatuses": [
         202
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/evaluations",
+      "operationId": "recordAiEvaluation",
+      "tag": "ai",
+      "summary": "记录评测运行",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
       ]
     },
     {
