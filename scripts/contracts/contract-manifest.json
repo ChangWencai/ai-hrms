@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 168,
+    "routesTotal": 169,
     "routesFromTable": 89,
-    "routesFromProse": 79,
+    "routesFromProse": 80,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -217,6 +217,20 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/conversations/{conversationId}/feedback",
+      "operationId": "submitAiConversationFeedback",
+      "tag": "ai",
+      "summary": "提交回答反馈",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {

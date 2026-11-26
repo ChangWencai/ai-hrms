@@ -389,3 +389,29 @@ func TestRunRecordsUsage(t *testing.T) {
 		t.Fatalf("usage records = %d, want 1", count)
 	}
 }
+
+func TestSubmitFeedbackStoresRatingAndComment(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	conversation, err := env.service.CreateConversation(env.ctx, CreateConversationInput{})
+	if err != nil {
+		t.Fatalf("conversation: %v", err)
+	}
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	view, err := env.service.SubmitFeedback(env.ctx, SubmitFeedbackInput{ConversationID: conversationID, Rating: -1, Comment: "答案与制度不符"})
+	if err != nil {
+		t.Fatalf("feedback: %v", err)
+	}
+	if view.Rating != -1 || view.Comment != "答案与制度不符" || view.ConversationID != conversation.ConversationID {
+		t.Fatalf("view = %+v", view)
+	}
+	if _, err := env.service.SubmitFeedback(env.ctx, SubmitFeedbackInput{ConversationID: conversationID, Rating: 5}); err == nil {
+		t.Fatal("out-of-range rating must be rejected")
+	}
+	var stored Feedback
+	if err := env.db.Where("tenant_id = ?", testTenantID).First(&stored).Error; err != nil {
+		t.Fatalf("load feedback: %v", err)
+	}
+	if len(stored.FeedbackCiphertext) == 0 {
+		t.Fatal("comment must be stored encrypted")
+	}
+}

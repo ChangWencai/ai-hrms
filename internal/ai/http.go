@@ -394,3 +394,39 @@ func (h *Handlers) DeleteMemory(w http.ResponseWriter, r *http.Request) {
 }
 
 var _ = json.RawMessage{}
+
+type submitFeedbackRequest struct {
+	Rating    int16  `json:"rating"`
+	Comment   string `json:"comment"`
+	MessageID string `json:"messageId"`
+}
+
+// SubmitFeedback handles POST /v1/tenants/{tenantId}/ai/conversations/{conversationId}/feedback.
+func (h *Handlers) SubmitFeedback(w http.ResponseWriter, r *http.Request) {
+	conversationID, ok := pathID(w, r, "conversationId", ids.Conversation)
+	if !ok {
+		return
+	}
+	var body submitFeedbackRequest
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	messageID := uint64(0)
+	if strings.TrimSpace(body.MessageID) != "" {
+		decoded, err := ids.Decode(ids.Message, strings.TrimSpace(body.MessageID))
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("messageId 格式不正确。"))
+			return
+		}
+		messageID = decoded
+	}
+	view, err := h.service.SubmitFeedback(r.Context(), SubmitFeedbackInput{
+		ConversationID: conversationID, MessageID: messageID, Rating: body.Rating, Comment: body.Comment,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
