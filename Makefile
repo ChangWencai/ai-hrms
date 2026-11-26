@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-concurrency smoke-idempotency fmt test vet lint security check build clean web-install web-build web-test contracts-check
 
 init:
 	./scripts/init-env.sh .env
@@ -26,6 +26,18 @@ run-api-dev: init
 
 run-worker: up
 	set -a; . ./.env; set +a; go run ./workers/event-worker
+
+# End-to-end checks against a running gateway (source .env first).
+smoke:
+	set -a; . ./.env; set +a; python3 scripts/smoke/smoke.py
+
+# Concurrency checks: optimistic locking and idempotent writes.
+smoke-concurrency:
+	set -a; . ./.env; set +a; python3 scripts/smoke/concurrency.py
+
+# Idempotency checks: replay, key reuse and concurrent duplicates.
+smoke-idempotency:
+	set -a; . ./.env; set +a; python3 scripts/smoke/idempotency.py
 
 # Remove the embedded SQLite database created by make run-api-dev.
 dev-reset:
