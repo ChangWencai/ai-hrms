@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/idempotency"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"gorm.io/gorm"
 )
@@ -26,6 +27,7 @@ type CreateRequisitionInput struct {
 	SalaryMax                 string
 	Currency                  string
 	Requirements              string
+	IdempotencyKey            string
 }
 
 // CreateRequisition creates a draft requisition.
@@ -111,6 +113,41 @@ func (s *Service) CreateRequisition(ctx context.Context, input CreateRequisition
 		CurrencyCode:              currency,
 		RequirementsJSON:          requirementsJSON,
 		Status:                    RequisitionDraft,
+	}
+	if s.idempotency != nil && strings.TrimSpace(input.IdempotencyKey) != "" {
+		key := strings.TrimSpace(input.IdempotencyKey)
+		hash := idempotency.HashRequest([]byte(fmt.Sprintf("%d|%d|%d|%d|%s|%s|%s|%s",
+			actor.MembershipID, input.DepartmentID, input.PositionID, headcount,
+			input.TargetStartOn, input.SalaryMin, input.SalaryMax, input.Requirements)))
+		existingID := uint64(0)
+		if txErr := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			reservation, reserveErr := s.idempotency.Reserve(ctx, tx, idempotency.Request{
+				TenantID:          actor.TenantID,
+				ActorMembershipID: actor.MembershipID,
+				OperationCode:     "recruitment.requisition.create",
+				Key:               key,
+				RequestHash:       hash,
+			})
+			if reserveErr != nil {
+				return reserveErr
+			}
+			if reservation.Replay {
+				existingID = reservation.RefID
+				return nil
+			}
+			if createErr := s.store.CreateRequisition(tx, record); createErr != nil {
+				return createErr
+			}
+			existingID = record.ID
+			return s.idempotency.Complete(ctx, tx, actor.TenantID, reservation.RecordID, 201, "requisition", record.ID)
+		}); txErr != nil {
+			return RequisitionView{}, apperr.From(txErr)
+		}
+		stored, loadErr := s.store.RequisitionByID(ctx, actor.TenantID, existingID)
+		if loadErr != nil {
+			return RequisitionView{}, apperr.From(loadErr)
+		}
+		return s.requisitionView(ctx, stored)
 	}
 	if err := s.store.CreateRequisition(nil, record); err != nil {
 		return RequisitionView{}, apperr.From(err)

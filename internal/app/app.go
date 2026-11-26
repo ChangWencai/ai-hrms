@@ -443,13 +443,14 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, errors.New("could not initialize the recruitment store")
 	}
 	recruitmentService, err := recruitment.NewService(recruitment.Options{
-		Store:    recruitmentStore,
-		Cipher:   cipher,
-		Audit:    auditStore,
-		Identity: iamService,
-		Org:      orgService,
-		Hire:     employeeService,
-		Log:      log,
+		Store:       recruitmentStore,
+		Cipher:      cipher,
+		Audit:       auditStore,
+		Identity:    iamService,
+		Org:         orgService,
+		Hire:        employeeService,
+		Idempotency: idempotencyStore,
+		Log:         log,
 	})
 	if err != nil {
 		return nil, err

@@ -92,13 +92,14 @@ func (h *Handlers) CreateRequisition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input := CreateRequisitionInput{
-		DepartmentID:  departmentID,
-		Headcount:     body.Headcount,
-		TargetStartOn: body.TargetStartOn,
-		SalaryMin:     body.SalaryMin,
-		SalaryMax:     body.SalaryMax,
-		Currency:      body.Currency,
-		Requirements:  body.Requirements,
+		DepartmentID:   departmentID,
+		Headcount:      body.Headcount,
+		TargetStartOn:  body.TargetStartOn,
+		SalaryMin:      body.SalaryMin,
+		SalaryMax:      body.SalaryMax,
+		Currency:       body.Currency,
+		Requirements:   body.Requirements,
+		IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key")),
 	}
 	if trimmed := strings.TrimSpace(body.PositionID); trimmed != "" {
 		if input.PositionID, err = ids.Decode(ids.Position, trimmed); err != nil {

@@ -8,6 +8,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
+	"example.com/aihr/hrms/internal/platform/idempotency"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
@@ -53,6 +54,7 @@ func newTestService(t *testing.T) (*Service, context.Context) {
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
 	models := append(Models(), audit.Models()...)
+	models = append(models, idempotency.Models()...)
 	if err := db.AutoMigrate(models...); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -66,7 +68,12 @@ func newTestService(t *testing.T) (*Service, context.Context) {
 	if err != nil {
 		t.Fatalf("cipher: %v", err)
 	}
-	service, err := NewService(Options{Store: store, Cipher: cipher, Identity: stubIdentity{}, Org: stubOrg{}, Hire: &stubHire{}})
+
+	idempotencyStore, idemErr := idempotency.NewStore(nextID)
+	if idemErr != nil {
+		t.Fatalf("idempotency store: %v", idemErr)
+	}
+	service, err := NewService(Options{Store: store, Cipher: cipher, Identity: stubIdentity{}, Org: stubOrg{}, Hire: &stubHire{}, Idempotency: idempotencyStore})
 	if err != nil {
 		t.Fatalf("service: %v", err)
 	}
@@ -214,5 +221,32 @@ func TestRecruitmentValidation(t *testing.T) {
 	candidateID, _ := ids.Decode(ids.Candidate, candidate.CandidateID)
 	if _, err := service.CreateApplication(ctx, CreateApplicationInput{CandidateID: candidateID, RequisitionID: requisitionID}); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
 		t.Fatalf("draft application error = %v", err)
+	}
+}
+
+func TestCreateRequisitionReplaysSameIdempotencyKey(t *testing.T) {
+	service, ctx := newTestService(t)
+	input := CreateRequisitionInput{
+		DepartmentID:   testDepartmentID,
+		Headcount:      2,
+		TargetStartOn:  "2026-12-01",
+		IdempotencyKey: "requisition-idem-1",
+	}
+	first, err := service.CreateRequisition(ctx, input)
+	if err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	second, err := service.CreateRequisition(ctx, input)
+	if err != nil {
+		t.Fatalf("replay create: %v", err)
+	}
+	if first.RequisitionID != second.RequisitionID {
+		t.Fatalf("idempotent replay returned a new requisition: %s vs %s", first.RequisitionID, second.RequisitionID)
+	}
+	// A different body with the same key must be rejected as key reuse.
+	changed := input
+	changed.Headcount = 5
+	if _, err := service.CreateRequisition(ctx, changed); !apperr.Is(err, "IDEMPOTENCY_KEY_REUSED") {
+		t.Fatalf("changed body error = %v", err)
 	}
 }

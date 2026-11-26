@@ -9,6 +9,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
+	"example.com/aihr/hrms/internal/platform/idempotency"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
@@ -33,25 +34,27 @@ type OrgDirectory interface {
 
 // Options configures the recruitment service.
 type Options struct {
-	Store    *Store
-	Cipher   *secrets.Cipher
-	Audit    *audit.Store
-	Identity Identity
-	Org      OrgDirectory
-	Hire     HireSink
-	Log      *slog.Logger
+	Store       *Store
+	Cipher      *secrets.Cipher
+	Audit       *audit.Store
+	Identity    Identity
+	Org         OrgDirectory
+	Hire        HireSink
+	Idempotency *idempotency.Store
+	Log         *slog.Logger
 }
 
 // Service implements recruitment use cases.
 type Service struct {
-	store    *Store
-	cipher   *secrets.Cipher
-	audit    *audit.Store
-	identity Identity
-	org      OrgDirectory
-	hire     HireSink
-	log      *slog.Logger
-	now      func() time.Time
+	store       *Store
+	cipher      *secrets.Cipher
+	audit       *audit.Store
+	identity    Identity
+	org         OrgDirectory
+	hire        HireSink
+	idempotency *idempotency.Store
+	log         *slog.Logger
+	now         func() time.Time
 }
 
 // NewService builds the recruitment service.
@@ -66,7 +69,7 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, identity: options.Identity, org: options.Org, hire: options.Hire, log: logger, now: time.Now}, nil
+	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, identity: options.Identity, org: options.Org, hire: options.Hire, idempotency: options.Idempotency, log: logger, now: time.Now}, nil
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {
