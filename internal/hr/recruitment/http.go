@@ -2,6 +2,7 @@ package recruitment
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -470,6 +471,186 @@ func (h *Handlers) RespondOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	view, err := h.service.RespondOffer(r.Context(), offerID, RespondOfferInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+type attachCandidateDocumentRequest struct {
+	CandidateID  string  `json:"candidateId"`
+	FileObjectID string  `json:"fileObjectId"`
+	DocumentType string  `json:"documentType"`
+	PageCount    *uint16 `json:"pageCount"`
+}
+
+// AttachCandidateDocument handles
+// POST /v1/tenants/{tenantId}/candidates/{candidateId}/documents.
+func (h *Handlers) AttachCandidateDocument(w http.ResponseWriter, r *http.Request) {
+	candidateID, ok := pathID(w, r, "candidateId", ids.Candidate)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[attachCandidateDocumentRequest](w, r)
+	if !ok {
+		return
+	}
+	fileObjectID, err := ids.Decode(ids.FileObject, strings.TrimSpace(body.FileObjectID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("fileObjectId 格式不正确。"))
+		return
+	}
+	view, err := h.service.AttachCandidateDocument(r.Context(), AttachCandidateDocumentInput{
+		CandidateID: candidateID, FileObjectID: fileObjectID,
+		DocumentType: body.DocumentType, PageCount: body.PageCount,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListCandidateDocuments handles
+// GET /v1/tenants/{tenantId}/candidates/{candidateId}/documents.
+func (h *Handlers) ListCandidateDocuments(w http.ResponseWriter, r *http.Request) {
+	candidateID, ok := pathID(w, r, "candidateId", ids.Candidate)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListCandidateDocuments(r.Context(), candidateID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type attachEmploymentDocumentRequest struct {
+	EmploymentID string `json:"employmentId"`
+	FileObjectID string `json:"fileObjectId"`
+	DocumentType string `json:"documentType"`
+	DocumentNo   string `json:"documentNo"`
+	SignedOn     string `json:"signedOn"`
+	ValidFrom    string `json:"validFrom"`
+	ValidTo      string `json:"validTo"`
+}
+
+// AttachEmploymentDocument handles POST /v1/tenants/{tenantId}/employment-documents.
+func (h *Handlers) AttachEmploymentDocument(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[attachEmploymentDocumentRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(body.EmploymentID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	fileObjectID, err := ids.Decode(ids.FileObject, strings.TrimSpace(body.FileObjectID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("fileObjectId 格式不正确。"))
+		return
+	}
+	view, err := h.service.AttachEmploymentDocument(r.Context(), AttachEmploymentDocumentInput{
+		EmploymentID: employmentID, FileObjectID: fileObjectID, DocumentType: body.DocumentType,
+		DocumentNo: body.DocumentNo, SignedOn: body.SignedOn, ValidFrom: body.ValidFrom, ValidTo: body.ValidTo,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListEmploymentDocuments handles GET /v1/tenants/{tenantId}/employment-documents.
+func (h *Handlers) ListEmploymentDocuments(w http.ResponseWriter, r *http.Request) {
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(r.URL.Query().Get("employmentId")))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	items, err := h.service.ListEmploymentDocuments(r.Context(), employmentID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// ListExpiringEmploymentDocuments handles GET /v1/tenants/{tenantId}/employment-documents:expiring.
+func (h *Handlers) ListExpiringEmploymentDocuments(w http.ResponseWriter, r *http.Request) {
+	withinDays := 60
+	if raw := strings.TrimSpace(r.URL.Query().Get("withinDays")); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("withinDays 必须为整数。"))
+			return
+		}
+		withinDays = parsed
+	}
+	items, err := h.service.ListExpiringEmploymentDocuments(r.Context(), withinDays)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type recordResumeParseRequest struct {
+	CandidateDocumentID string   `json:"candidateDocumentId"`
+	ParserVersion       string   `json:"parserVersion"`
+	ModelCode           string   `json:"modelCode"`
+	ParsedData          string   `json:"parsedData"`
+	Evidence            string   `json:"evidence"`
+	Confidence          *float64 `json:"confidence"`
+}
+
+// RecordResumeParse handles POST /v1/tenants/{tenantId}/resume-parses.
+func (h *Handlers) RecordResumeParse(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[recordResumeParseRequest](w, r)
+	if !ok {
+		return
+	}
+	documentID, err := ids.Decode(ids.CandidateDocument, strings.TrimSpace(body.CandidateDocumentID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("candidateDocumentId 格式不正确。"))
+		return
+	}
+	view, err := h.service.RecordResumeParse(r.Context(), RecordResumeParseInput{
+		CandidateDocumentID: documentID, ParserVersion: body.ParserVersion, ModelCode: body.ModelCode,
+		ParsedData: body.ParsedData, Evidence: body.Evidence, Confidence: body.Confidence,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListResumeParses handles GET /v1/tenants/{tenantId}/resume-parses.
+func (h *Handlers) ListResumeParses(w http.ResponseWriter, r *http.Request) {
+	documentID, err := ids.Decode(ids.CandidateDocument, strings.TrimSpace(r.URL.Query().Get("candidateDocumentId")))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("candidateDocumentId 格式不正确。"))
+		return
+	}
+	items, err := h.service.ListResumeParses(r.Context(), documentID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// ReviewResumeParse handles POST /v1/tenants/{tenantId}/resume-parses/{parseId}/actions/review.
+func (h *Handlers) ReviewResumeParse(w http.ResponseWriter, r *http.Request) {
+	parseID, ok := pathID(w, r, "parseId", ids.ResumeParse)
+	if !ok {
+		return
+	}
+	view, err := h.service.ReviewResumeParse(r.Context(), parseID)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

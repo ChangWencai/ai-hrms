@@ -219,5 +219,5 @@ func (Offer) TableName() string { return "offers" }
 
 // Models returns the recruitment models for the embedded development schema.
 func Models() []any {
-	return []any{&Requisition{}, &Opening{}, &Candidate{}, &CandidatePrivateProfile{}, &Application{}, &Interview{}, &InterviewFeedback{}, &Offer{}}
+	return []any{&Requisition{}, &Opening{}, &Candidate{}, &CandidatePrivateProfile{}, &Application{}, &Interview{}, &InterviewFeedback{}, &Offer{}, &CandidateDocument{}, &EmploymentDocument{}, &ResumeParseResult{}}
 }

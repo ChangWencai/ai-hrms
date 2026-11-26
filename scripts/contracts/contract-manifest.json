@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 191,
-    "routesFromTable": 106,
+    "routesTotal": 199,
+    "routesFromTable": 114,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2695,6 +2695,118 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/candidates/{candidateId}/documents",
+      "operationId": "listCandidateDocuments",
+      "tag": "recruitment",
+      "summary": "查询候选人附件",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/candidates/{candidateId}/documents",
+      "operationId": "attachCandidateDocument",
+      "tag": "recruitment",
+      "summary": "关联候选人附件",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employment-documents",
+      "operationId": "listEmploymentDocuments",
+      "tag": "recruitment",
+      "summary": "查询员工档案附件",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/employment-documents",
+      "operationId": "attachEmploymentDocument",
+      "tag": "recruitment",
+      "summary": "关联员工档案附件",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employment-documents:expiring",
+      "operationId": "listExpiringEmploymentDocuments",
+      "tag": "recruitment",
+      "summary": "查询即将到期的员工档案附件",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/resume-parses",
+      "operationId": "listResumeParses",
+      "tag": "recruitment",
+      "summary": "查询简历解析结果",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/resume-parses",
+      "operationId": "recordResumeParse",
+      "tag": "recruitment",
+      "summary": "记录简历解析结果",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/resume-parses/{parseId}/actions/review",
+      "operationId": "reviewResumeParse",
+      "tag": "recruitment",
+      "summary": "复核简历解析结果",
+      "source": "table",
+      "domain": "招聘",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     }
   ],

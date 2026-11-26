@@ -451,6 +451,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Hire:        employeeService,
 		Idempotency: idempotencyStore,
 		Log:         log,
+		Files:       knowledgeService,
 	})
 	if err != nil {
 		return nil, err
@@ -923,6 +924,14 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/applications/:applicationId/interviews", a.RecruitmentHandlers.ListInterviews),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications/:applicationId/interviews", a.RecruitmentHandlers.ScheduleInterview),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/interviews/:interviewId/feedback", a.RecruitmentHandlers.SubmitInterviewFeedback),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/candidates/:candidateId/documents", a.RecruitmentHandlers.ListCandidateDocuments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/candidates/:candidateId/documents", a.RecruitmentHandlers.AttachCandidateDocument),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employment-documents", a.RecruitmentHandlers.ListEmploymentDocuments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/employment-documents", a.RecruitmentHandlers.AttachEmploymentDocument),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employment-documents:expiring", a.RecruitmentHandlers.ListExpiringEmploymentDocuments),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/resume-parses", a.RecruitmentHandlers.ListResumeParses),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/resume-parses", a.RecruitmentHandlers.RecordResumeParse),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/resume-parses/:parseId/actions/review", a.RecruitmentHandlers.ReviewResumeParse),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications/:applicationId/offers", a.RecruitmentHandlers.CreateOffer),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/issue", a.RecruitmentHandlers.IssueOffer),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/respond", a.RecruitmentHandlers.RespondOffer),

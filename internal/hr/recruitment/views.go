@@ -41,6 +41,7 @@ type Options struct {
 	Org         OrgDirectory
 	Hire        HireSink
 	Idempotency *idempotency.Store
+	Files       FileObjectDirectory
 	Log         *slog.Logger
 }
 
@@ -53,6 +54,7 @@ type Service struct {
 	org         OrgDirectory
 	hire        HireSink
 	idempotency *idempotency.Store
+	files       FileObjectDirectory
 	log         *slog.Logger
 	now         func() time.Time
 }

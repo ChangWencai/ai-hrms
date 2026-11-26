@@ -3,6 +3,7 @@ package recruitment
 import (
 	"context"
 	"errors"
+	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/gorm"
@@ -401,4 +402,101 @@ func (s *Store) UpdateCandidateConversion(tx *gorm.DB, tenantID, candidateID uin
 		return errors.New("could not update candidate conversion")
 	}
 	return nil
+}
+
+// CreateCandidateDocument inserts a candidate document link.
+func (s *Store) CreateCandidateDocument(tx *gorm.DB, record CandidateDocument) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// CandidateDocuments lists documents of one candidate.
+func (s *Store) CandidateDocuments(ctx context.Context, tenantID, candidateID uint64, limit int) ([]CandidateDocument, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	var records []CandidateDocument
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND candidate_id = ?", tenantID, candidateID).
+		Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list candidate documents")
+	}
+	return records, nil
+}
+
+// CandidateDocumentByID loads one candidate document.
+func (s *Store) CandidateDocumentByID(ctx context.Context, tenantID, id uint64) (CandidateDocument, error) {
+	var record CandidateDocument
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return CandidateDocument{}, apperr.NotFound
+	}
+	if err != nil {
+		return CandidateDocument{}, errors.New("could not read candidate document")
+	}
+	return record, nil
+}
+
+// CreateEmploymentDocument inserts an employment document link.
+func (s *Store) CreateEmploymentDocument(tx *gorm.DB, record EmploymentDocument) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// EmploymentDocuments lists documents of one employment.
+func (s *Store) EmploymentDocuments(ctx context.Context, tenantID, employmentID uint64, limit int) ([]EmploymentDocument, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	var records []EmploymentDocument
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND employment_id = ?", tenantID, employmentID).
+		Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list employment documents")
+	}
+	return records, nil
+}
+
+// ExpiringEmploymentDocuments lists active documents expiring before the deadline.
+func (s *Store) ExpiringEmploymentDocuments(ctx context.Context, tenantID uint64, deadline time.Time) ([]EmploymentDocument, error) {
+	var records []EmploymentDocument
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND status = ? AND valid_to IS NOT NULL AND valid_to <= ?", tenantID, DocumentActive, deadline).
+		Order("valid_to ASC").Limit(500).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list expiring employment documents")
+	}
+	return records, nil
+}
+
+// CreateResumeParse inserts a resume parse result.
+func (s *Store) CreateResumeParse(tx *gorm.DB, record ResumeParseResult) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// ResumeParses lists parse results of one candidate document.
+func (s *Store) ResumeParses(ctx context.Context, tenantID, candidateDocumentID uint64, limit int) ([]ResumeParseResult, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var records []ResumeParseResult
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND candidate_document_id = ?", tenantID, candidateDocumentID).
+		Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list resume parse results")
+	}
+	return records, nil
+}
+
+// ResumeParseByID loads one parse result.
+func (s *Store) ResumeParseByID(ctx context.Context, tenantID, id uint64) (ResumeParseResult, error) {
+	var record ResumeParseResult
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ResumeParseResult{}, apperr.NotFound
+	}
+	if err != nil {
+		return ResumeParseResult{}, errors.New("could not read resume parse result")
+	}
+	return record, nil
+}
+
+// UpdateResumeParse applies a partial update to a parse result.
+func (s *Store) UpdateResumeParse(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	return s.conn(tx).Model(&ResumeParseResult{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error
 }
