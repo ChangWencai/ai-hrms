@@ -43,14 +43,28 @@
 ### 内部 gRPC
 4 个服务（Employee/Attendance/Workflow/Knowledge，11 个 RPC）实现、身份拦截器（fail-closed）、可选监听与优雅关闭、bufconn 测试。
 
-## 3. 未覆盖项
+## 3. 待补齐接口（交叉校验发现）
+
+\`scripts/contracts/check-routes.mjs\` 将实现与契约逐条比对，以下 5 条契约已定义但 REST 尚未实现：
+
+| 路由 | 说明 |
+| --- | --- |
+| \`GET /v1/tenants/{tenantId}/departments/{departmentId}\` | 部门详情 |
+| \`GET /v1/tenants/{tenantId}/positions/{positionId}\` | 岗位详情 |
+| \`GET /v1/tenants/{tenantId}/attendance/records\` | 考勤记录查询 |
+| \`GET /v1/tenants/{tenantId}/payroll/payslips/{id}\` | 管理侧工资单详情 |
+| \`POST /v1/tenants/{tenantId}/workflows/tasks/{id}/actions/act\` | 流程任务动作（gRPC 已实现） |
+
+另外 4 条实现侧路由的差异来自自定义动作写法（\`...:confirm\`、\`:preview\`、\`:upload\`）的归一化差异，非真实缺口；脚本的归一化规则待完善后再启用 \`--strict\`。
+
+## 4. 未覆盖项
 
 1. **容器化生产验证**：MySQL 8.4/Redis/NATS/Qdrant/S3 编排、生产 profile 启动与迁移 0002–0008 执行，需具备容器运行环境。
 2. **真实模型联调**：网关已实现并可配置，端到端联调需要外部模型 API Key。
 3. **生产约定**：gRPC mTLS 终止与 sidecar 注入、事件消费者归属与分区策略需按部署环境确定。
 4. **通知渠道扩展**：基线库仅定义站内信；如需邮件/短信与偏好设置属需求扩展（需新增表与迁移）。
 
-## 4. 复现方式
+## 5. 复现方式
 
 ```sh
 make init && make up            # 需要 Docker
