@@ -3001,6 +3001,110 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/attendance-adjustments:
+    get:
+      tags: [attendance]
+      summary: 查询补卡申请
+      operationId: listAttendanceAdjustments
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/status"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/pageSize"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [attendance]
+      summary: 提交补卡申请并写入 Outbox 事件
+      operationId: submitAttendanceAdjustment
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: 已创建
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceAdjustment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendanceAdjustmentCreateRequest"
+  /v1/tenants/{tenantId}/attendance-adjustments/{adjustmentId}:
+    get:
+      tags: [attendance]
+      summary: 查询补卡申请详情
+      operationId: getAttendanceAdjustment
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendanceAdjustment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/business-trip-applications:
     get:
       tags: [leave]
@@ -9263,6 +9367,71 @@ components:
           type: string
           description: 预览返回的规则版本；已变化时返回 409 PREVIEW_STALE
       required: [leaveTypeCode, startAt, endAt, expectedBalanceVersion, expectedPolicyVersion]
+    AttendanceAdjustment:
+      type: object
+      additionalProperties: false
+      properties:
+        adjustmentId:
+          type: string
+          description: 补卡申请标识
+          minLength: 1
+        employmentId:
+          type: string
+          description: 用工关系标识
+          minLength: 1
+        originalPunchId:
+          type: string
+          description: 需要修正的原始打卡记录
+        requestedPunchType:
+          type: string
+          enum: [in, out]
+          description: 补卡类型
+        requestedPunchAt:
+          type: string
+          format: date-time
+          description: 补卡时间(UTC)
+        reason:
+          type: string
+          description: 补卡原因
+        status:
+          type: string
+          enum: [pending, approved, rejected, withdrawn]
+          description: 申请状态
+        workflowInstanceId:
+          type: string
+          description: 审批流程实例标识
+        allowedActions:
+          type: array
+          items:
+            type: string
+          description: 当前允许的操作
+        createdAt:
+          type: string
+          format: date-time
+          description: 创建时间
+    AttendanceAdjustmentCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [punchType, punchAt]
+      properties:
+        employmentId:
+          type: string
+          description: 用工关系标识(员工本人提交时可省略)
+        originalPunchId:
+          type: string
+          description: 需要修正的原始打卡记录
+        punchType:
+          type: string
+          enum: [in, out]
+          description: 补卡类型
+        punchAt:
+          type: string
+          format: date-time
+          description: 补卡时间(RFC3339,不能晚于当前时间)
+        reason:
+          type: string
+          maxLength: 500
+          description: 补卡原因
     BusinessTripApplication:
       type: object
       additionalProperties: false

@@ -66,6 +66,13 @@ func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Env
 	if payload.SubjectType == SubjectOvertimeApplication {
 		return s.handleOvertimeWorkflowEvent(ctx, envelope, payload, eventKind)
 	}
+	if payload.SubjectType == SubjectAttendanceAdjustment {
+		adjustmentID, decodeErr := ids.Decode(ids.Reference, payload.SubjectID)
+		if decodeErr != nil {
+			return errors.New("workflow event subject is malformed")
+		}
+		return s.handleAdjustmentWorkflowEvent(ctx, envelope.TenantID, adjustmentID, eventKind)
+	}
 	if payload.SubjectType == SubjectBusinessTripApplication {
 		applicationID, decodeErr := ids.Decode(ids.Reference, payload.SubjectID)
 		if decodeErr != nil {

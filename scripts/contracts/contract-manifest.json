@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 180,
-    "routesFromTable": 95,
+    "routesTotal": 183,
+    "routesFromTable": 98,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2535,6 +2535,48 @@
       "operationId": "getBusinessTripApplication",
       "tag": "leave",
       "summary": "查询出差申请详情",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/attendance-adjustments",
+      "operationId": "listAttendanceAdjustments",
+      "tag": "attendance",
+      "summary": "查询补卡申请",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/attendance-adjustments",
+      "operationId": "submitAttendanceAdjustment",
+      "tag": "attendance",
+      "summary": "提交补卡申请并写入 Outbox 事件",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/attendance-adjustments/{adjustmentId}",
+      "operationId": "getAttendanceAdjustment",
+      "tag": "attendance",
+      "summary": "查询补卡申请详情",
       "source": "table",
       "domain": "假勤",
       "idempotency": false,

@@ -582,3 +582,72 @@ func (h *Handlers) GetBusinessTrip(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+type submitAdjustmentRequest struct {
+	EmploymentID    string `json:"employmentId"`
+	OriginalPunchID string `json:"originalPunchId"`
+	PunchType       string `json:"punchType"`
+	PunchAt         string `json:"punchAt"`
+	Reason          string `json:"reason"`
+}
+
+// SubmitAdjustment handles POST /v1/tenants/{tenantId}/attendance-adjustments.
+func (h *Handlers) SubmitAdjustment(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[submitAdjustmentRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID := uint64(0)
+	if trimmed := strings.TrimSpace(body.EmploymentID); trimmed != "" {
+		decoded, err := ids.Decode(ids.Employment, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	originalPunchID := uint64(0)
+	if trimmed := strings.TrimSpace(body.OriginalPunchID); trimmed != "" {
+		decoded, err := ids.Decode(ids.AttendancePunch, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("originalPunchId 格式不正确。"))
+			return
+		}
+		originalPunchID = decoded
+	}
+	meta := RequestMeta{IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key"))}
+	view, err := h.service.SubmitAdjustment(r.Context(), SubmitAdjustmentInput{
+		EmploymentID: employmentID, OriginalPunchID: originalPunchID,
+		PunchType: body.PunchType, PunchAt: body.PunchAt, Reason: body.Reason,
+	}, meta)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListAdjustments handles GET /v1/tenants/{tenantId}/attendance-adjustments.
+func (h *Handlers) ListAdjustments(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.ListAdjustments(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// GetAdjustment handles GET /v1/tenants/{tenantId}/attendance-adjustments/{adjustmentId}.
+func (h *Handlers) GetAdjustment(w http.ResponseWriter, r *http.Request) {
+	adjustmentID, err := ids.Decode(ids.Adjustment, httpx.PathParam(r, "adjustmentId"))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.NotFound)
+		return
+	}
+	view, err := h.service.GetAdjustment(r.Context(), adjustmentID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}

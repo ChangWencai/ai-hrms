@@ -27,6 +27,7 @@ const (
 	EventLeaveSubmitted        = "com.aihr.attendance.leave_application.submitted.v1"
 	EventOvertimeSubmitted     = "com.aihr.attendance.overtime_application.submitted.v1"
 	EventBusinessTripSubmitted = "com.aihr.attendance.business_trip_application.submitted.v1"
+	EventAdjustmentSubmitted   = "com.aihr.attendance.attendance_adjustment.submitted.v1"
 	EventLeaveWithdrawn        = "com.aihr.attendance.leave_application.withdrawn.v1"
 )
 

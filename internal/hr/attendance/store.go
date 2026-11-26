@@ -610,3 +610,61 @@ func (s *Store) UpdateBusinessTrip(tx *gorm.DB, tenantID, id uint64, updates map
 	return s.conn(tx).Model(&BusinessTripApplication{}).
 		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error
 }
+
+// CreateAdjustment inserts a punch correction request.
+func (s *Store) CreateAdjustment(tx *gorm.DB, record AttendanceAdjustment) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// AdjustmentByID loads one correction request.
+func (s *Store) AdjustmentByID(ctx context.Context, tenantID, id uint64) (AttendanceAdjustment, error) {
+	var record AttendanceAdjustment
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AttendanceAdjustment{}, apperr.NotFound
+	}
+	if err != nil {
+		return AttendanceAdjustment{}, errors.New("could not read attendance adjustment")
+	}
+	return record, nil
+}
+
+// AdjustmentByIDTx loads one correction request inside a caller transaction.
+func (s *Store) AdjustmentByIDTx(tx *gorm.DB, tenantID, id uint64) (AttendanceAdjustment, error) {
+	var record AttendanceAdjustment
+	err := s.conn(tx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AttendanceAdjustment{}, apperr.NotFound
+	}
+	if err != nil {
+		return AttendanceAdjustment{}, errors.New("could not read attendance adjustment")
+	}
+	return record, nil
+}
+
+// Adjustments lists correction requests filtered by status.
+func (s *Store) Adjustments(ctx context.Context, tenantID uint64, status string, limit int) ([]AttendanceAdjustment, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if strings.TrimSpace(status) != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []AttendanceAdjustment
+	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list attendance adjustments")
+	}
+	return records, nil
+}
+
+// UpdateAdjustment applies a partial update to a correction request.
+func (s *Store) UpdateAdjustment(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	return s.conn(tx).Model(&AttendanceAdjustment{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error
+}
+
+// CreatePunch inserts an attendance punch.
+func (s *Store) CreatePunch(tx *gorm.DB, record Punch) error {
+	return s.conn(tx).Create(&record).Error
+}
