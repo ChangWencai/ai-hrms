@@ -157,6 +157,7 @@ export interface TenantDataset {
   performanceReviews?: PerformanceReview[]
   trainingCourses?: TrainingCourse[]
   trainingEnrollments?: TrainingEnrollment[]
+  aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]
 }
 
 export interface IdempotencyRecord {
@@ -219,6 +220,7 @@ const HR_CAPABILITIES = [
   'performance.review.write',
   'training.course.read',
   'training.course.write',
+  'ai.use',
 ]
 
 const MANAGER_CAPABILITIES = [

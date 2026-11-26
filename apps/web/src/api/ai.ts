@@ -149,3 +149,16 @@ export function updateMemory(tenantId: string, memoryId: string, body: { value: 
 export function deleteMemory(tenantId: string, memoryId: string): Promise<null> {
   return apiDelete<null>(tenantPath(tenantId, '/ai/memory/' + encodeURIComponent(memoryId)))
 }
+
+/** 提交对某次回答的反馈（-1 差评 / 0 中性 / 1 好评）。 */
+export function submitFeedback(
+  tenantId: string,
+  conversationId: string,
+  body: { rating: number; comment?: string; messageId?: string },
+): Promise<{ feedbackId: string; conversationId: string; rating: number; comment?: string; createdAt: string }> {
+  return apiPost(
+    tenantPath(tenantId, '/ai/conversations/' + encodeURIComponent(conversationId) + '/feedback'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}

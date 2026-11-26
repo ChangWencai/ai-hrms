@@ -647,3 +647,21 @@ define('DELETE', '/v1/tenants/:tenantId/ai/memory/:memoryId', (ctx) => {
   tenant.dataset.memories.splice(index, 1)
   return { status: 204, body: null }
 })
+
+define('POST', '/v1/tenants/:tenantId/ai/conversations/:conversationId/feedback', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'ai.use')
+  const body = bodyOf<{ rating?: number; comment?: string; messageId?: string }>(ctx)
+  const rating = Number(body.rating ?? 0)
+  if (![-1, 0, 1].includes(rating)) throw new MockProblem(422, 'VALIDATION_FAILED', '评分仅支持 -1、0 或 1。')
+  const record = {
+    feedbackId: createEntityId('fb'),
+    conversationId: ctx.params.conversationId,
+    messageId: body.messageId,
+    rating,
+    comment: body.comment ?? '',
+    createdAt: nowIso(),
+  }
+  tenant.dataset.aiFeedback = [...(tenant.dataset.aiFeedback ?? []), record]
+  return created(record)
+})
