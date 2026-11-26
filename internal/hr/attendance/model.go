@@ -174,6 +174,6 @@ func (AttendancePolicyVersion) TableName() string { return "attendance_policy_ve
 func Models() []any {
 	return []any{
 		&LeaveType{}, &LeaveAccount{}, &LeaveLedgerEntry{}, &LeaveApplication{},
-		&LeaveApplicationSegment{}, &AttendancePolicy{}, &AttendancePolicyVersion{}, &Punch{}, &OvertimeApplication{},
+		&LeaveApplicationSegment{}, &AttendancePolicy{}, &AttendancePolicyVersion{}, &Punch{}, &OvertimeApplication{}, &BusinessTripApplication{},
 	}
 }

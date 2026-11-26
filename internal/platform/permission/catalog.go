@@ -61,6 +61,9 @@ const (
 	AttendanceOvertimeRead    Code = "attendance.overtime.read"
 	AttendanceOvertimeCreate  Code = "attendance.overtime.create_self"
 	AttendanceOvertimeApprove Code = "attendance.overtime.approve"
+	AttendanceTripRead        Code = "attendance.trip.read"
+	AttendanceTripCreate      Code = "attendance.trip.create_self"
+	AttendanceTripApprove     Code = "attendance.trip.approve"
 
 	WorkflowTemplateRead  Code = "workflow.template.read"
 	WorkflowTemplateWrite Code = "workflow.template.write"

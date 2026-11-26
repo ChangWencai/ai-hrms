@@ -48,6 +48,7 @@ const (
 	Message         = "msg_"
 	AttendancePunch = "pun_"
 	Overtime        = "ot_"
+	BusinessTrip    = "bt_"
 	Agent           = "agent_"
 	AgentVersion    = "agv_"
 	Tool            = "tool_"

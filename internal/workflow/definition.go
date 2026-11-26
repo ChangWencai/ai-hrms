@@ -14,12 +14,13 @@ import (
 
 // Subject types bound to built-in P0 templates.
 const (
-	SubjectLeaveApplication    = "leave_application"
-	SubjectOnboardingCase      = "onboarding_case"
-	SubjectProbationReview     = "probation_review"
-	SubjectOffboardingCase     = "offboarding_case"
-	SubjectJobRequisition      = "job_requisition"
-	SubjectOvertimeApplication = "overtime_application"
+	SubjectLeaveApplication        = "leave_application"
+	SubjectOnboardingCase          = "onboarding_case"
+	SubjectProbationReview         = "probation_review"
+	SubjectOffboardingCase         = "offboarding_case"
+	SubjectJobRequisition          = "job_requisition"
+	SubjectOvertimeApplication     = "overtime_application"
+	SubjectBusinessTripApplication = "business_trip_application"
 )
 
 // Assignee resolution types.
@@ -87,6 +88,13 @@ func builtinTemplates() map[string]TemplateDefinition {
 			Nodes: []NodeDefinition{
 				{Code: "direct_manager", Name: "直属上级审批", AssigneeType: AssigneeDirectManager, DueInHours: 48},
 				{Code: "hr_approver", Name: "人事审批", AssigneeType: AssigneePermission, PermissionCode: "attendance.overtime.approve", DueInHours: 48},
+			},
+		},
+		SubjectBusinessTripApplication: {
+			Type: "sequential",
+			Nodes: []NodeDefinition{
+				{Code: "direct_manager", Name: "直属上级审批", AssigneeType: AssigneeDirectManager, DueInHours: 48},
+				{Code: "hr_approver", Name: "人事审批", AssigneeType: AssigneePermission, PermissionCode: "attendance.trip.approve", DueInHours: 48},
 			},
 		},
 		SubjectOnboardingCase: {

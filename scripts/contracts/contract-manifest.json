@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 177,
-    "routesFromTable": 92,
+    "routesTotal": 180,
+    "routesFromTable": 95,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2493,6 +2493,48 @@
       "operationId": "getOvertimeApplication",
       "tag": "leave",
       "summary": "查询加班申请详情",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/business-trip-applications",
+      "operationId": "listBusinessTripApplications",
+      "tag": "leave",
+      "summary": "查询出差申请",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/business-trip-applications",
+      "operationId": "submitBusinessTripApplication",
+      "tag": "leave",
+      "summary": "提交出差申请并写入 Outbox 事件",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/business-trip-applications/{applicationId}",
+      "operationId": "getBusinessTripApplication",
+      "tag": "leave",
+      "summary": "查询出差申请详情",
       "source": "table",
       "domain": "假勤",
       "idempotency": false,

@@ -557,3 +557,56 @@ func (s *Store) OvertimeByIDTx(tx *gorm.DB, tenantID, id uint64) (OvertimeApplic
 	}
 	return record, nil
 }
+
+// CreateBusinessTrip inserts a trip application.
+func (s *Store) CreateBusinessTrip(tx *gorm.DB, record BusinessTripApplication) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// BusinessTripByID loads one trip application.
+func (s *Store) BusinessTripByID(ctx context.Context, tenantID, id uint64) (BusinessTripApplication, error) {
+	var record BusinessTripApplication
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return BusinessTripApplication{}, apperr.NotFound
+	}
+	if err != nil {
+		return BusinessTripApplication{}, errors.New("could not read business trip application")
+	}
+	return record, nil
+}
+
+// BusinessTripByIDTx loads one trip application inside a caller transaction.
+func (s *Store) BusinessTripByIDTx(tx *gorm.DB, tenantID, id uint64) (BusinessTripApplication, error) {
+	var record BusinessTripApplication
+	err := s.conn(tx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return BusinessTripApplication{}, apperr.NotFound
+	}
+	if err != nil {
+		return BusinessTripApplication{}, errors.New("could not read business trip application")
+	}
+	return record, nil
+}
+
+// BusinessTrips lists trip applications filtered by status.
+func (s *Store) BusinessTrips(ctx context.Context, tenantID uint64, status string, limit int) ([]BusinessTripApplication, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if strings.TrimSpace(status) != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []BusinessTripApplication
+	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list business trip applications")
+	}
+	return records, nil
+}
+
+// UpdateBusinessTrip applies a partial update to a trip application.
+func (s *Store) UpdateBusinessTrip(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	return s.conn(tx).Model(&BusinessTripApplication{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error
+}
