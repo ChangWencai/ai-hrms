@@ -21,7 +21,9 @@ describe('P1 业务域 API', () => {
     })
     expect(application.stage).toBe('applied')
     const listed = await recruitmentApi.listApplications(tenantId)
-    expect(listed.items.length).toBe(1)
+    // 种子数据自带一条申请,新建后共两条。
+    expect(listed.items.length).toBe(2)
+    expect(listed.items.some((item) => item.applicationId === application.applicationId)).toBe(true)
   })
 
   it('薪酬:开启薪酬月→核算→审批', async () => {
