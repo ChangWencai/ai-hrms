@@ -415,3 +415,22 @@ func TestSubmitFeedbackStoresRatingAndComment(t *testing.T) {
 		t.Fatal("comment must be stored encrypted")
 	}
 }
+
+func TestGuardrailEventIsRecordedEncrypted(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	env.service.recordGuardrail(env.ctx, testTenantID, 42, "attendance.leave_request.submit", "缺少权限：attendance.leave.write。")
+	var events []GuardrailEvent
+	if err := env.db.Where("tenant_id = ?", testTenantID).Find(&events).Error; err != nil {
+		t.Fatalf("load guardrails: %v", err)
+	}
+	if len(events) != 1 {
+		t.Fatalf("guardrail events = %+v", events)
+	}
+	event := events[0]
+	if event.EventType != "tool.denied" || event.Decision != "blocked" || event.PolicyCode != "attendance.leave_request.submit" {
+		t.Fatalf("event = %+v", event)
+	}
+	if len(event.SafeSummaryCiphertext) == 0 || event.AgentRunID == nil || *event.AgentRunID != 42 {
+		t.Fatalf("event payload = %+v", event)
+	}
+}

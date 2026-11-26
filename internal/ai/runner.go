@@ -387,6 +387,9 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 		}
 		resultText, citations, execErr := s.executeTool(runCtx, call, spec, toolIDByCode)
 		if execErr != nil {
+			if apperr.From(execErr).Code == "PERMISSION_DENIED" {
+				s.recordGuardrail(runCtx, run.TenantID, run.ID, call.Code, apperr.From(execErr).Detail)
+			}
 			if eventErr := s.appendEvents(runCtx, nil, run.TenantID, run.ID, []eventSpec{
 				{Type: "tool.status", Data: map[string]any{"toolCode": call.Code, "status": "failed", "errorCode": apperr.From(execErr).Code}},
 			}); eventErr != nil {
