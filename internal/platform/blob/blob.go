@@ -11,6 +11,9 @@ import (
 	"strings"
 )
 
+// ErrNotFound reports a missing object.
+var ErrNotFound = errors.New("object not found")
+
 // Store persists opaque file objects addressed by a caller-provided key.
 type Store interface {
 	Put(ctx context.Context, key string, data []byte) error

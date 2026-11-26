@@ -300,7 +300,23 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	application.Attendance = attendanceService
 	iamService.AddProvisioner(attendanceService)
 
-	blobStore, err := blob.NewFSStore(cfg.StorageDir)
+	var blobStore blob.Store
+	if cfg.ObjectStore.Endpoint != "" && cfg.ObjectStore.AccessKey != "" {
+		s3Store, s3Err := blob.NewS3Store(blob.S3Config{
+			Endpoint: cfg.ObjectStore.Endpoint, Region: cfg.ObjectStore.Region, Bucket: cfg.ObjectStore.Bucket,
+			AccessKey: cfg.ObjectStore.AccessKey, SecretKey: cfg.ObjectStore.SecretKey, UsePathStyle: cfg.ObjectStore.UsePathStyle,
+		})
+		if s3Err != nil {
+			return nil, errors.New("could not initialise the object store")
+		}
+		blobStore = s3Store
+	} else {
+		fsStore, fsErr := blob.NewFSStore(cfg.StorageDir)
+		if fsErr != nil {
+			return nil, fsErr
+		}
+		blobStore = fsStore
+	}
 	if err != nil {
 		return nil, err
 	}
