@@ -1,0 +1,950 @@
+package ai
+
+import (
+	"context"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"example.com/aihr/hrms/internal/hr/attendance"
+	"example.com/aihr/hrms/internal/knowledge"
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/idempotency"
+	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/tenant"
+	"example.com/aihr/hrms/internal/platform/types"
+	"gorm.io/gorm"
+)
+
+// CreateRunInput starts one asynchronous assistant run.
+type CreateRunInput struct {
+	ConversationID uint64
+	Message        string
+	Language       string
+}
+
+// CreateRunResult is the 202 response payload.
+type CreateRunResult struct {
+	RunID     string `json:"runId"`
+	Status    string `json:"status"`
+	StatusURL string `json:"statusUrl"`
+	EventsURL string `json:"eventsUrl"`
+}
+
+// CreateRun persists the user message and queues a run. Execution happens in
+// the background runtime loop; the HTTP request never waits for the model.
+func (s *Service) CreateRun(ctx context.Context, input CreateRunInput, idempotencyKey string) (CreateRunResult, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return CreateRunResult{}, err
+	}
+	key := strings.TrimSpace(idempotencyKey)
+	if key == "" {
+		return CreateRunResult{}, apperr.Validation(apperr.FieldError{Field: "Idempotency-Key", Code: "REQUIRED", Message: "创建 Run 必须携带 Idempotency-Key 请求头。"})
+	}
+	message := strings.TrimSpace(input.Message)
+	if message == "" || len([]rune(message)) > 4000 {
+		return CreateRunResult{}, apperr.Validation(apperr.FieldError{Field: "message", Code: "INVALID_MESSAGE", Message: "消息不能为空且不超过 4000 个字符。"})
+	}
+	conversation, err := s.store.ConversationByID(ctx, actor.TenantID, input.ConversationID)
+	if err != nil {
+		return CreateRunResult{}, apperr.From(err)
+	}
+	if conversation.OwnerMembershipID != actor.MembershipID {
+		return CreateRunResult{}, apperr.NotFound
+	}
+	if existing, found, lookupErr := s.store.RunByIdempotencyKey(ctx, actor.TenantID, key); lookupErr != nil {
+		return CreateRunResult{}, apperr.From(lookupErr)
+	} else if found {
+		return runCreated(existing, actor.TenantID), nil
+	}
+	version, err := s.store.ActiveAgentVersion(ctx, actor.TenantID)
+	if err != nil {
+		return CreateRunResult{}, apperr.DependencyUnavailable.WithDetail("AI 助手尚未就绪，请稍后重试。")
+	}
+	inputSnapshot := map[string]any{"message": message, "language": strings.TrimSpace(input.Language)}
+	snapshotJSON, _ := json.Marshal(inputSnapshot)
+	snapshotCiphertext, err := s.cipher.Encrypt(snapshotJSON)
+	if err != nil {
+		return CreateRunResult{}, apperr.Internal
+	}
+	runID, err := s.store.NewID()
+	if err != nil {
+		return CreateRunResult{}, apperr.Internal
+	}
+	now := s.now().UTC()
+	run := Run{
+		TenantID:                actor.TenantID,
+		ID:                      runID,
+		ConversationID:          conversation.ID,
+		AgentVersionID:          version.ID,
+		InitiatingMembershipID:  actor.MembershipID,
+		TaskType:                TaskTypeGeneral,
+		IdempotencyKey:          key,
+		ConfigurationHash:       version.ConfigurationHash,
+		Status:                  RunQueued,
+		InputSnapshotCiphertext: snapshotCiphertext,
+		MaxRetries:              3,
+	}
+	messageID, err := s.store.NewID()
+	if err != nil {
+		return CreateRunResult{}, apperr.Internal
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		sequence, seqErr := s.store.NextMessageSequence(ctx, tx, actor.TenantID, conversation.ID)
+		if seqErr != nil {
+			return seqErr
+		}
+		contentCiphertext, cipherErr := s.cipher.EncryptString(message)
+		if cipherErr != nil {
+			return cipherErr
+		}
+		contentHash := sha256.Sum256([]byte(message))
+		userMessage := Message{
+			TenantID:          actor.TenantID,
+			ID:                messageID,
+			ConversationID:    conversation.ID,
+			SequenceNo:        sequence,
+			MessageRole:       RoleUser,
+			ContentType:       "text",
+			ContentCiphertext: contentCiphertext,
+			ContentHash:       contentHash[:],
+		}
+		if createErr := s.store.CreateMessage(tx, userMessage); createErr != nil {
+			return createErr
+		}
+		if updateErr := s.store.UpdateConversation(tx, actor.TenantID, conversation.ID, map[string]any{"last_message_at": now}); updateErr != nil {
+			return updateErr
+		}
+		if createErr := s.store.CreateRun(tx, run); createErr != nil {
+			return createErr
+		}
+		if eventErr := s.appendEvents(ctx, tx, actor.TenantID, runID, []eventSpec{
+			{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, runID), "status": RunQueued, "occurredAt": now.Format(time.RFC3339)}},
+		}); eventErr != nil {
+			return eventErr
+		}
+		return s.recordAudit(ctx, tx, "ai.run.create", "ai_run", runID)
+	})
+	if err != nil {
+		return CreateRunResult{}, apperr.From(err)
+	}
+	return runCreated(run, actor.TenantID), nil
+}
+
+func runCreated(run Run, tenantID uint64) CreateRunResult {
+	return CreateRunResult{
+		RunID:     ids.Encode(ids.Run, run.ID),
+		Status:    run.Status,
+		StatusURL: fmt.Sprintf("/v1/tenants/%s/ai/runs/%s", ids.Encode(ids.Tenant, tenantID), ids.Encode(ids.Run, run.ID)),
+		EventsURL: fmt.Sprintf("/v1/tenants/%s/ai/runs/%s/events", ids.Encode(ids.Tenant, tenantID), ids.Encode(ids.Run, run.ID)),
+	}
+}
+
+// GetRun returns one run owned by the caller.
+func (s *Service) GetRun(ctx context.Context, runID uint64) (RunView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return RunView{}, err
+	}
+	run, err := s.store.RunByID(ctx, actor.TenantID, runID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	if run.InitiatingMembershipID != actor.MembershipID {
+		return RunView{}, apperr.NotFound
+	}
+	return s.runView(ctx, run)
+}
+
+// ListRuns lists the caller's recent runs.
+func (s *Service) ListRuns(ctx context.Context, status string) ([]RunView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.store.Runs(ctx, actor.TenantID, actor.MembershipID, status, 50)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	result := make([]RunView, 0, len(records))
+	for _, record := range records {
+		view, viewErr := s.runView(ctx, record)
+		if viewErr != nil {
+			continue
+		}
+		result = append(result, view)
+	}
+	return result, nil
+}
+
+// CancelRun cancels a queued or running run; it is idempotent.
+func (s *Service) CancelRun(ctx context.Context, runID uint64, reasonCode string) (RunView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return RunView{}, err
+	}
+	run, err := s.store.RunByID(ctx, actor.TenantID, runID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	if run.InitiatingMembershipID != actor.MembershipID {
+		return RunView{}, apperr.NotFound
+	}
+	switch run.Status {
+	case RunSucceeded, RunRejected, RunFailed, RunCancelled:
+		return s.runView(ctx, run)
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateRun(tx, actor.TenantID, runID, map[string]any{
+			"status":       RunCancelled,
+			"completed_at": s.now().UTC(),
+			"error_code":   nil,
+		}); updateErr != nil {
+			return updateErr
+		}
+		if eventErr := s.appendEvents(ctx, tx, actor.TenantID, runID, []eventSpec{
+			{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, runID), "status": RunCancelled, "reasonCode": reasonCode}},
+		}); eventErr != nil {
+			return eventErr
+		}
+		if s.outbox != nil {
+			if _, outboxErr := s.outbox.Append(tx, actor.TenantID, outboxEvent("ai_run", runID, "com.aihr.ai.run.rejected.v1", map[string]any{
+				"runId": ids.Encode(ids.Run, runID), "status": RunCancelled, "reasonCode": reasonCode,
+			})); outboxErr != nil {
+				return outboxErr
+			}
+		}
+		return s.recordAudit(ctx, tx, "ai.run.cancel", "ai_run", runID)
+	})
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	updated, err := s.store.RunByID(ctx, actor.TenantID, runID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	return s.runView(ctx, updated)
+}
+
+// ---------------------------------------------------------------- execution
+
+// eventSpec is one event to append.
+type eventSpec struct {
+	Type string
+	Data map[string]any
+}
+
+// appendEvents encrypts and appends run events with dense sequence numbers.
+func (s *Service) appendEvents(ctx context.Context, tx *gorm.DB, tenantID, runID uint64, specs []eventSpec) error {
+	if len(specs) == 0 {
+		return nil
+	}
+	sequence, err := s.store.NextEventSequence(ctx, tx, tenantID, runID)
+	if err != nil {
+		return err
+	}
+	rows := make([]RunEvent, 0, len(specs))
+	for offset, spec := range specs {
+		payload, marshalErr := json.Marshal(spec.Data)
+		if marshalErr != nil {
+			return apperr.Internal
+		}
+		sealed, cipherErr := s.cipher.Encrypt(payload)
+		if cipherErr != nil {
+			return apperr.Internal
+		}
+		hash := sha256.Sum256(payload)
+		eventID, idErr := s.store.NewID()
+		if idErr != nil {
+			return idErr
+		}
+		rows = append(rows, RunEvent{
+			TenantID:          tenantID,
+			ID:                eventID,
+			AgentRunID:        runID,
+			SequenceNo:        sequence + uint64(offset),
+			EventType:         spec.Type,
+			PayloadCiphertext: sealed,
+			PayloadHash:       hash[:],
+		})
+	}
+	return s.store.CreateRunEvents(tx, rows)
+}
+
+// ProcessRunsOnce executes queued runs. The API background loop and the worker
+// process call it; the inbox-style status guard makes double processing safe.
+func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
+	runs, err := s.store.QueuedRuns(ctx, 5)
+	if err != nil {
+		return 0, err
+	}
+	processed := 0
+	for _, run := range runs {
+		if run.Status == RunRunning {
+			// Recover a stale running run: continue from the finalization step.
+			if run.StartedAt != nil && s.now().UTC().Sub(*run.StartedAt) < 2*time.Minute {
+				continue
+			}
+		}
+		if execErr := s.executeRun(ctx, run); execErr != nil {
+			s.log.Error("ai run failed", "runId", run.ID, "error", execErr.Error())
+			_ = s.store.UpdateRun(nil, run.TenantID, run.ID, map[string]any{
+				"status":       RunFailed,
+				"completed_at": s.now().UTC(),
+				"error_code":   "RUNTIME_ERROR",
+			})
+			processed++
+			continue
+		}
+		processed++
+	}
+	return processed, nil
+}
+
+// runContext rebuilds the verified tenant context for a run's initiator.
+func (s *Service) runContext(ctx context.Context, run Run) context.Context {
+	conversation, err := s.store.ConversationByID(ctx, run.TenantID, run.ConversationID)
+	if err != nil {
+		return tenant.WithContext(ctx, tenant.Context{TenantID: run.TenantID, UserID: run.InitiatingMembershipID, MembershipID: run.InitiatingMembershipID})
+	}
+	return tenant.WithContext(ctx, tenant.Context{
+		TenantID:     run.TenantID,
+		UserID:       conversation.OwnerMembershipID,
+		MembershipID: run.InitiatingMembershipID,
+	})
+}
+
+// executeRun performs one run: plan, run read tools, then finalize or pause for
+// confirmation.
+func (s *Service) executeRun(ctx context.Context, run Run) error {
+	runCtx := s.runContext(ctx, run)
+	now := s.now().UTC()
+	err := s.store.DB().WithContext(runCtx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{
+			"status":     RunRunning,
+			"started_at": now,
+		}); updateErr != nil {
+			return updateErr
+		}
+		return s.appendEvents(runCtx, tx, run.TenantID, run.ID, []eventSpec{
+			{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunRunning, "occurredAt": now.Format(time.RFC3339)}},
+		})
+	})
+	if err != nil {
+		return apperr.From(err)
+	}
+	query, err := s.runQuery(runCtx, run)
+	if err != nil {
+		return err
+	}
+	permissions := s.permissionSet(runCtx)
+	memories := s.memoryTexts(runCtx)
+	history := s.historyTexts(runCtx, run)
+
+	specs := builtinTools()
+	allowed := make([]ToolSpec, 0, len(specs))
+	for _, spec := range specs {
+		if permissions[spec.PermissionCode] || spec.Code == ToolKnowledgeSearch {
+			allowed = append(allowed, spec)
+		}
+	}
+	plan, planErr := s.gateway.Plan(runCtx, PlanRequest{Query: query, Memories: memories, History: history, Tools: allowed})
+	if planErr != nil {
+		return planErr
+	}
+
+	stepNo := uint32(0)
+	stepID, idErr := s.store.NewID()
+	if idErr != nil {
+		return idErr
+	}
+	toolIDByCode := s.toolIDs(runCtx, run.TenantID)
+	if err := s.store.CreateRunStep(nil, RunStep{
+		TenantID: run.TenantID, ID: stepID, AgentRunID: run.ID, StepNo: stepNo,
+		StepType: "plan", Status: "completed", StartedAt: &now, CompletedAt: &now,
+	}); err != nil {
+		return err
+	}
+	stepNo++
+
+	evidence := make([]CitationView, 0, 4)
+	answerParts := make([]string, 0, 4)
+	for callIndex, call := range plan.ToolCalls {
+		spec, ok := toolByCode(allowed, call.Code)
+		if !ok {
+			continue
+		}
+		if spec.RiskLevel == RiskL3 {
+			return s.requestConfirmation(runCtx, run, stepID, stepNo, call, spec, toolIDByCode, query)
+		}
+		resultText, citations, execErr := s.executeTool(runCtx, call, spec, toolIDByCode)
+		if execErr != nil {
+			if eventErr := s.appendEvents(runCtx, nil, run.TenantID, run.ID, []eventSpec{
+				{Type: "tool.status", Data: map[string]any{"toolCode": call.Code, "status": "failed", "errorCode": apperr.From(execErr).Code}},
+			}); eventErr != nil {
+				return eventErr
+			}
+			continue
+		}
+		evidence = append(evidence, citations...)
+		if strings.TrimSpace(resultText) != "" {
+			answerParts = append(answerParts, resultText)
+		}
+		if eventErr := s.appendEvents(runCtx, nil, run.TenantID, run.ID, []eventSpec{
+			{Type: "tool.status", Data: map[string]any{"toolCode": call.Code, "status": "completed", "callNo": callIndex + 1}},
+		}); eventErr != nil {
+			return eventErr
+		}
+	}
+	return s.finalizeRun(runCtx, run, answerParts, evidence, query)
+}
+
+// finalizeRun writes the assistant message, the result summary and completion
+// events, then marks the run succeeded.
+func (s *Service) finalizeRun(ctx context.Context, run Run, parts []string, citations []CitationView, query string) error {
+	answer := composeAnswer(query, parts, citations)
+	now := s.now().UTC()
+	summary := map[string]any{"text": answer, "citations": citations}
+	summaryJSON, _ := json.Marshal(summary)
+	sealedSummary, err := s.cipher.Encrypt(summaryJSON)
+	if err != nil {
+		return apperr.Internal
+	}
+	messageID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		sequence, seqErr := s.store.NextMessageSequence(ctx, tx, run.TenantID, run.ConversationID)
+		if seqErr != nil {
+			return seqErr
+		}
+		contentCiphertext, cipherErr := s.cipher.EncryptString(answer)
+		if cipherErr != nil {
+			return cipherErr
+		}
+		contentHash := sha256.Sum256([]byte(answer))
+		metadata := map[string]any{"runId": ids.Encode(ids.Run, run.ID), "citations": citations}
+		metadataJSON, _ := json.Marshal(metadata)
+		assistantMessage := Message{
+			TenantID: run.TenantID, ID: messageID, ConversationID: run.ConversationID, SequenceNo: sequence,
+			MessageRole: RoleAssistant, ContentType: "text", ContentCiphertext: contentCiphertext,
+			ContentHash: contentHash[:], MetadataJSON: metadataJSON,
+		}
+		if createErr := s.store.CreateMessage(tx, assistantMessage); createErr != nil {
+			return createErr
+		}
+		if updateErr := s.store.UpdateConversation(tx, run.TenantID, run.ConversationID, map[string]any{"last_message_at": now}); updateErr != nil {
+			return updateErr
+		}
+		if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{
+			"status":                    RunSucceeded,
+			"result_summary_ciphertext": sealedSummary,
+			"completed_at":              now,
+		}); updateErr != nil {
+			return updateErr
+		}
+		events := []eventSpec{
+			{Type: "message.delta", Data: map[string]any{"messageId": ids.Encode(ids.Message, messageID), "delta": answer}},
+		}
+		for _, citation := range citations {
+			events = append(events, eventSpec{Type: "citation.added", Data: map[string]any{
+				"citationId": citation.CitationID, "documentId": citation.DocumentID, "documentTitle": citation.DocumentTitle,
+			}})
+		}
+		events = append(events, eventSpec{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunSucceeded, "occurredAt": now.Format(time.RFC3339)}})
+		events = append(events, eventSpec{Type: "run.completed", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunSucceeded, "messageId": ids.Encode(ids.Message, messageID)}})
+		if eventErr := s.appendEvents(ctx, tx, run.TenantID, run.ID, events); eventErr != nil {
+			return eventErr
+		}
+		if s.outbox != nil {
+			if _, outboxErr := s.outbox.Append(tx, run.TenantID, outboxEvent("ai_run", run.ID, "com.aihr.ai.run.completed.v1", map[string]any{
+				"runId": ids.Encode(ids.Run, run.ID), "conversationId": ids.Encode(ids.Conversation, run.ConversationID),
+				"status": RunSucceeded, "messageId": ids.Encode(ids.Message, messageID),
+			})); outboxErr != nil {
+				return outboxErr
+			}
+		}
+		return s.recordAudit(ctx, tx, "ai.run.complete", "ai_run", run.ID)
+	})
+	return err
+}
+
+// requestConfirmation pauses the run and stores a one-time confirmation token
+// hash plus the action hash over the exact tool arguments.
+func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint64, stepNo uint32, call ToolCall, spec ToolSpec, toolIDs map[string]uint64, query string) error {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return err
+	}
+	argumentsJSON, err := json.Marshal(call.Arguments)
+	if err != nil {
+		return apperr.Internal
+	}
+	sealedArguments, err := s.cipher.Encrypt(argumentsJSON)
+	if err != nil {
+		return apperr.Internal
+	}
+	argumentsHash := sha256.Sum256(argumentsJSON)
+	toolID, ok := toolIDs[call.Code]
+	if !ok {
+		return apperr.DependencyUnavailable.WithDetail("AI 工具尚未注册。")
+	}
+	invocationID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	approvalID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	token, tokenHash, err := newConfirmationToken()
+	if err != nil {
+		return apperr.Internal
+	}
+	actionHash := sha256.Sum256(append([]byte(ids.Encode(ids.Run, run.ID)+":"+spec.Code+":"), argumentsJSON...))
+	now := s.now().UTC()
+	expiresAt := now.Add(confirmationTokenTTL)
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if createErr := s.store.CreateToolInvocation(tx, ToolInvocation{
+			TenantID: run.TenantID, ID: invocationID, AgentRunStepID: stepID, ToolID: toolID, CallNo: 1,
+			ArgumentsCiphertext: sealedArguments, ArgumentsHash: argumentsHash[:],
+			PermissionCode: spec.PermissionCode, PermissionDecision: "granted",
+			PolicyVersion: "1", RiskLevel: spec.RiskLevel, Status: "awaiting_confirmation",
+			IdempotencyKey: fmt.Sprintf("run:%d:%s:1", run.ID, spec.Code),
+			StartedAt:      &now,
+		}); createErr != nil {
+			return createErr
+		}
+		if createErr := s.store.CreateApprovalRequest(tx, ApprovalRequest{
+			TenantID: run.TenantID, ID: approvalID, ToolInvocationID: invocationID,
+			RequestedByMembershipID: actor.MembershipID,
+			DecisionType:            "user_confirmation",
+			ConfirmationTokenHash:   tokenHash,
+			ActionHash:              actionHash[:],
+			Status:                  ConfirmationPending,
+			ExpiresAt:               expiresAt,
+		}); createErr != nil {
+			return createErr
+		}
+		if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{"status": RunAwaitingConfirmation}); updateErr != nil {
+			return updateErr
+		}
+		return s.appendEvents(ctx, tx, run.TenantID, run.ID, []eventSpec{
+			{Type: "tool.status", Data: map[string]any{"toolCode": spec.Code, "status": "awaiting_confirmation", "riskLevel": spec.RiskLevel}},
+			{Type: "confirmation.required", Data: map[string]any{
+				"requestId":         ids.Encode(ids.Approval, approvalID),
+				"confirmationToken": token,
+				"actionHash":        base64.RawURLEncoding.EncodeToString(actionHash[:]),
+				"expiresAt":         expiresAt.Format(time.RFC3339),
+				"toolCode":          spec.Code,
+				"summary":           string(argumentsJSON),
+			}},
+			{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunAwaitingConfirmation}},
+		})
+	})
+	return err
+}
+
+// DecideConfirmation executes or rejects a confirmed tool call.
+func (s *Service) DecideConfirmation(ctx context.Context, runID, requestID uint64, decision, token string) (RunView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return RunView{}, err
+	}
+	run, err := s.store.RunByID(ctx, actor.TenantID, runID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	if run.InitiatingMembershipID != actor.MembershipID {
+		return RunView{}, apperr.NotFound
+	}
+	approval, err := s.store.ApprovalRequestByID(ctx, actor.TenantID, requestID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	if approval.RequestedByMembershipID != actor.MembershipID {
+		return RunView{}, apperr.NotFound
+	}
+	if approval.Status != ConfirmationPending {
+		return RunView{}, apperr.InvalidState.WithDetail("该确认请求已处理。")
+	}
+	if s.now().UTC().After(approval.ExpiresAt) {
+		return RunView{}, apperr.InvalidState.WithDetail("确认请求已过期，请重新发起。")
+	}
+	if !strings.EqualFold(strings.TrimSpace(decision), ConfirmationConfirmed) && !strings.EqualFold(strings.TrimSpace(decision), ConfirmationRejected) {
+		return RunView{}, apperr.Validation(apperr.FieldError{Field: "decision", Code: "INVALID_DECISION", Message: "decision 仅支持 confirmed 或 rejected。"})
+	}
+	tokenHash := sha256.Sum256([]byte(strings.TrimSpace(token)))
+	if !hmac.Equal(tokenHash[:], approval.ConfirmationTokenHash) {
+		return RunView{}, apperr.PermissionDenied.WithDetail("确认令牌不正确。")
+	}
+	invocation, err := s.store.ToolInvocationByID(ctx, actor.TenantID, approval.ToolInvocationID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	now := s.now().UTC()
+	if strings.EqualFold(strings.TrimSpace(decision), ConfirmationRejected) {
+		err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if updateErr := s.store.UpdateApprovalRequest(tx, actor.TenantID, requestID, map[string]any{
+				"status": ConfirmationRejected, "decided_at": now, "approved_by_membership_id": actor.MembershipID,
+			}); updateErr != nil {
+				return updateErr
+			}
+			if updateErr := s.store.UpdateToolInvocation(tx, actor.TenantID, invocation.ID, map[string]any{"status": "rejected", "completed_at": now}); updateErr != nil {
+				return updateErr
+			}
+			if updateErr := s.store.UpdateRun(tx, actor.TenantID, runID, map[string]any{"status": RunRejected, "completed_at": now}); updateErr != nil {
+				return updateErr
+			}
+			if eventErr := s.appendEvents(ctx, tx, actor.TenantID, runID, []eventSpec{
+				{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, runID), "status": RunRejected, "reasonCode": "USER_REJECTED"}},
+				{Type: "run.rejected", Data: map[string]any{"runId": ids.Encode(ids.Run, runID), "status": RunRejected}},
+			}); eventErr != nil {
+				return eventErr
+			}
+			return s.recordAudit(ctx, tx, "ai.run.confirmation.reject", "ai_run", runID)
+		})
+		if err != nil {
+			return RunView{}, apperr.From(err)
+		}
+		updated, err := s.store.RunByID(ctx, actor.TenantID, runID)
+		if err != nil {
+			return RunView{}, apperr.From(err)
+		}
+		return s.runView(ctx, updated)
+	}
+
+	// Confirmed: execute the stored tool call, then finalize the run.
+	argumentsJSON, err := s.cipher.Decrypt(invocation.ArgumentsCiphertext)
+	if err != nil {
+		return RunView{}, apperr.Internal
+	}
+	var arguments map[string]any
+	if err := json.Unmarshal(argumentsJSON, &arguments); err != nil {
+		return RunView{}, apperr.Internal
+	}
+	spec, ok := specByCode(ToolLeaveSubmit)
+	if !ok {
+		return RunView{}, apperr.Internal
+	}
+	runCtx := s.runContext(ctx, run)
+	resultText, citations, execErr := s.executeTool(runCtx, ToolCall{Code: ToolLeaveSubmit, Arguments: arguments}, spec, s.toolIDs(runCtx, actor.TenantID))
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		decisionStatus := map[string]any{
+			"status": ConfirmationConfirmed, "decided_at": now, "approved_by_membership_id": actor.MembershipID,
+		}
+		if updateErr := s.store.UpdateApprovalRequest(tx, actor.TenantID, requestID, decisionStatus); updateErr != nil {
+			return updateErr
+		}
+		invocationUpdates := map[string]any{"completed_at": now}
+		if execErr != nil {
+			invocationUpdates["status"] = "failed"
+			invocationUpdates["error_code"] = apperr.From(execErr).Code
+		} else {
+			invocationUpdates["status"] = "completed"
+			if len(resultText) > 0 {
+				if sealed, cipherErr := s.cipher.EncryptString(resultText); cipherErr == nil {
+					invocationUpdates["result_summary_ciphertext"] = sealed
+				}
+			}
+		}
+		if updateErr := s.store.UpdateToolInvocation(tx, actor.TenantID, invocation.ID, invocationUpdates); updateErr != nil {
+			return updateErr
+		}
+		if execErr != nil {
+			if updateErr := s.store.UpdateRun(tx, actor.TenantID, runID, map[string]any{
+				"status": RunFailed, "completed_at": now, "error_code": apperr.From(execErr).Code,
+			}); updateErr != nil {
+				return updateErr
+			}
+			return s.appendEvents(ctx, tx, actor.TenantID, runID, []eventSpec{
+				{Type: "run.error", Data: map[string]any{"runId": ids.Encode(ids.Run, runID), "code": apperr.From(execErr).Code}},
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	if execErr != nil {
+		updated, err := s.store.RunByID(ctx, actor.TenantID, runID)
+		if err != nil {
+			return RunView{}, apperr.From(err)
+		}
+		return s.runView(ctx, updated)
+	}
+	parts := []string{}
+	if strings.TrimSpace(resultText) != "" {
+		parts = append(parts, resultText)
+	}
+	if err := s.finalizeRun(runCtx, run, parts, citations, ""); err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	updated, err := s.store.RunByID(ctx, actor.TenantID, runID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	return s.runView(ctx, updated)
+}
+
+// ---------------------------------------------------------------- helpers
+
+func (s *Service) runQuery(ctx context.Context, run Run) (string, error) {
+	snapshot, err := s.cipher.Decrypt(run.InputSnapshotCiphertext)
+	if err != nil {
+		return "", apperr.Internal
+	}
+	var payload struct {
+		Message string `json:"message"`
+	}
+	if err := json.Unmarshal(snapshot, &payload); err != nil {
+		return "", apperr.Internal
+	}
+	return payload.Message, nil
+}
+
+func (s *Service) permissionSet(ctx context.Context) map[string]bool {
+	result := map[string]bool{}
+	codes, err := s.identity.PermissionCodes(ctx)
+	if err != nil {
+		return result
+	}
+	for _, code := range codes {
+		result[code] = true
+	}
+	return result
+}
+
+func (s *Service) memoryTexts(ctx context.Context) []string {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil
+	}
+	items, err := s.store.Memories(ctx, actor.TenantID, actor.MembershipID)
+	if err != nil {
+		return nil
+	}
+	result := make([]string, 0, len(items))
+	for _, item := range items {
+		if content, decryptErr := s.cipher.DecryptString(item.ContentCiphertext); decryptErr == nil {
+			result = append(result, content)
+		}
+	}
+	return result
+}
+
+func (s *Service) historyTexts(ctx context.Context, run Run) []string {
+	messages, err := s.store.RecentMessages(ctx, run.TenantID, run.ConversationID, 6)
+	if err != nil {
+		return nil
+	}
+	result := make([]string, 0, len(messages))
+	for _, message := range messages {
+		if content, decryptErr := s.cipher.DecryptString(message.ContentCiphertext); decryptErr == nil {
+			result = append(result, message.MessageRole+": "+content)
+		}
+	}
+	return result
+}
+
+func (s *Service) toolIDs(ctx context.Context, tenantID uint64) map[string]uint64 {
+	codes := make([]string, 0, len(builtinTools()))
+	for _, spec := range builtinTools() {
+		codes = append(codes, spec.Code)
+	}
+	tools, err := s.store.ToolsByCodes(ctx, tenantID, codes)
+	if err != nil {
+		return map[string]uint64{}
+	}
+	result := map[string]uint64{}
+	for code, tool := range tools {
+		result[code] = tool.ID
+	}
+	return result
+}
+
+func toolByCode(specs []ToolSpec, code string) (ToolSpec, bool) {
+	for _, spec := range specs {
+		if spec.Code == code {
+			return spec, true
+		}
+	}
+	return ToolSpec{}, false
+}
+
+func specByCode(code string) (ToolSpec, bool) {
+	return toolByCode(builtinTools(), code)
+}
+
+// executeTool dispatches one tool call to the owning domain.
+func (s *Service) executeTool(ctx context.Context, call ToolCall, spec ToolSpec, toolIDs map[string]uint64) (string, []CitationView, error) {
+	started := s.now().UTC()
+	text, citations, err := s.dispatchTool(ctx, call)
+	completed := s.now().UTC()
+	if invocationID, err := s.store.NewID(); err == nil {
+		status := "completed"
+		var errorCode *string
+		if err != nil {
+			status = "failed"
+			code := apperr.From(err).Code
+			errorCode = &code
+		}
+		argumentsJSON, _ := json.Marshal(call.Arguments)
+		sealedArguments, _ := s.cipher.Encrypt(argumentsJSON)
+		argumentsHash := sha256.Sum256(argumentsJSON)
+		invocation := ToolInvocation{
+			TenantID: runTenantID(ctx), ID: invocationID, AgentRunStepID: 0,
+			ToolID: toolIDs[call.Code], CallNo: 1, ArgumentsCiphertext: sealedArguments, ArgumentsHash: argumentsHash[:],
+			PermissionCode: spec.PermissionCode, PermissionDecision: "granted", PolicyVersion: "1",
+			RiskLevel: spec.RiskLevel, Status: status, IdempotencyKey: fmt.Sprintf("tool:%s:%d", call.Code, invocationID),
+			StartedAt: &started, CompletedAt: &completed, ErrorCode: errorCode,
+		}
+		if text != "" {
+			if sealed, cipherErr := s.cipher.EncryptString(text); cipherErr == nil {
+				invocation.ResultSummaryCiphertext = sealed
+			}
+		}
+		if createErr := s.store.CreateToolInvocation(nil, invocation); createErr != nil {
+			s.log.Warn("could not record the ai tool invocation", "tool", call.Code, "error", createErr.Error())
+		}
+	}
+	return text, citations, err
+}
+
+func runTenantID(ctx context.Context) uint64 {
+	actor, err := tenant.FromContext(ctx)
+	if err != nil {
+		return 0
+	}
+	return actor.TenantID
+}
+
+// dispatchTool executes the concrete tool against its domain service.
+func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []CitationView, error) {
+	switch call.Code {
+	case ToolKnowledgeSearch:
+		if s.knowledge == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		query, _ := call.Arguments["query"].(string)
+		topK := 3
+		if raw, ok := call.Arguments["topK"].(float64); ok {
+			topK = int(raw)
+		}
+		if raw, ok := call.Arguments["topK"].(int); ok {
+			topK = raw
+		}
+		response, err := s.knowledge.Search(ctx, knowledgeSearchInput(query, topK))
+		if err != nil {
+			return "", nil, err
+		}
+		if len(response.Results) == 0 {
+			return "未在企业知识库中检索到相关制度依据。", nil, nil
+		}
+		citations := make([]CitationView, 0, len(response.Results))
+		builder := strings.Builder{}
+		builder.WriteString("根据企业制度：")
+		for index, result := range response.Results {
+			citations = append(citations, CitationView{
+				CitationID: result.CitationID, DocumentID: result.DocumentID,
+				DocumentTitle: result.DocumentTitle, DocumentVersion: result.DocumentVersion, Snippet: result.Snippet,
+			})
+			if index > 0 {
+				builder.WriteString("；")
+			}
+			builder.WriteString(result.DocumentTitle + "（" + result.Snippet + "）")
+		}
+		return builder.String(), citations, nil
+	case ToolLeaveBalance:
+		if s.attendance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		canReadAll := s.permissionSet(ctx)["attendance.leave.read"]
+		accounts, err := s.attendance.ListAccounts(ctx, 0, canReadAll)
+		if err != nil {
+			return "", nil, err
+		}
+		leaveTypeCode, _ := call.Arguments["leaveTypeCode"].(string)
+		for _, account := range accounts {
+			if leaveTypeCode != "" && account.LeaveTypeCode != leaveTypeCode {
+				continue
+			}
+			return fmt.Sprintf("你的%s余额为 %s 天（已用 %s 天，审批中预占 %s 天）。",
+				account.LeaveTypeName, account.AvailableDays, account.UsedDays, account.ReservedDays), nil, nil
+		}
+		return "未查询到对应的假期账户，可能尚未分配额度。", nil, nil
+	case ToolLeavePreview:
+		if s.attendance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		leaveTypeCode, _ := call.Arguments["leaveTypeCode"].(string)
+		startAt, _ := call.Arguments["startAt"].(string)
+		endAt, _ := call.Arguments["endAt"].(string)
+		preview, err := s.attendance.PreviewLeave(ctx, attendance.LeavePreviewInput{
+			LeaveTypeCode: leaveTypeCode, StartsAt: startAt, EndsAt: endAt,
+		})
+		if err != nil {
+			return "", nil, err
+		}
+		return fmt.Sprintf("请假预览：共 %s 天（%d 分钟），可用余额 %s 天。",
+			preview.RequestedDays, preview.RequestedMinutes, preview.AvailableDays), nil, nil
+	case ToolLeaveSubmit:
+		if s.attendance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		leaveTypeCode, _ := call.Arguments["leaveTypeCode"].(string)
+		startAt, _ := call.Arguments["startAt"].(string)
+		endAt, _ := call.Arguments["endAt"].(string)
+		reason, _ := call.Arguments["reason"].(string)
+		application, err := s.attendance.SubmitLeave(ctx, attendance.SubmitLeaveInput{
+			LeaveTypeCode: leaveTypeCode, StartsAt: startAt, EndsAt: endAt, Reason: reason,
+		}, attendance.RequestMeta{IdempotencyKey: fmt.Sprintf("ai-run:%s", startAt+endAt+leaveTypeCode)})
+		if err != nil {
+			return "", nil, err
+		}
+		return fmt.Sprintf("已提交请假申请 %s，当前状态 %s，审批通过后额度才会转为已用。",
+			application.ApplicationNo, application.Status), nil, nil
+	default:
+		return "", nil, apperr.New(422, "UNKNOWN_TOOL", "Unknown tool", "未知的 AI 工具。")
+	}
+}
+
+func knowledgeSearchInput(query string, topK int) knowledge.SearchInput {
+	return knowledge.SearchInput{Query: query, TopK: topK}
+}
+
+// composeAnswer builds the final localized answer from tool outputs.
+func composeAnswer(query string, parts []string, citations []CitationView) string {
+	if len(parts) == 0 {
+		if len(citations) > 0 {
+			return "根据企业制度：" + citations[0].Snippet
+		}
+		return "未检索到可回答该问题的企业制度依据，也未查询到相关业务数据。请补充信息或联系 HR 确认。"
+	}
+	return strings.Join(parts, "\n")
+}
+
+func newConfirmationToken() (string, []byte, error) {
+	buffer := make([]byte, 32)
+	if _, err := rand.Read(buffer); err != nil {
+		return "", nil, err
+	}
+	token := base64.RawURLEncoding.EncodeToString(buffer)
+	hash := sha256.Sum256([]byte(token))
+	return token, hash[:], nil
+}
+
+var (
+	_ = hex.EncodeToString
+	_ = idempotency.HashRequest
+	_ = types.JSON{}
+	_ = gorm.ErrRecordNotFound
+)

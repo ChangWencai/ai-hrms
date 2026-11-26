@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"example.com/aihr/hrms/internal/ai"
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
@@ -65,6 +66,8 @@ type App struct {
 	AttendanceHandlers *attendance.Handlers
 	Knowledge          *knowledge.Service
 	KnowledgeHandlers  *knowledge.Handlers
+	AI                 *ai.Service
+	AIHandlers         *ai.Handlers
 	DevMailer          *iam.DevMailer
 	consumersReady     bool
 	log                *slog.Logger
@@ -305,6 +308,31 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.KnowledgeHandlers = knowledgeHandlers
 
+	aiStore, err := ai.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the ai store")
+	}
+	aiService, err := ai.NewService(ai.Options{
+		Store:      aiStore,
+		Cipher:     cipher,
+		Outbox:     outboxWriter,
+		Audit:      auditStore,
+		Identity:   iamService,
+		Knowledge:  knowledgeService,
+		Attendance: attendanceService,
+		Log:        log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.AI = aiService
+	iamService.AddProvisioner(aiService)
+	aiHandlers, err := ai.NewHandlers(aiService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.AIHandlers = aiHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -349,6 +377,7 @@ func models() []any {
 	result = append(result, employee.Models()...)
 	result = append(result, attendance.Models()...)
 	result = append(result, knowledge.Models()...)
+	result = append(result, ai.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -382,6 +411,22 @@ func (a *App) RunBackground(ctx context.Context) {
 	go func() {
 		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
 	}()
+	if a.AI != nil {
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, err := a.AI.ProcessRunsOnce(ctx); err != nil {
+						a.log.Warn("could not process queued ai runs", "error", err.Error())
+					}
+				}
+			}
+		}()
+	}
 	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil || a.Attendance == nil {
 		return
 	}
@@ -533,6 +578,21 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// AI conversations, runs, confirmations and memory.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/conversations", a.AIHandlers.ListConversations),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/conversations", a.AIHandlers.CreateConversation),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/conversations/:conversationId/messages", a.AIHandlers.ListMessages),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/conversations/:conversationId/runs", a.AIHandlers.CreateRun),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/runs", a.AIHandlers.ListRuns),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/runs/:runId", a.AIHandlers.GetRun),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/runs/:runId/events", a.AIHandlers.RunEvents),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/runs/:runId/actions/cancel", a.AIHandlers.CancelRun),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/runs/:runId/confirmations/:requestId/actions/decide", a.AIHandlers.DecideConfirmation),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/memory", a.AIHandlers.ListMemory),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/memory", a.AIHandlers.CreateMemory),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/ai/memory/:memoryId", a.AIHandlers.UpdateMemory),
+		tenant(http.MethodDelete, "/v1/tenants/:tenantId/ai/memory/:memoryId", a.AIHandlers.DeleteMemory),
 
 		// Knowledge bases, documents, ACL and search.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/knowledge/bases", a.KnowledgeHandlers.ListBases),

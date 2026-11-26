@@ -1,0 +1,316 @@
+package ai
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/aihr/hrms/internal/hr/attendance"
+	"example.com/aihr/hrms/internal/hr/iam"
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/audit"
+	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/outbox"
+	"example.com/aihr/hrms/internal/platform/secrets"
+	"example.com/aihr/hrms/internal/platform/tenant"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+const (
+	testTenantID     = uint64(9001)
+	testUserID       = uint64(9101)
+	testMembershipID = uint64(9201)
+	testEmployeeID   = uint64(9301)
+	testEmploymentID = uint64(9401)
+)
+
+type stubIdentity struct{ permissions []string }
+
+func (s stubIdentity) AccessPrinciples(context.Context) (uint64, []uint64, error) {
+	return testMembershipID, nil, nil
+}
+
+func (s stubIdentity) PermissionCodes(context.Context) ([]string, error) {
+	return s.permissions, nil
+}
+
+type stubAttendance struct{ submitted int }
+
+func (s *stubAttendance) ListAccounts(context.Context, uint64, bool) ([]attendance.LeaveAccountView, error) {
+	return []attendance.LeaveAccountView{{
+		AccountID: "lacc_1", LeaveTypeCode: "annual", LeaveTypeName: "年假",
+		AvailableDays: "8.00", UsedDays: "2.00", ReservedDays: "0.00",
+	}}, nil
+}
+
+func (s *stubAttendance) PreviewLeave(context.Context, attendance.LeavePreviewInput) (attendance.LeavePreview, error) {
+	return attendance.LeavePreview{LeaveTypeCode: "annual", RequestedDays: "2.00", RequestedMinutes: 960, AvailableDays: "8.00"}, nil
+}
+
+func (s *stubAttendance) SubmitLeave(context.Context, attendance.SubmitLeaveInput, attendance.RequestMeta) (attendance.LeaveApplicationView, error) {
+	s.submitted++
+	return attendance.LeaveApplicationView{ApplicationNo: "LA-2026-TEST", Status: attendance.LeaveSubmitted}, nil
+}
+
+type testEnv struct {
+	service    *Service
+	ctx        context.Context
+	attendance *stubAttendance
+	db         *gorm.DB
+}
+
+func newTestEnv(t *testing.T, permissions []string) *testEnv {
+	t.Helper()
+	dsn := "file:ai_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	sqlDB, _ := db.DB()
+	sqlDB.SetMaxOpenConns(1)
+	models := append(Models(), outbox.Models()...)
+	models = append(models, audit.Models()...)
+	if err := db.AutoMigrate(models...); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	next := uint64(0)
+	nextID := func() (uint64, error) { next++; return 600000 + next, nil }
+	store, err := NewStore(db, nextID)
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	cipher, err := secrets.New(make([]byte, 32), []byte("0123456789abcdef"))
+	if err != nil {
+		t.Fatalf("cipher: %v", err)
+	}
+	outboxWriter, err := outbox.NewWriter(nextID)
+	if err != nil {
+		t.Fatalf("outbox: %v", err)
+	}
+	attendanceStub := &stubAttendance{}
+	service, err := NewService(Options{
+		Store:      store,
+		Cipher:     cipher,
+		Outbox:     outboxWriter,
+		Identity:   stubIdentity{permissions: permissions},
+		Attendance: attendanceStub,
+	})
+	if err != nil {
+		t.Fatalf("service: %v", err)
+	}
+	ctx := tenant.WithContext(context.Background(), tenant.Context{
+		TenantID: testTenantID, UserID: testUserID, MembershipID: testMembershipID,
+	})
+	if err := db.Transaction(func(tx *gorm.DB) error {
+		return service.ProvisionTenant(ctx, tx, iamBootstrap())
+	}); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	return &testEnv{service: service, ctx: ctx, attendance: attendanceStub, db: db}
+}
+
+func iamBootstrap() iam.TenantBootstrap {
+	return iam.TenantBootstrap{
+		TenantID:          testTenantID,
+		TenantName:        "AI 测试企业",
+		OwnerMembershipID: testMembershipID,
+		OwnerDisplayName:  "AI 负责人",
+		Timezone:          "Asia/Shanghai",
+	}
+}
+
+func TestAssistantAnswersBalanceQuestion(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use", "attendance.leave.read_self"})
+	conversation, err := env.service.CreateConversation(env.ctx, CreateConversationInput{Channel: "web"})
+	if err != nil {
+		t.Fatalf("create conversation: %v", err)
+	}
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	result, err := env.service.CreateRun(env.ctx, CreateRunInput{
+		ConversationID: conversationID, Message: "我的年假余额还有多少？",
+	}, "run-key-1")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if result.Status != RunQueued {
+		t.Fatalf("run status = %s", result.Status)
+	}
+	// Replaying the idempotency key returns the same run.
+	replayed, err := env.service.CreateRun(env.ctx, CreateRunInput{ConversationID: conversationID, Message: "重复"}, "run-key-1")
+	if err != nil || replayed.RunID != result.RunID {
+		t.Fatalf("replayed run = %v, %v", replayed, err)
+	}
+	if processed, err := env.service.ProcessRunsOnce(env.ctx); err != nil || processed != 1 {
+		t.Fatalf("process runs = %d, %v", processed, err)
+	}
+	runID, _ := ids.Decode(ids.Run, result.RunID)
+	view, err := env.service.GetRun(env.ctx, runID)
+	if err != nil {
+		t.Fatalf("get run: %v", err)
+	}
+	if view.Status != RunSucceeded {
+		t.Fatalf("run status = %s", view.Status)
+	}
+	if view.ResultText == nil || !strings.Contains(*view.ResultText, "8.00 天") {
+		t.Fatalf("result text = %v", view.ResultText)
+	}
+	// The assistant message is persisted in the conversation.
+	messages, err := env.service.ConversationMessages(env.ctx, conversationID)
+	if err != nil {
+		t.Fatalf("messages: %v", err)
+	}
+	if len(messages) != 2 || messages[1].Role != RoleAssistant {
+		t.Fatalf("messages = %+v", messages)
+	}
+	if !strings.Contains(messages[1].Content, "8.00 天") {
+		t.Fatalf("assistant content = %q", messages[1].Content)
+	}
+	// Events are replayable for SSE.
+	events, err := env.service.RunEvents(env.ctx, runID, 0)
+	if err != nil {
+		t.Fatalf("events: %v", err)
+	}
+	eventTypes := map[string]int{}
+	for _, event := range events {
+		eventTypes[event.EventType]++
+	}
+	if eventTypes["run.status"] < 2 || eventTypes["message.delta"] != 1 || eventTypes["run.completed"] != 1 {
+		t.Fatalf("event types = %v", eventTypes)
+	}
+	if _, err := env.service.RunEvents(env.ctx, runID, events[len(events)-1].SequenceNo); err != nil {
+		t.Fatalf("resume events: %v", err)
+	}
+}
+
+func TestAssistantRequiresConfirmationForLeaveSubmission(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use", "attendance.leave.create_self"})
+	conversation, _ := env.service.CreateConversation(env.ctx, CreateConversationInput{})
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	result, err := env.service.CreateRun(env.ctx, CreateRunInput{
+		ConversationID: conversationID,
+		Message:        "帮我提交 2026-12-01T09:00:00+08:00/2026-12-02T18:00:00+08:00 的年假申请",
+	}, "submit-key-1")
+	if err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if _, err := env.service.ProcessRunsOnce(env.ctx); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	runID, _ := ids.Decode(ids.Run, result.RunID)
+	view, err := env.service.GetRun(env.ctx, runID)
+	if err != nil {
+		t.Fatalf("get run: %v", err)
+	}
+	if view.Status != RunAwaitingConfirmation || view.PendingConfirmation == nil {
+		t.Fatalf("run view = %+v", view)
+	}
+	if env.attendance.submitted != 0 {
+		t.Fatalf("tool must not execute before confirmation")
+	}
+	requestID, _ := ids.Decode(ids.Approval, view.PendingConfirmation.RequestID)
+	// The token hashes are stored; fetch the plaintext token from the event.
+	events, _ := env.service.RunEvents(env.ctx, runID, 0)
+	var token string
+	for _, event := range events {
+		if event.EventType != "confirmation.required" {
+			continue
+		}
+		payload, _ := env.service.EventPayload(event)
+		if index := strings.Index(payload, "confirmationToken"); index >= 0 {
+			rest := payload[index:]
+			if start := strings.Index(rest, ":"); start >= 0 {
+				rest = rest[start+2:]
+				if end := strings.Index(rest, "\""); end > 0 {
+					token = rest[:end]
+				}
+			}
+		}
+	}
+	if token == "" {
+		t.Fatalf("confirmation token missing in events: %+v", events)
+	}
+	// A wrong token is rejected and does not execute the tool.
+	if _, err := env.service.DecideConfirmation(env.ctx, runID, requestID, ConfirmationConfirmed, "wrong-token"); !apperr.Is(err, "PERMISSION_DENIED") {
+		t.Fatalf("wrong token error = %v", err)
+	}
+	finalView, err := env.service.DecideConfirmation(env.ctx, runID, requestID, ConfirmationConfirmed, token)
+	if err != nil {
+		t.Fatalf("confirm: %v", err)
+	}
+	if finalView.Status != RunSucceeded {
+		t.Fatalf("final status = %s", finalView.Status)
+	}
+	if env.attendance.submitted != 1 {
+		t.Fatalf("submitted = %d, want 1", env.attendance.submitted)
+	}
+	// Deciding twice is rejected.
+	if _, err := env.service.DecideConfirmation(env.ctx, runID, requestID, ConfirmationConfirmed, token); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("second decision error = %v", err)
+	}
+}
+
+func TestAssistantRejectionAndCancel(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use", "attendance.leave.create_self"})
+	conversation, _ := env.service.CreateConversation(env.ctx, CreateConversationInput{})
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	result, _ := env.service.CreateRun(env.ctx, CreateRunInput{
+		ConversationID: conversationID,
+		Message:        "提交 2026-12-03T09:00:00+08:00/2026-12-03T18:00:00+08:00 的事假申请",
+	}, "reject-key-1")
+	if view, err := env.service.CancelRun(env.ctx, mustID(t, result.RunID), "USER_CANCELLED"); err != nil || view.Status != RunCancelled {
+		t.Fatalf("cancel = %+v, %v", view, err)
+	}
+	// Processing a cancelled run must not resurrect it.
+	if _, err := env.service.ProcessRunsOnce(env.ctx); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	view, _ := env.service.GetRun(env.ctx, mustID(t, result.RunID))
+	if view.Status != RunCancelled {
+		t.Fatalf("status after processing = %s", view.Status)
+	}
+}
+
+func TestMemoryLifecycle(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use", "ai.memory.manage"})
+	view, err := env.service.CreateMemory(env.ctx, CreateMemoryInput{MemoryType: "preference", Content: "回答尽量简洁"})
+	if err != nil {
+		t.Fatalf("create memory: %v", err)
+	}
+	items, err := env.service.ListMemory(env.ctx)
+	if err != nil || len(items) != 1 {
+		t.Fatalf("list memory = %+v, %v", items, err)
+	}
+	updated, err := env.service.UpdateMemory(env.ctx, mustID(t, view.MemoryID), stringPointer("回答使用中文"))
+	if err != nil || updated.Content != "回答使用中文" {
+		t.Fatalf("update memory = %+v, %v", updated, err)
+	}
+	if err := env.service.DeleteMemory(env.ctx, mustID(t, view.MemoryID)); err != nil {
+		t.Fatalf("delete memory: %v", err)
+	}
+	if items, err := env.service.ListMemory(env.ctx); err != nil || len(items) != 0 {
+		t.Fatalf("memory after withdrawal = %+v, %v", items, err)
+	}
+}
+
+func mustID(t *testing.T, encoded string) uint64 {
+	t.Helper()
+	value, err := ids.Decode(ids.Run, encoded)
+	if err != nil {
+		// Memory identifiers use a different prefix; try it.
+		memoryValue, memoryErr := ids.Decode(ids.Memory, encoded)
+		if memoryErr != nil {
+			t.Fatalf("decode %s: %v", encoded, err)
+		}
+		return memoryValue
+	}
+	return value
+}
+
+func stringPointer(value string) *string { return &value }
+
+var _ = time.Now
+var _ = testEmployeeID
+var _ = testEmploymentID

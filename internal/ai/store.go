@@ -1,0 +1,482 @@
+package ai
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"gorm.io/gorm"
+)
+
+// Store provides tenant-scoped AI persistence.
+type Store struct {
+	db     *gorm.DB
+	nextID func() (uint64, error)
+}
+
+// NewStore builds an AI store.
+func NewStore(db *gorm.DB, nextID func() (uint64, error)) (*Store, error) {
+	if db == nil || nextID == nil {
+		return nil, errors.New("ai store requires a database and ID generator")
+	}
+	return &Store{db: db, nextID: nextID}, nil
+}
+
+// NewID allocates an internal identifier.
+func (s *Store) NewID() (uint64, error) { return s.nextID() }
+
+// DB exposes the database for transaction composition inside the domain.
+func (s *Store) DB() *gorm.DB { return s.db }
+
+func (s *Store) conn(tx *gorm.DB) *gorm.DB {
+	if tx != nil {
+		return tx
+	}
+	return s.db
+}
+
+// ---------------------------------------------------------------- agent + tools
+
+// CreateAgent inserts the built-in agent definition.
+func (s *Store) CreateAgent(tx *gorm.DB, record Agent) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai agent")
+	}
+	return nil
+}
+
+// CreateAgentVersion inserts a published agent version.
+func (s *Store) CreateAgentVersion(tx *gorm.DB, record AgentVersion) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai agent version")
+	}
+	return nil
+}
+
+// ActiveAgentVersion loads the published version of the tenant default agent.
+func (s *Store) ActiveAgentVersion(ctx context.Context, tenantID uint64) (AgentVersion, error) {
+	var record AgentVersion
+	err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND status = ?", tenantID, "published").
+		Order("version_no DESC").
+		First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AgentVersion{}, apperr.NotFound
+	}
+	if err != nil {
+		return AgentVersion{}, errors.New("could not read ai agent version")
+	}
+	return record, nil
+}
+
+// AgentVersionByID loads one agent version.
+func (s *Store) AgentVersionByID(ctx context.Context, tenantID, id uint64) (AgentVersion, error) {
+	var record AgentVersion
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return AgentVersion{}, apperr.NotFound
+	}
+	if err != nil {
+		return AgentVersion{}, errors.New("could not read ai agent version")
+	}
+	return record, nil
+}
+
+// CreateTool inserts a tool directory row.
+func (s *Store) CreateTool(tx *gorm.DB, record Tool) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai tool")
+	}
+	return nil
+}
+
+// ToolsByCodes loads active tools by code.
+func (s *Store) ToolsByCodes(ctx context.Context, tenantID uint64, codes []string) (map[string]Tool, error) {
+	result := map[string]Tool{}
+	if len(codes) == 0 {
+		return result, nil
+	}
+	var records []Tool
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND status = ? AND tool_code IN ?", tenantID, "active", codes).
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not read ai tools")
+	}
+	for _, record := range records {
+		result[record.ToolCode] = record
+	}
+	return result, nil
+}
+
+// ---------------------------------------------------------------- conversations
+
+// CreateConversation inserts a conversation.
+func (s *Store) CreateConversation(tx *gorm.DB, record Conversation) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai conversation")
+	}
+	return nil
+}
+
+// ConversationByID loads one conversation.
+func (s *Store) ConversationByID(ctx context.Context, tenantID, id uint64) (Conversation, error) {
+	var record Conversation
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Conversation{}, apperr.NotFound
+	}
+	if err != nil {
+		return Conversation{}, errors.New("could not read ai conversation")
+	}
+	return record, nil
+}
+
+// Conversations lists the conversations of one owner.
+func (s *Store) Conversations(ctx context.Context, tenantID, ownerMembershipID uint64, limit int) ([]Conversation, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	var records []Conversation
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND owner_membership_id = ?", tenantID, ownerMembershipID).
+		Order("updated_at DESC").
+		Limit(limit).
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai conversations")
+	}
+	return records, nil
+}
+
+// UpdateConversation applies a partial update.
+func (s *Store) UpdateConversation(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	result := s.conn(tx).Model(&Conversation{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update ai conversation")
+	}
+	return nil
+}
+
+// NextMessageSequence returns the next message sequence number.
+func (s *Store) NextMessageSequence(ctx context.Context, tx *gorm.DB, tenantID, conversationID uint64) (uint64, error) {
+	var latest uint64
+	err := s.conn(tx).WithContext(ctx).Model(&Message{}).
+		Where("tenant_id = ? AND conversation_id = ?", tenantID, conversationID).
+		Select("COALESCE(MAX(sequence_no), 0)").
+		Scan(&latest).Error
+	if err != nil {
+		return 0, errors.New("could not read the message sequence")
+	}
+	return latest + 1, nil
+}
+
+// CreateMessage inserts one message.
+func (s *Store) CreateMessage(tx *gorm.DB, record Message) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai message")
+	}
+	return nil
+}
+
+// Messages lists the messages of a conversation in sequence order.
+func (s *Store) Messages(ctx context.Context, tenantID, conversationID uint64, limit int) ([]Message, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	var records []Message
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND conversation_id = ?", tenantID, conversationID).
+		Order("sequence_no ASC").
+		Limit(limit).
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai messages")
+	}
+	return records, nil
+}
+
+// RecentMessages returns the last messages of a conversation.
+func (s *Store) RecentMessages(ctx context.Context, tenantID, conversationID uint64, limit int) ([]Message, error) {
+	var records []Message
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND conversation_id = ?", tenantID, conversationID).
+		Order("sequence_no DESC").
+		Limit(limit).
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai messages")
+	}
+	for left, right := 0, len(records)-1; left < right; left, right = left+1, right-1 {
+		records[left], records[right] = records[right], records[left]
+	}
+	return records, nil
+}
+
+// ---------------------------------------------------------------- runs
+
+// CreateRun inserts a queued run.
+func (s *Store) CreateRun(tx *gorm.DB, record Run) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai run")
+	}
+	return nil
+}
+
+// RunByID loads one run.
+func (s *Store) RunByID(ctx context.Context, tenantID, id uint64) (Run, error) {
+	var record Run
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Run{}, apperr.NotFound
+	}
+	if err != nil {
+		return Run{}, errors.New("could not read ai run")
+	}
+	return record, nil
+}
+
+// RunByIdempotencyKey loads a run by its idempotency key.
+func (s *Store) RunByIdempotencyKey(ctx context.Context, tenantID uint64, key string) (Run, bool, error) {
+	var record Run
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND idempotency_key = ?", tenantID, key).First(&record).Error
+	switch {
+	case err == nil:
+		return record, true, nil
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return Run{}, false, nil
+	default:
+		return Run{}, false, errors.New("could not read ai run")
+	}
+}
+
+// UpdateRun applies a partial update.
+func (s *Store) UpdateRun(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	result := s.conn(tx).Model(&Run{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update ai run")
+	}
+	return nil
+}
+
+// QueuedRuns lists runs awaiting execution across all tenants.
+func (s *Store) QueuedRuns(ctx context.Context, limit int) ([]Run, error) {
+	if limit <= 0 || limit > 50 {
+		limit = 10
+	}
+	var records []Run
+	if err := s.db.WithContext(ctx).
+		Where("status IN ?", []string{RunQueued, RunRunning}).
+		Order("created_at ASC").
+		Limit(limit).
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not list queued ai runs")
+	}
+	return records, nil
+}
+
+// Runs lists recent runs visible to one member.
+func (s *Store) Runs(ctx context.Context, tenantID, membershipID uint64, status string, limit int) ([]Run, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ? AND initiating_membership_id = ?", tenantID, membershipID)
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []Run
+	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai runs")
+	}
+	return records, nil
+}
+
+// ---------------------------------------------------------------- steps + events
+
+// CreateRunStep inserts one execution step.
+func (s *Store) CreateRunStep(tx *gorm.DB, record RunStep) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai run step")
+	}
+	return nil
+}
+
+// UpdateRunStep applies a partial update.
+func (s *Store) UpdateRunStep(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	result := s.conn(tx).Model(&RunStep{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update ai run step")
+	}
+	return nil
+}
+
+// NextEventSequence returns the next run event sequence. Callers inside a
+// transaction must pass it so the read shares the transaction connection.
+func (s *Store) NextEventSequence(ctx context.Context, tx *gorm.DB, tenantID, runID uint64) (uint64, error) {
+	var latest uint64
+	err := s.conn(tx).WithContext(ctx).Model(&RunEvent{}).
+		Where("tenant_id = ? AND agent_run_id = ?", tenantID, runID).
+		Select("COALESCE(MAX(sequence_no), 0)").
+		Scan(&latest).Error
+	if err != nil {
+		return 0, errors.New("could not read the run event sequence")
+	}
+	return latest + 1, nil
+}
+
+// CreateRunEvents appends run events.
+func (s *Store) CreateRunEvents(tx *gorm.DB, records []RunEvent) error {
+	if len(records) == 0 {
+		return nil
+	}
+	if err := s.conn(tx).Create(&records).Error; err != nil {
+		return errors.New("could not append ai run events")
+	}
+	return nil
+}
+
+// RunEvents lists events after a sequence number.
+func (s *Store) RunEvents(ctx context.Context, tenantID, runID, after uint64, limit int) ([]RunEvent, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 200
+	}
+	var records []RunEvent
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND agent_run_id = ? AND sequence_no > ?", tenantID, runID, after).
+		Order("sequence_no ASC").
+		Limit(limit).
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai run events")
+	}
+	return records, nil
+}
+
+// ---------------------------------------------------------------- tools + approvals
+
+// CreateToolInvocation inserts a tool invocation.
+func (s *Store) CreateToolInvocation(tx *gorm.DB, record ToolInvocation) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai tool invocation")
+	}
+	return nil
+}
+
+// UpdateToolInvocation applies a partial update.
+func (s *Store) UpdateToolInvocation(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	result := s.conn(tx).Model(&ToolInvocation{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update ai tool invocation")
+	}
+	return nil
+}
+
+// ToolInvocationByID loads one invocation.
+func (s *Store) ToolInvocationByID(ctx context.Context, tenantID, id uint64) (ToolInvocation, error) {
+	var record ToolInvocation
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ToolInvocation{}, apperr.NotFound
+	}
+	if err != nil {
+		return ToolInvocation{}, errors.New("could not read ai tool invocation")
+	}
+	return record, nil
+}
+
+// PendingApprovalByRun loads the pending confirmation of a run.
+func (s *Store) PendingApprovalByRun(ctx context.Context, tenantID, runID uint64) (ApprovalRequest, ToolInvocation, bool, error) {
+	var invocation ToolInvocation
+	err := s.db.WithContext(ctx).
+		Joins("JOIN ai_approval_requests AS ar ON ar.tenant_id = ai_tool_invocations.tenant_id AND ar.tool_invocation_id = ai_tool_invocations.id").
+		Where("ai_tool_invocations.tenant_id = ? AND ai_tool_invocations.agent_run_step_id IN (SELECT id FROM ai_agent_run_steps WHERE tenant_id = ? AND agent_run_id = ?) AND ar.status = ?",
+			tenantID, tenantID, runID, ConfirmationPending).
+		Order("ar.created_at DESC").
+		First(&invocation).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ApprovalRequest{}, ToolInvocation{}, false, nil
+	}
+	if err != nil {
+		return ApprovalRequest{}, ToolInvocation{}, false, errors.New("could not read the pending confirmation")
+	}
+	var approval ApprovalRequest
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND tool_invocation_id = ? AND status = ?", tenantID, invocation.ID, ConfirmationPending).
+		Order("created_at DESC").
+		First(&approval).Error; err != nil {
+		return ApprovalRequest{}, ToolInvocation{}, false, errors.New("could not read the confirmation request")
+	}
+	return approval, invocation, true, nil
+}
+
+// CreateApprovalRequest inserts a confirmation request.
+func (s *Store) CreateApprovalRequest(tx *gorm.DB, record ApprovalRequest) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai approval request")
+	}
+	return nil
+}
+
+// ApprovalRequestByID loads one confirmation request.
+func (s *Store) ApprovalRequestByID(ctx context.Context, tenantID, id uint64) (ApprovalRequest, error) {
+	var record ApprovalRequest
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ApprovalRequest{}, apperr.NotFound
+	}
+	if err != nil {
+		return ApprovalRequest{}, errors.New("could not read ai approval request")
+	}
+	return record, nil
+}
+
+// UpdateApprovalRequest applies a partial update.
+func (s *Store) UpdateApprovalRequest(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	result := s.conn(tx).Model(&ApprovalRequest{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update ai approval request")
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- memory
+
+// CreateMemory inserts a memory item.
+func (s *Store) CreateMemory(tx *gorm.DB, record MemoryItem) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create ai memory")
+	}
+	return nil
+}
+
+// Memories lists the memory items of one member.
+func (s *Store) Memories(ctx context.Context, tenantID, membershipID uint64) ([]MemoryItem, error) {
+	var records []MemoryItem
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND subject_membership_id = ? AND status = ?", tenantID, membershipID, "active").
+		Order("created_at DESC").
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai memories")
+	}
+	return records, nil
+}
+
+// MemoryByID loads one memory item.
+func (s *Store) MemoryByID(ctx context.Context, tenantID, id uint64) (MemoryItem, error) {
+	var record MemoryItem
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return MemoryItem{}, apperr.NotFound
+	}
+	if err != nil {
+		return MemoryItem{}, errors.New("could not read ai memory")
+	}
+	return record, nil
+}
+
+// UpdateMemory applies a partial update.
+func (s *Store) UpdateMemory(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	result := s.conn(tx).Model(&MemoryItem{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not update ai memory")
+	}
+	return nil
+}
+
+var _ = time.Now

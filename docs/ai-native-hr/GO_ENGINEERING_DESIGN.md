@@ -171,7 +171,9 @@ API 提供 `/healthz` 和检查数据库、Redis、NATS 连接的 `/readyz`。Wo
 
 知识库（P0）已实现：知识库目录、上传会话与内容校验、文本切分与加密切片、文档 ACL（成员/角色/部门主体）、带租户与 ACL 强制的检索、引用回查与撤权即时失效（`acl_version` + `access_revoked` 事件）。P0 检索使用密文片段的应用层词法匹配；向量召回与专用稀疏索引随后续 RAG/Embedding 工作接入。
 
-尚未实现：AI Runtime、通知、分析与 P1 业务域。
+AI Runtime（P0）已实现：会话与消息、异步 Run（`queued/running/awaiting_confirmation/succeeded/rejected/failed/cancelled`）、持久化 Run 事件与可续传 SSE（`Last-Event-ID`）、工具注册与权限/风险分级（L1~L3）、L3 写工具的一次性确认令牌与动作哈希校验、偏好记忆（授权、撤回、到期字段）、确定性 Mock 模型网关与内嵌运行时循环（`ProcessRunsOnce`）。内置工具：制度检索（RAG）、本人假期余额、请假预览、请假提交（需确认）。接入真实模型供应商与向量召回前，网关保持 Mock，回答只由工具结果与知识证据组成。
+
+尚未实现：通知、分析与 P1 业务域。
 
 员工自助已打通：`POST /v1/user-registrations` 用手机号验证码创建个人账号（无租户成员身份），登录后验证受邀邮箱、接受邀请并把成员关系绑定到员工档案，随后可使用本人假勤、审批待办等自助接口。集成测试覆盖「注册 → 邮箱验证 → 接受邀请 → 额度授予 → 预览 → 提交 → 流程启动 → 撤回 → 额度释放」全链路。
 

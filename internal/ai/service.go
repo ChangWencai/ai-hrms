@@ -1,0 +1,460 @@
+package ai
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"strings"
+	"time"
+
+	"example.com/aihr/hrms/internal/hr/attendance"
+	"example.com/aihr/hrms/internal/hr/iam"
+	"example.com/aihr/hrms/internal/knowledge"
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/audit"
+	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/outbox"
+	"example.com/aihr/hrms/internal/platform/secrets"
+	"example.com/aihr/hrms/internal/platform/tenant"
+	"gorm.io/gorm"
+)
+
+// Built-in tool codes.
+const (
+	ToolKnowledgeSearch  = "knowledge.search"
+	ToolLeaveBalance     = "attendance.leave_balance.get_self"
+	ToolLeavePreview     = "attendance.leave_request.preview"
+	ToolLeaveSubmit      = "attendance.leave_request.submit"
+	DefaultAgentCode     = "hr_assistant"
+	TaskTypeGeneral      = "hr.assistant"
+	confirmationTokenTTL = 10 * time.Minute
+)
+
+// Identity is the IAM surface used by the runtime.
+type Identity interface {
+	AccessPrinciples(ctx context.Context) (uint64, []uint64, error)
+	PermissionCodes(ctx context.Context) ([]string, error)
+}
+
+// KnowledgeGateway is the retrieval surface used by tools.
+type KnowledgeGateway interface {
+	Search(ctx context.Context, input knowledge.SearchInput) (knowledge.SearchResponse, error)
+}
+
+// AttendanceGateway is the attendance surface used by tools.
+type AttendanceGateway interface {
+	ListAccounts(ctx context.Context, employmentID uint64, canReadAll bool) ([]attendance.LeaveAccountView, error)
+	PreviewLeave(ctx context.Context, input attendance.LeavePreviewInput) (attendance.LeavePreview, error)
+	SubmitLeave(ctx context.Context, input attendance.SubmitLeaveInput, meta attendance.RequestMeta) (attendance.LeaveApplicationView, error)
+}
+
+// Options configures the AI runtime.
+type Options struct {
+	Store      *Store
+	Cipher     *secrets.Cipher
+	Outbox     *outbox.Writer
+	Audit      *audit.Store
+	Identity   Identity
+	Knowledge  KnowledgeGateway
+	Attendance AttendanceGateway
+	Gateway    ModelGateway
+	Log        *slog.Logger
+}
+
+// Service implements conversations, runs, tools and memory.
+type Service struct {
+	store      *Store
+	cipher     *secrets.Cipher
+	outbox     *outbox.Writer
+	audit      *audit.Store
+	identity   Identity
+	knowledge  KnowledgeGateway
+	attendance AttendanceGateway
+	gateway    ModelGateway
+	log        *slog.Logger
+	now        func() time.Time
+}
+
+// NewService builds the AI runtime.
+func NewService(options Options) (*Service, error) {
+	switch {
+	case options.Store == nil:
+		return nil, errors.New("ai store is required")
+	case options.Cipher == nil:
+		return nil, errors.New("ai cipher is required")
+	case options.Identity == nil:
+		return nil, errors.New("ai service requires the identity surface")
+	}
+	logger := options.Log
+	if logger == nil {
+		logger = slog.Default()
+	}
+	gateway := options.Gateway
+	if gateway == nil {
+		gateway = NewMockGateway()
+	}
+	return &Service{
+		store:      options.Store,
+		cipher:     options.Cipher,
+		outbox:     options.Outbox,
+		audit:      options.Audit,
+		identity:   options.Identity,
+		knowledge:  options.Knowledge,
+		attendance: options.Attendance,
+		gateway:    gateway,
+		log:        logger,
+		now:        time.Now,
+	}, nil
+}
+
+func (s *Service) actor(ctx context.Context) (tenant.Context, error) {
+	return tenant.FromContext(ctx)
+}
+
+func outboxEvent(aggregateType string, aggregateID uint64, eventType string, payload map[string]any) outbox.NewEvent {
+	return outbox.NewEvent{
+		AggregateType:    aggregateType,
+		AggregateID:      aggregateID,
+		AggregateVersion: 1,
+		Type:             eventType,
+		Data:             payload,
+	}
+}
+
+func (s *Service) recordAudit(ctx context.Context, tx *gorm.DB, actionCode, resourceType string, resourceID uint64) error {
+	if s.audit == nil {
+		return nil
+	}
+	return s.audit.Record(ctx, tx, audit.Event{ActionCode: actionCode, ResourceType: resourceType, ResourceID: resourceID})
+}
+
+// ---------------------------------------------------------------- provisioning
+
+// ProvisionTenant publishes the built-in assistant and its tool directory.
+func (s *Service) ProvisionTenant(ctx context.Context, tx *gorm.DB, bootstrap iam.TenantBootstrap) error {
+	agentID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	agent := Agent{
+		TenantID:              bootstrap.TenantID,
+		ID:                    agentID,
+		AgentCode:             DefaultAgentCode,
+		Name:                  "HR 助手",
+		Status:                "published",
+		CreatedByMembershipID: &bootstrap.OwnerMembershipID,
+	}
+	if createErr := s.store.CreateAgent(tx, agent); createErr != nil {
+		return createErr
+	}
+	instructions, err := s.cipher.EncryptString("你是企业 HR 助手。只回答有企业制度或本人业务数据依据的问题，回答必须引用来源；缺少依据时明确说明未检索到依据。")
+	if err != nil {
+		return err
+	}
+	config := map[string]any{"responseLanguage": "zh-CN", "maxSteps": 6}
+	configJSON, _ := json.Marshal(config)
+	riskPolicy, _ := json.Marshal(map[string]any{"writeToolsRequireConfirmation": true})
+	modelSnapshot, _ := json.Marshal(map[string]any{"provider": "mock", "name": "hr-chat"})
+	hash := sha256.Sum256(append(instructions, configJSON...))
+	now := s.now().UTC()
+	versionID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	version := AgentVersion{
+		TenantID:               bootstrap.TenantID,
+		ID:                     versionID,
+		AgentID:                agentID,
+		VersionNo:              1,
+		ModelConfigSnapshot:    modelSnapshot,
+		InstructionsCiphertext: instructions,
+		ConfigurationJSON:      configJSON,
+		RiskPolicyJSON:         riskPolicy,
+		ConfigurationHash:      hash[:],
+		Status:                 "published",
+		PublishedAt:            &now,
+	}
+	if createErr := s.store.CreateAgentVersion(tx, version); createErr != nil {
+		return createErr
+	}
+	for _, spec := range builtinTools() {
+		toolID, idErr := s.store.NewID()
+		if idErr != nil {
+			return idErr
+		}
+		definition := []byte(spec.Code + ":" + spec.PermissionCode + ":" + spec.RiskLevel)
+		definitionHash := sha256.Sum256(definition)
+		schemaJSON, _ := json.Marshal(spec.InputSchema)
+		description := spec.Description
+		tool := Tool{
+			TenantID:        bootstrap.TenantID,
+			ID:              toolID,
+			ToolCode:        spec.Code,
+			VersionNo:       1,
+			DisplayName:     spec.DisplayName,
+			Description:     &description,
+			InputSchemaJSON: schemaJSON,
+			PermissionCode:  spec.PermissionCode,
+			RiskLevel:       spec.RiskLevel,
+			HandlerKey:      spec.Code,
+			DefinitionHash:  definitionHash[:],
+			Status:          "active",
+		}
+		if createErr := s.store.CreateTool(tx, tool); createErr != nil {
+			return createErr
+		}
+	}
+	return nil
+}
+
+// ---------------------------------------------------------------- conversations
+
+// ConversationView is the API projection of a conversation.
+type ConversationView struct {
+	ConversationID string     `json:"conversationId"`
+	Channel        string     `json:"channel"`
+	Status         string     `json:"status"`
+	Title          *string    `json:"title,omitempty"`
+	LastMessageAt  *time.Time `json:"lastMessageAt,omitempty"`
+	CreatedAt      time.Time  `json:"createdAt"`
+}
+
+// MessageView is the API projection of a message.
+type MessageView struct {
+	MessageID string          `json:"messageId"`
+	Role      string          `json:"role"`
+	Content   string          `json:"content"`
+	Metadata  json.RawMessage `json:"metadata,omitempty"`
+	CreatedAt time.Time       `json:"createdAt"`
+}
+
+// CreateConversationInput creates a conversation.
+type CreateConversationInput struct {
+	Channel string
+	Title   string
+}
+
+// CreateConversation creates a conversation owned by the caller.
+func (s *Service) CreateConversation(ctx context.Context, input CreateConversationInput) (ConversationView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ConversationView{}, err
+	}
+	channel := strings.TrimSpace(input.Channel)
+	if channel == "" {
+		channel = "web"
+	}
+	if channel != "web" && channel != "mobile" {
+		return ConversationView{}, apperr.Validation(apperr.FieldError{Field: "channel", Code: "INVALID_CHANNEL", Message: "通道仅支持 web 或 mobile。"})
+	}
+	id, err := s.store.NewID()
+	if err != nil {
+		return ConversationView{}, apperr.Internal
+	}
+	record := Conversation{
+		TenantID:          actor.TenantID,
+		ID:                id,
+		OwnerMembershipID: actor.MembershipID,
+		ChannelCode:       channel,
+		Status:            "active",
+	}
+	if title := strings.TrimSpace(input.Title); title != "" {
+		ciphertext, cipherErr := s.cipher.EncryptString(title)
+		if cipherErr != nil {
+			return ConversationView{}, apperr.Internal
+		}
+		record.TitleCiphertext = ciphertext
+	}
+	if err := s.store.CreateConversation(nil, record); err != nil {
+		return ConversationView{}, apperr.From(err)
+	}
+	return conversationView(record, s.cipher), nil
+}
+
+func conversationView(record Conversation, cipher *secrets.Cipher) ConversationView {
+	view := ConversationView{
+		ConversationID: ids.Encode(ids.Conversation, record.ID),
+		Channel:        record.ChannelCode,
+		Status:         record.Status,
+		LastMessageAt:  record.LastMessageAt,
+		CreatedAt:      record.CreatedAt,
+	}
+	if len(record.TitleCiphertext) > 0 {
+		if title, err := cipher.DecryptString(record.TitleCiphertext); err == nil {
+			view.Title = &title
+		}
+	}
+	return view
+}
+
+// ListConversations lists the caller's conversations.
+func (s *Service) ListConversations(ctx context.Context) ([]ConversationView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.store.Conversations(ctx, actor.TenantID, actor.MembershipID, 50)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	result := make([]ConversationView, 0, len(records))
+	for _, record := range records {
+		result = append(result, conversationView(record, s.cipher))
+	}
+	return result, nil
+}
+
+// ConversationMessages lists the messages of one owned conversation.
+func (s *Service) ConversationMessages(ctx context.Context, conversationID uint64) ([]MessageView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	conversation, err := s.store.ConversationByID(ctx, actor.TenantID, conversationID)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	if conversation.OwnerMembershipID != actor.MembershipID {
+		return nil, apperr.NotFound
+	}
+	records, err := s.store.Messages(ctx, actor.TenantID, conversationID, 100)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	result := make([]MessageView, 0, len(records))
+	for _, record := range records {
+		content, decryptErr := s.cipher.DecryptString(record.ContentCiphertext)
+		if decryptErr != nil {
+			content = ""
+		}
+		view := MessageView{
+			MessageID: ids.Encode(ids.Message, record.ID),
+			Role:      record.MessageRole,
+			Content:   content,
+			CreatedAt: record.CreatedAt,
+		}
+		if len(record.MetadataJSON) > 0 {
+			view.Metadata = json.RawMessage(record.MetadataJSON)
+		}
+		result = append(result, view)
+	}
+	return result, nil
+}
+
+// ---------------------------------------------------------------- views
+
+// CitationView is one evidence reference attached to a run.
+type CitationView struct {
+	CitationID      string `json:"citationId"`
+	DocumentID      string `json:"documentId"`
+	DocumentTitle   string `json:"documentTitle"`
+	DocumentVersion uint32 `json:"documentVersion"`
+	Snippet         string `json:"snippet"`
+}
+
+// RunView is the API projection of one run.
+type RunView struct {
+	RunID               string            `json:"runId"`
+	ConversationID      string            `json:"conversationId"`
+	Status              string            `json:"status"`
+	TaskType            string            `json:"taskType"`
+	ResultText          *string           `json:"resultText,omitempty"`
+	Citations           []CitationView    `json:"citations"`
+	PendingConfirmation *ConfirmationView `json:"pendingConfirmation,omitempty"`
+	ErrorCode           *string           `json:"errorCode,omitempty"`
+	AllowedActions      []string          `json:"allowedActions"`
+	CreatedAt           time.Time         `json:"createdAt"`
+	CompletedAt         *time.Time        `json:"completedAt,omitempty"`
+}
+
+// ConfirmationView is the safe summary of a pending confirmation.
+type ConfirmationView struct {
+	RequestID         string    `json:"requestId"`
+	ToolCode          string    `json:"toolCode"`
+	ToolName          string    `json:"toolName"`
+	RiskLevel         string    `json:"riskLevel"`
+	Summary           string    `json:"summary"`
+	ExpiresAt         time.Time `json:"expiresAt"`
+	ConfirmationToken string    `json:"confirmationToken,omitempty"`
+}
+
+// runView projects a run, decrypting the safe result summary only.
+func (s *Service) runView(ctx context.Context, run Run) (RunView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return RunView{}, err
+	}
+	view := RunView{
+		RunID:          ids.Encode(ids.Run, run.ID),
+		ConversationID: ids.Encode(ids.Conversation, run.ConversationID),
+		Status:         run.Status,
+		TaskType:       run.TaskType,
+		Citations:      []CitationView{},
+		AllowedActions: []string{},
+		CreatedAt:      run.CreatedAt,
+		CompletedAt:    run.CompletedAt,
+		ErrorCode:      run.ErrorCode,
+	}
+	switch run.Status {
+	case RunQueued, RunRunning:
+		view.AllowedActions = append(view.AllowedActions, "cancel")
+	case RunAwaitingConfirmation:
+		view.AllowedActions = append(view.AllowedActions, "cancel", "decide-confirmation")
+	}
+	if len(run.ResultSummaryCiphertext) > 0 {
+		if summary, decryptErr := s.cipher.DecryptString(run.ResultSummaryCiphertext); decryptErr == nil {
+			var payload struct {
+				Text      string         `json:"text"`
+				Citations []CitationView `json:"citations"`
+			}
+			if json.Unmarshal([]byte(summary), &payload) == nil {
+				if payload.Text != "" {
+					view.ResultText = &payload.Text
+				}
+				if len(payload.Citations) > 0 {
+					view.Citations = payload.Citations
+				}
+			}
+		}
+	}
+	if run.Status == RunAwaitingConfirmation {
+		approval, invocation, found, pendingErr := s.store.PendingApprovalByRun(ctx, actor.TenantID, run.ID)
+		if pendingErr != nil {
+			return RunView{}, apperr.From(pendingErr)
+		}
+		if found {
+			summary := ""
+			if len(invocation.ArgumentsCiphertext) > 0 {
+				if arguments, decryptErr := s.cipher.DecryptString(invocation.ArgumentsCiphertext); decryptErr == nil {
+					summary = arguments
+				}
+			}
+			view.PendingConfirmation = &ConfirmationView{
+				RequestID: ids.Encode(ids.Approval, approval.ID),
+				ToolCode:  invocation.PermissionCode,
+				ToolName:  toolDisplayName(invocation.PermissionCode),
+				RiskLevel: invocation.RiskLevel,
+				Summary:   summary,
+				ExpiresAt: approval.ExpiresAt,
+			}
+		}
+	}
+	return view, nil
+}
+
+func toolDisplayName(toolCode string) string {
+	switch toolCode {
+	case ToolLeaveSubmit:
+		return "提交请假申请"
+	case ToolLeavePreview:
+		return "请假预览"
+	case ToolLeaveBalance:
+		return "查询假期余额"
+	case ToolKnowledgeSearch:
+		return "检索企业制度"
+	default:
+		return toolCode
+	}
+}
