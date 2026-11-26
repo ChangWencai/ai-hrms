@@ -46,6 +46,7 @@ const (
 	Citation        = "cit_"
 	Conversation    = "conv_"
 	Message         = "msg_"
+	AttendancePunch = "pun_"
 	Agent           = "agent_"
 	AgentVersion    = "agv_"
 	Tool            = "tool_"

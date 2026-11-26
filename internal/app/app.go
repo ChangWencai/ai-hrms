@@ -825,6 +825,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-types", a.AttendanceHandlers.ListLeaveTypes),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-types", a.AttendanceHandlers.CreateLeaveType),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/leave-types/:leaveTypeId", a.AttendanceHandlers.UpdateLeaveType),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/attendance/records", a.AttendanceHandlers.ListRecords),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-accounts", a.AttendanceHandlers.ListAccounts),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-accounts", a.AttendanceHandlers.GrantLeave),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-accounts/:accountId/ledger", a.AttendanceHandlers.Ledger),

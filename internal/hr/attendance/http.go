@@ -2,6 +2,7 @@ package attendance
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -434,4 +435,30 @@ func (h *Handlers) RetryWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.SetETag(w, view.Version)
 	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// ListRecords handles GET /v1/tenants/{tenantId}/attendance/records.
+func (h *Handlers) ListRecords(w http.ResponseWriter, r *http.Request) {
+	query := r.URL.Query()
+	employmentID := uint64(0)
+	if raw := strings.TrimSpace(query.Get("employmentId")); raw != "" {
+		decoded, err := ids.Decode(ids.Employment, raw)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	limit := 50
+	if raw := query.Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			limit = parsed
+		}
+	}
+	items, err := h.service.ListPunches(r.Context(), employmentID, query.Get("from"), query.Get("to"), limit)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
