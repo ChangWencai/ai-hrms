@@ -665,3 +665,10 @@ define('POST', '/v1/tenants/:tenantId/ai/conversations/:conversationId/feedback'
   tenant.dataset.aiFeedback = [...(tenant.dataset.aiFeedback ?? []), record]
   return created(record)
 })
+
+define('GET', '/v1/tenants/:tenantId/ai/guardrails', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'ai.use')
+  const limit = Number(ctx.query.get('limit') ?? 50)
+  return ok({ items: (tenant.dataset.aiGuardrails ?? []).slice(0, Number.isFinite(limit) ? limit : 50) })
+})

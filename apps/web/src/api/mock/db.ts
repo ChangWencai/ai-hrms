@@ -157,6 +157,7 @@ export interface TenantDataset {
   performanceReviews?: PerformanceReview[]
   trainingCourses?: TrainingCourse[]
   trainingEnrollments?: TrainingEnrollment[]
+  aiGuardrails?: { eventId: string; runId?: string; eventType: string; policyCode: string; decision: string; summary?: string; createdAt: string }[]
   aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]
 }
 

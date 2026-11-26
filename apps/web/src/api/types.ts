@@ -896,3 +896,13 @@ export interface TrainingEnrollment {
   createdAt: string
 }
 
+/** AI 护栏事件 */
+export interface GuardrailEvent {
+  eventId: string
+  runId?: string
+  eventType: string
+  policyCode: string
+  decision: string
+  summary?: string
+  createdAt: string
+}

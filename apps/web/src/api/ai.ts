@@ -8,6 +8,7 @@ import type {
   AiMemory,
   AiRun,
   AiRunEvent,
+  GuardrailEvent,
   AiRunSummary,
   CreateRunRequest,
   CreateRunResponse,
@@ -161,4 +162,9 @@ export function submitFeedback(
     body,
     { idempotencyKey: createIdempotencyKey() },
   )
+}
+
+/** 查询护栏事件（工具越权拦截记录）。 */
+export function listGuardrails(tenantId: string, limit = 50): Promise<{ items: GuardrailEvent[] }> {
+  return apiGet<{ items: GuardrailEvent[] }>(tenantPath(tenantId, '/ai/guardrails'), { params: { limit } })
 }
