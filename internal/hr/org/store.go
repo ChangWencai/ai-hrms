@@ -144,11 +144,20 @@ func (s *Store) UpdateDepartment(tx *gorm.DB, tenantID, id uint64, updates map[s
 		return apperr.VersionConflict
 	}
 	updates["version"] = current.Version + 1
-	result := conn.Model(&Department{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	// The version guard must be part of the UPDATE itself: validating the version
+	// with a separate read lets concurrent requests pass the check and both win.
+	query := conn.Model(&Department{}).Where("tenant_id = ? AND id = ?", tenantID, id)
+	if expectedVersion != 0 {
+		query = query.Where("version = ?", expectedVersion)
+	}
+	result := query.Updates(updates)
 	if result.Error != nil {
 		return errors.New("could not update department")
 	}
 	if result.RowsAffected == 0 {
+		if expectedVersion != 0 {
+			return apperr.VersionConflict
+		}
 		return apperr.NotFound
 	}
 	return nil
@@ -281,11 +290,20 @@ func (s *Store) UpdatePosition(tx *gorm.DB, tenantID, id uint64, updates map[str
 		return apperr.VersionConflict
 	}
 	updates["version"] = current.Version + 1
-	result := s.conn(tx).Model(&Position{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	// Guard the version inside the UPDATE so concurrent callers cannot both win
+	// after passing the read-time check above.
+	query := s.conn(tx).Model(&Position{}).Where("tenant_id = ? AND id = ?", tenantID, id)
+	if expectedVersion != 0 {
+		query = query.Where("version = ?", expectedVersion)
+	}
+	result := query.Updates(updates)
 	if result.Error != nil {
 		return errors.New("could not update position")
 	}
 	if result.RowsAffected == 0 {
+		if expectedVersion != 0 {
+			return apperr.VersionConflict
+		}
 		return apperr.NotFound
 	}
 	return nil

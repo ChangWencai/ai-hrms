@@ -109,11 +109,20 @@ func (s *Store) UpdateEmployee(tx *gorm.DB, tenantID, id uint64, updates map[str
 		return apperr.VersionConflict
 	}
 	updates["version"] = current.Version + 1
-	result := s.conn(tx).Model(&Employee{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+	// Guard the version inside the UPDATE so concurrent callers cannot both win
+	// after passing the read-time check above.
+	query := s.conn(tx).Model(&Employee{}).Where("tenant_id = ? AND id = ?", tenantID, id)
+	if expectedVersion != 0 {
+		query = query.Where("version = ?", expectedVersion)
+	}
+	result := query.Updates(updates)
 	if result.Error != nil {
 		return errors.New("could not update employee")
 	}
 	if result.RowsAffected == 0 {
+		if expectedVersion != 0 {
+			return apperr.VersionConflict
+		}
 		return apperr.NotFound
 	}
 	return nil
