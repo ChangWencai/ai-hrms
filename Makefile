@@ -78,6 +78,10 @@ proto-gen:
 		contracts/proto/hr/v1/employee.proto contracts/proto/hr/v1/attendance.proto \
 		contracts/proto/hr/v1/workflow.proto contracts/proto/hr/v1/knowledge.proto
 
+# Validate the SQL baseline and ordered migrations without a MySQL server.
+db-check:
+	node scripts/db/check-migrations.mjs
+
 # Validate the OpenAPI, event schema and proto contract sources.
 contracts-check:
 	node scripts/contracts/check.mjs

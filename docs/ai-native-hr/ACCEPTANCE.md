@@ -8,6 +8,7 @@
 | --- | --- | --- |
 | 格式化 / 静态检查 / 单元与集成测试 / lint | `make check` | 通过，lint 0 issues |
 | 二进制构建 | `make build` | `bin/gateway-api`、`bin/event-worker` 构建成功 |
+| 库结构与迁移静态校验 | `make db-check` | 通过：111 张基线表、7 个有序迁移、10 个新增列 |
 | 契约一致性 | `make contracts-check` | 42 项检查通过；171 个操作 / 133 条路径 / 15 个事件 / 4 个 proto |
 | 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 14 个测试文件 60 项测试通过 |
 | 前端构建 | `cd apps/web && npx vite build` | 构建成功 |
