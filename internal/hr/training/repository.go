@@ -8,6 +8,7 @@ import (
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Course status values.
@@ -211,10 +212,7 @@ func (s *Store) SessionEnrollmentCount(ctx context.Context, tx *gorm.DB, tenantI
 
 // CreateEnrollment inserts an enrollment.
 func (s *Store) CreateEnrollment(tx *gorm.DB, record Enrollment) error {
-	if err := s.conn(tx).Create(&record).Error; err != nil {
-		return errors.New("could not create training enrollment")
-	}
-	return nil
+	return s.conn(tx).Create(&record).Error
 }
 
 // EnrollmentByID loads one enrollment.
@@ -277,4 +275,23 @@ func (s *Store) EnrollmentsBySession(ctx context.Context, tenantID, sessionID ui
 		return nil, errors.New("could not list training enrollments")
 	}
 	return records, nil
+}
+
+// SessionByIDForUpdate loads a session inside a transaction and locks the row on
+// MySQL so capacity checks cannot race with concurrent enrollments. SQLite has a
+// single writer and does not support FOR UPDATE, so the clause is skipped there.
+func (s *Store) SessionByIDForUpdate(ctx context.Context, tx *gorm.DB, tenantID, id uint64) (Session, error) {
+	query := tx.WithContext(ctx)
+	if tx.Name() == "mysql" {
+		query = query.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	var record Session
+	err := query.Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Session{}, apperr.NotFound
+	}
+	if err != nil {
+		return Session{}, errors.New("could not read training session")
+	}
+	return record, nil
 }

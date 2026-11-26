@@ -12,6 +12,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/secrets"
+	"example.com/aihr/hrms/internal/platform/store"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
 )
@@ -427,6 +428,11 @@ func (s *Service) Enroll(ctx context.Context, input EnrollInput) (EnrollmentView
 			enrollmentID = existing.ID
 			return nil
 		}
+		locked, lockErr := s.store.SessionByIDForUpdate(ctx, tx, actor.TenantID, session.ID)
+		if lockErr != nil {
+			return lockErr
+		}
+		_ = locked
 		enrolled, countErr := s.store.SessionEnrollmentCount(ctx, tx, actor.TenantID, session.ID)
 		if countErr != nil {
 			return countErr
@@ -434,10 +440,24 @@ func (s *Service) Enroll(ctx context.Context, input EnrollInput) (EnrollmentView
 		if session.Capacity != nil && enrolled >= int64(*session.Capacity) {
 			return apperr.New(409, "TRAINING_SESSION_FULL", "Session full", "该场次报名人数已满。")
 		}
-		if createErr := s.store.CreateEnrollment(tx, Enrollment{
+		createErr := s.store.CreateEnrollment(tx, Enrollment{
 			TenantID: actor.TenantID, ID: enrollmentID, SessionID: session.ID, EmploymentID: employmentID,
 			EnrollmentStatus: EnrollmentEnrolled,
-		}); createErr != nil {
+		})
+		if createErr != nil {
+			if store.IsDuplicate(createErr) {
+				// A concurrent request created the same enrollment first; replay it
+				// instead of surfacing a unique-constraint error.
+				existing, found, lookupErr := s.store.EnrollmentBySessionEmployment(ctx, tx, actor.TenantID, session.ID, employmentID)
+				if lookupErr != nil {
+					return lookupErr
+				}
+				if !found {
+					return createErr
+				}
+				enrollmentID = existing.ID
+				return nil
+			}
 			return createErr
 		}
 		return s.recordAudit(ctx, tx, "training.enrollment.create", "training_enrollment", enrollmentID)

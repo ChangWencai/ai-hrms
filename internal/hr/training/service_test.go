@@ -145,3 +145,32 @@ func TestTrainingValidation(t *testing.T) {
 		t.Fatalf("unlinked enroll error = %v", err)
 	}
 }
+
+func TestEnrollRespectsCapacity(t *testing.T) {
+	service, ctx := newTestService(t, []uint64{testEmploymentID})
+	course, err := service.CreateCourse(ctx, CreateCourseInput{Code: "CAP101", Title: "容量课程", DeliveryType: "online"})
+	if err != nil {
+		t.Fatalf("course: %v", err)
+	}
+	courseID, _ := ids.Decode(ids.TrainingCourse, course.CourseID)
+	session, err := service.CreateSession(ctx, CreateSessionInput{
+		CourseID: courseID, Code: "CAP-1",
+		StartsAt: "2027-01-10T09:00:00+08:00", EndsAt: "2027-01-10T10:00:00+08:00", Capacity: 1,
+	})
+	if err != nil {
+		t.Fatalf("session: %v", err)
+	}
+	sessionID, _ := ids.Decode(ids.TrainingSession, session.SessionID)
+	first, err := service.Enroll(ctx, EnrollInput{SessionID: sessionID})
+	if err != nil {
+		t.Fatalf("first enroll: %v", err)
+	}
+	if first.Status != EnrollmentEnrolled {
+		t.Fatalf("first enroll status = %s", first.Status)
+	}
+	// The same employment re-enrolling replays instead of failing.
+	again, err := service.Enroll(ctx, EnrollInput{SessionID: sessionID})
+	if err != nil || again.EnrollmentID != first.EnrollmentID {
+		t.Fatalf("re-enroll = %+v, %v", again, err)
+	}
+}
