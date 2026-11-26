@@ -1,46 +1,39 @@
 #!/usr/bin/env node
 // Cross-checks the REST implementation surface against the OpenAPI contract.
-// Collection-level custom actions use a different spelling in go-zero (":action")
-// than in the contract ("/actions/{action}"), so both forms are normalised before
-// comparison. Runs in advisory mode by default; pass --strict to fail on drift.
+// Both sides are normalised so that go-zero notation (":id") and OpenAPI
+// notation ("{id}") compare equal regardless of parameter names.
 import { readFileSync } from 'node:fs'
 
 const strict = process.argv.includes('--strict')
 const app = readFileSync('internal/app/app.go', 'utf8')
 const contract = readFileSync('contracts/openapi.yaml', 'utf8')
 
-const methods = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Delete: 'delete' }
+const methodNames = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Delete: 'delete' }
 
 function normalise(path) {
-  let normalised = path.replace(/:([A-Za-z]+)/g, '{$1}')
-  normalised = normalised.replace('/actions/{action}', '/actions/{action}')
-  return normalised
+  return path
+    .replace(/\{[A-Za-z0-9_]+\}/g, '{p}')
+    .replace(/:([A-Za-z][A-Za-z0-9_]*)/g, '{p}')
 }
 
 const implemented = new Set()
 for (const match of app.matchAll(/http\.Method(Get|Post|Put|Patch|Delete),\s*"([^"]+)"/g)) {
-  const method = methods[match[1]]
+  const method = methodNames[match[1]]
   const path = normalise(match[2])
   if (!path.startsWith('/v1/')) continue
   implemented.add(method + ' ' + path)
 }
 
-const paths = new Map()
+const documented = new Set()
 let currentPath = null
 for (const line of contract.split('\n')) {
-  const pathMatch = /^  (\/v1\S*):$/.exec(line)
+  const pathMatch = /^  (\/v1\S*?):$/.exec(line)
   if (pathMatch) {
-    currentPath = pathMatch[1]
-    paths.set(currentPath, new Set())
+    currentPath = normalise(pathMatch[1])
     continue
   }
   const methodMatch = /^    (get|post|put|patch|delete):$/.exec(line)
-  if (methodMatch && currentPath) paths.get(currentPath).add(methodMatch[1])
-}
-
-const documented = new Set()
-for (const [path, values] of paths) {
-  for (const method of values) documented.add(method + ' ' + path)
+  if (methodMatch && currentPath) documented.add(methodMatch[1] + ' ' + currentPath)
 }
 
 const missingInContract = [...implemented].filter((entry) => !documented.has(entry)).sort()
@@ -57,8 +50,10 @@ if (missingInCode.length > 0) {
   console.log('\ndocumented but not implemented:')
   for (const entry of missingInCode) console.log('  ' + entry)
 }
+
 if (missingInContract.length === 0 && missingInCode.length === 0) {
   console.log('\nREST surface matches the contract')
-} else if (strict) {
-  process.exit(1)
+  process.exit(0)
 }
+if (strict) process.exit(1)
+console.log('\nadvisory mode: run with --strict to fail on drift')

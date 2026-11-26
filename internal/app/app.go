@@ -779,6 +779,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/legal-entities/:entityId", a.OrgHandlers.UpdateLegalEntity),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/departments", a.OrgHandlers.ListDepartments),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/departments", a.OrgHandlers.CreateDepartment),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/departments/:departmentId", a.OrgHandlers.DepartmentDetail),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/departments/:departmentId", a.OrgHandlers.UpdateDepartment),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/job-levels", a.OrgHandlers.ListJobLevels),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/job-levels", a.OrgHandlers.CreateJobLevel),

@@ -81,6 +81,7 @@ proto-gen:
 # Validate the SQL baseline and ordered migrations without a MySQL server.
 db-check:
 	node scripts/db/check-migrations.mjs
+	node scripts/contracts/check-routes.mjs --strict
 
 # Validate the OpenAPI, event schema and proto contract sources.
 contracts-check:

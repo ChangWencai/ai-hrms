@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 171,
+    "routesTotal": 172,
     "routesFromTable": 89,
-    "routesFromProse": 82,
+    "routesFromProse": 83,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -147,6 +147,20 @@
       "ifMatch": false,
       "successStatuses": [
         204
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/session/phone-verifications",
+      "operationId": "requestPhoneVerification",
+      "tag": "iam",
+      "summary": "发送手机验证码",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        202
       ]
     },
     {

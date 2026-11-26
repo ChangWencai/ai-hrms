@@ -26,6 +26,10 @@
   ],
   "tags": [
     {
+      "name": "iam",
+      "description": "身份与会话"
+    },
+    {
       "name": "session",
       "description": "身份与会话：登录、刷新、租户切换、邮箱验证"
     },
@@ -475,6 +479,70 @@
                 "$ref": "#/components/schemas/EmailVerificationRequest"
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/session/phone-verifications": {
+      "post": {
+        "tags": [
+          "iam"
+        ],
+        "summary": "发送手机验证码",
+        "operationId": "requestPhoneVerification",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "已受理",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
