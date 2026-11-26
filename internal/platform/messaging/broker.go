@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -69,7 +70,14 @@ func (b *MemoryBroker) Publish(ctx context.Context, envelope Envelope) error {
 		return errors.New("broker is closed")
 	}
 	subscriptions := append([]memorySubscription(nil), b.subscribers[subject]...)
-	subscriptions = append(subscriptions, b.subscribers["hr.v1."]...)
+	for pattern, matched := range b.subscribers {
+		if pattern == subject {
+			continue
+		}
+		if matchesSubject(pattern, subject) {
+			subscriptions = append(subscriptions, matched...)
+		}
+	}
 	b.mu.RUnlock()
 
 	for _, subscription := range subscriptions {
@@ -78,6 +86,29 @@ func (b *MemoryBroker) Publish(ctx context.Context, envelope Envelope) error {
 		}
 	}
 	return nil
+}
+
+// matchesSubject supports NATS-style trailing wildcards (">" matches any
+// remaining tokens, "hr.v1.*" matches a single token) and the legacy exact
+// "hr.v1." group prefix.
+func matchesSubject(pattern, subject string) bool {
+	if pattern == "" {
+		return false
+	}
+	if strings.HasSuffix(pattern, ".>") {
+		return strings.HasPrefix(subject, strings.TrimSuffix(pattern, ">"))
+	}
+	if strings.HasSuffix(pattern, ".*") {
+		prefix := strings.TrimSuffix(pattern, "*")
+		if !strings.HasPrefix(subject, prefix) {
+			return false
+		}
+		return !strings.Contains(strings.TrimPrefix(subject, prefix), ".")
+	}
+	if pattern == "hr.v1." {
+		return strings.HasPrefix(subject, "hr.v1.")
+	}
+	return false
 }
 
 // Subscribe registers an in-process subscription.

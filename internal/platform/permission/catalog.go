@@ -31,16 +31,17 @@ const (
 	OrgJobLevelRead     Code = "org.job_level.read"
 	OrgJobLevelWrite    Code = "org.job_level.write"
 
-	EmployeeProfileRead     Code = "employee.profile.read"
-	EmployeeProfileWrite    Code = "employee.profile.write"
-	EmployeeSelfRead        Code = "employee.self.read"
-	EmployeePhoneRead       Code = "employee.phone.read"
-	EmployeeSensitiveRead   Code = "employee.sensitive.read"
-	EmployeeDocumentRead    Code = "employee.document.read"
-	EmployeeLifecycleRead   Code = "employee.lifecycle.read"
-	EmployeeLifecycleManage Code = "employee.lifecycle.manage"
-	EmployeeContractRead    Code = "employee.contract.read"
-	EmployeeContractWrite   Code = "employee.contract.write"
+	EmployeeProfileRead      Code = "employee.profile.read"
+	EmployeeProfileWrite     Code = "employee.profile.write"
+	EmployeeSelfRead         Code = "employee.self.read"
+	EmployeePhoneRead        Code = "employee.phone.read"
+	EmployeeSensitiveRead    Code = "employee.sensitive.read"
+	EmployeeDocumentRead     Code = "employee.document.read"
+	EmployeeLifecycleRead    Code = "employee.lifecycle.read"
+	EmployeeLifecycleManage  Code = "employee.lifecycle.manage"
+	EmployeeLifecycleApprove Code = "employee.lifecycle.approve"
+	EmployeeContractRead     Code = "employee.contract.read"
+	EmployeeContractWrite    Code = "employee.contract.write"
 
 	RecruitmentRequisitionRead  Code = "recruitment.requisition.read"
 	RecruitmentRequisitionWrite Code = "recruitment.requisition.write"
@@ -126,6 +127,7 @@ var Catalog = []Definition{
 	{EmployeeDocumentRead, "employee.document", "read", "查看员工合同与附件", true},
 	{EmployeeLifecycleRead, "employee.lifecycle", "read", "查看入转离办理", true},
 	{EmployeeLifecycleManage, "employee.lifecycle", "manage", "办理员工入转离", true},
+	{EmployeeLifecycleApprove, "employee.lifecycle", "approve", "审批员工入转离", true},
 	{EmployeeContractRead, "employee.contract", "read", "查看合同", true},
 	{EmployeeContractWrite, "employee.contract", "write", "维护合同", true},
 	{RecruitmentRequisitionRead, "recruitment.requisition", "read", "查看招聘需求", true},
@@ -238,7 +240,7 @@ var RoleTemplates = []RoleTemplate{
 			TenantRoleRead, TenantRoleWrite, TenantAuditRead, TenantAIConfigRead, TenantAIConfigWrite,
 			OrgLegalEntityRead, OrgLegalEntityWrite, OrgDepartmentRead, OrgDepartmentWrite,
 			OrgPositionRead, OrgPositionWrite, OrgJobLevelRead, OrgJobLevelWrite,
-			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage,
+			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage, EmployeeLifecycleApprove,
 			AttendancePolicyRead, AttendancePolicyWrite, AttendanceLeaveTypeRead, AttendanceLeaveTypeWrite,
 			AttendanceLeaveRead, AttendanceRecordRead,
 			WorkflowTemplateRead, WorkflowTemplateWrite, WorkflowInstanceRead, WorkflowTaskRead,

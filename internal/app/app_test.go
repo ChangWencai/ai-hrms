@@ -41,7 +41,7 @@ func testConfig(t *testing.T) config.Config {
 	return cfg
 }
 
-func startTestServer(t *testing.T) string {
+func startTestServer(t *testing.T) (string, *app.App) {
 	t.Helper()
 	cfg := testConfig(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
@@ -50,6 +50,9 @@ func startTestServer(t *testing.T) string {
 		t.Fatalf("app.New() error = %v", err)
 	}
 	t.Cleanup(func() { _ = application.Close() })
+	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
+	t.Cleanup(cancelBackground)
+	application.RunBackground(backgroundCtx)
 
 	port := freePort(t)
 	server, err := rest.NewServer(rest.RestConf{
@@ -79,13 +82,13 @@ func startTestServer(t *testing.T) string {
 		if err == nil {
 			_ = response.Body.Close()
 			if response.StatusCode == http.StatusOK {
-				return baseURL
+				return baseURL, application
 			}
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
 	t.Fatal("test server did not become healthy")
-	return ""
+	return "", nil
 }
 
 func freePort(t *testing.T) int {
@@ -164,7 +167,7 @@ func stringField(t *testing.T, body map[string]any, key string) string {
 }
 
 func TestHTTPGoldenPath(t *testing.T) {
-	baseURL := startTestServer(t)
+	baseURL, _ := startTestServer(t)
 	client := newHTTPClient(t, baseURL)
 
 	status, registered := client.request(http.MethodPost, "/v1/tenant-registrations", map[string]any{
@@ -284,4 +287,202 @@ func mustRequest(t *testing.T, method, url string) *http.Request {
 	}
 	request.Header.Set("Origin", "http://127.0.0.1:5173")
 	return request
+}
+
+// registerTenant registers a tenant and returns its tokens, tenant id and a client.
+func registerTenant(t *testing.T, client *httpClient, tenantName, phone string) (accessToken, tenantID string) {
+	t.Helper()
+	status, registered := client.request(http.MethodPost, "/v1/tenant-registrations", map[string]any{
+		"tenantName":       tenantName,
+		"ownerName":        "测试负责人",
+		"phone":            phone,
+		"password":         "Passw0rd2026",
+		"verificationCode": testVerificationCode,
+	}, "")
+	if status != http.StatusCreated {
+		t.Fatalf("registration status = %d, body = %v", status, registered)
+	}
+	accessToken = stringField(t, registered, "accessToken")
+	activeMembership := registered["activeMembership"].(map[string]any)
+	return accessToken, stringField(t, activeMembership, "tenantId")
+}
+
+func TestHTTPOrganizationAndEmployeeLifecycle(t *testing.T) {
+	baseURL, application := startTestServer(t)
+	client := newHTTPClient(t, baseURL)
+	accessToken, tenantID := registerTenant(t, client, "组织测试企业", "13800002222")
+	base := "/v1/tenants/" + tenantID
+
+	// Organization structure.
+	status, department := client.request(http.MethodPost, base+"/departments", map[string]any{
+		"code": "ENG", "name": "工程部", "sortOrder": 1,
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create department status = %d, body = %v", status, department)
+	}
+	departmentID := stringField(t, department, "id")
+	departmentVersion := department["version"].(float64)
+
+	status, child := client.request(http.MethodPost, base+"/departments", map[string]any{
+		"parentId": departmentID, "code": "ENG-BE", "name": "后端组",
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create child department status = %d, body = %v", status, child)
+	}
+	// Cyclic parent is rejected.
+	status, _ = client.request(http.MethodPatch, base+"/departments/"+departmentID, map[string]any{
+		"parentId": child["id"],
+	}, accessToken)
+	if status != http.StatusUnprocessableEntity && status != http.StatusConflict {
+		t.Fatalf("cycle status = %d, want validation failure", status)
+	}
+	// Versioned update with If-Match.
+	response, err := doJSON(t, http.MethodPatch, baseURL+base+"/departments/"+departmentID, map[string]any{"name": "工程中心"}, accessToken, map[string]string{"If-Match": "\"" + itoa(int(departmentVersion)) + "\""})
+	if err != nil || response.StatusCode != http.StatusOK {
+		t.Fatalf("update department = %v, %v", response, err)
+	}
+	_ = response.Body.Close()
+	response, err = doJSON(t, http.MethodPatch, baseURL+base+"/departments/"+departmentID, map[string]any{"name": "旧版本"}, accessToken, map[string]string{"If-Match": "\"1\""})
+	if err != nil {
+		t.Fatalf("stale update: %v", err)
+	}
+	if response.StatusCode != http.StatusPreconditionFailed {
+		t.Fatalf("stale If-Match status = %d, want 412", response.StatusCode)
+	}
+	_ = response.Body.Close()
+
+	status, jobLevel := client.request(http.MethodPost, base+"/job-levels", map[string]any{"code": "P5", "name": "高级", "rankOrder": 5}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create job level status = %d, body = %v", status, jobLevel)
+	}
+	status, position := client.request(http.MethodPost, base+"/positions", map[string]any{
+		"code": "POS-01", "title": "后端工程师", "departmentId": departmentID, "defaultJobLevelId": jobLevel["id"],
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create position status = %d, body = %v", status, position)
+	}
+	positionID := stringField(t, position, "id")
+
+	status, entities := client.request(http.MethodGet, base+"/legal-entities", nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("list entities status = %d", status)
+	}
+	entityItems := entities["items"].([]any)
+	if len(entityItems) != 1 {
+		t.Fatalf("legal entities = %d, want 1 provisioned on registration", len(entityItems))
+	}
+	entityID := stringField(t, entityItems[0].(map[string]any), "id")
+
+	// Employee and direct employment.
+	status, profile := client.request(http.MethodPost, base+"/employees", map[string]any{
+		"displayName": "王小明", "workEmail": "xiaoming@example.com", "phone": "13800003333",
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create employee status = %d, body = %v", status, profile)
+	}
+	employeeID := stringField(t, profile, "employeeId")
+	status, employment := client.request(http.MethodPost, base+"/employments", map[string]any{
+		"employeeId": employeeID, "legalEntityId": entityID,
+		"departmentId": departmentID, "positionId": positionID,
+		"hiredOn": "2026-11-01", "probationEndsOn": "2027-02-01",
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create employment status = %d, body = %v", status, employment)
+	}
+	employmentID := stringField(t, employment, "employmentId")
+	if employment["status"] != "probation" {
+		t.Fatalf("employment status = %v, want probation", employment["status"])
+	}
+
+	// Directory shows one employment-scoped row.
+	status, directory := client.request(http.MethodGet, base+"/employees", nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("directory status = %d", status)
+	}
+	items := directory["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("directory rows = %d, want 1: %v", len(items), directory)
+	}
+	row := items[0].(map[string]any)
+	if row["employeeNumber"] == "" || row["departmentName"] != "工程中心" {
+		t.Fatalf("directory row = %v", row)
+	}
+	// Profile exposes masked contact for a non-self reader? The owner has phone
+	// permission, so the field is visible and never plaintext in logs.
+	status, profileDetail := client.request(http.MethodGet, base+"/employees/"+employeeID+"?employmentId="+employmentID, nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("profile status = %d, body = %v", status, profileDetail)
+	}
+	if profileDetail["selectedEmploymentId"] == nil {
+		t.Fatalf("profile selected employment missing: %v", profileDetail)
+	}
+
+	// Built-in workflow templates are provisioned.
+	status, templates := client.request(http.MethodGet, base+"/workflows/templates", nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("templates status = %d", status)
+	}
+	if len(templates["items"].([]any)) != 4 {
+		t.Fatalf("workflow templates = %d, want 4", len(templates["items"].([]any)))
+	}
+
+	// Onboarding: the manager is the requester itself, so the independent
+	// approval rule blocks the workflow start after the consumer runs.
+	status, onboarding := client.request(http.MethodPost, base+"/onboarding-cases", map[string]any{
+		"newEmployee":         map[string]any{"displayName": "李小红"},
+		"legalEntityId":       entityID,
+		"departmentId":        departmentID,
+		"positionId":          positionID,
+		"hiredOn":             "2026-12-01",
+		"managerEmploymentId": employmentID,
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("create onboarding status = %d, body = %v", status, onboarding)
+	}
+	caseID := stringField(t, onboarding, "caseId")
+	status, submitted := client.request(http.MethodPost, base+"/onboarding-cases/"+caseID+"/actions/submit", nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("submit onboarding status = %d, body = %v", status, submitted)
+	}
+	if submitted["status"] != "submitted" {
+		t.Fatalf("submitted case = %v", submitted)
+	}
+	for pass := 0; pass < 5; pass++ {
+		if _, err := application.ProcessOutboxOnce(context.Background()); err != nil {
+			t.Fatalf("ProcessOutboxOnce() error = %v", err)
+		}
+	}
+	status, blockedCase := client.request(http.MethodGet, base+"/onboarding-cases/"+caseID, nil, accessToken)
+	if status != http.StatusOK {
+		t.Fatalf("get onboarding status = %d, body = %v", status, blockedCase)
+	}
+	if blockedCase["status"] != "blocked" {
+		t.Fatalf("case status = %v, want blocked (independent approver rule): %v", blockedCase["status"], blockedCase)
+	}
+	if blockedCase["workflowStartStatus"] != "blocked" {
+		t.Fatalf("workflowStartStatus = %v", blockedCase["workflowStartStatus"])
+	}
+	// Completing before approval is rejected.
+	status, _ = client.request(http.MethodPost, base+"/onboarding-cases/"+caseID+"/actions/complete", nil, accessToken)
+	if status != http.StatusConflict {
+		t.Fatalf("complete before approval status = %d, want 409", status)
+	}
+}
+
+func doJSON(t *testing.T, method, url string, body any, token string, headers map[string]string) (*http.Response, error) {
+	t.Helper()
+	encoded, err := json.Marshal(body)
+	if err != nil {
+		t.Fatalf("marshal body: %v", err)
+	}
+	request, err := http.NewRequest(method, url, bytes.NewReader(encoded))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer "+token)
+	for key, value := range headers {
+		request.Header.Set(key, value)
+	}
+	return http.DefaultClient.Do(request)
 }

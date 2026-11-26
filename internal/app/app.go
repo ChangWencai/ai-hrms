@@ -9,7 +9,9 @@ import (
 	"net/http"
 	"time"
 
+	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
+	"example.com/aihr/hrms/internal/hr/org"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/auth"
@@ -24,6 +26,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/probes"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/store"
+	"example.com/aihr/hrms/internal/workflow"
 	"github.com/nats-io/nats.go"
 	"github.com/zeromicro/go-zero/rest"
 	"gorm.io/gorm"
@@ -31,26 +34,33 @@ import (
 
 // App is the process composition root.
 type App struct {
-	Config        config.Config
-	Connections   *store.Connections
-	DB            *gorm.DB
-	IDs           *idgen.Generator
-	Cipher        *secrets.Cipher
-	Issuer        *auth.Issuer
-	Sessions      auth.SessionStore
-	Verifications auth.VerificationStore
-	Audit         *audit.Store
-	Inbox         *inbox.Store
-	Idempotency   *idempotency.Store
-	Broker        messaging.Broker
-	Publisher     messaging.Publisher
-	Outbox        *outbox.Writer
-	Relay         *outbox.Relay
-	NATS          *nats.Conn
-	IAM           *iam.Service
-	IAMHandlers   *iam.Handlers
-	DevMailer     *iam.DevMailer
-	log           *slog.Logger
+	Config           config.Config
+	Connections      *store.Connections
+	DB               *gorm.DB
+	IDs              *idgen.Generator
+	Cipher           *secrets.Cipher
+	Issuer           *auth.Issuer
+	Sessions         auth.SessionStore
+	Verifications    auth.VerificationStore
+	Audit            *audit.Store
+	Inbox            *inbox.Store
+	Idempotency      *idempotency.Store
+	Broker           messaging.Broker
+	Publisher        messaging.Publisher
+	Outbox           *outbox.Writer
+	Relay            *outbox.Relay
+	NATS             *nats.Conn
+	IAM              *iam.Service
+	IAMHandlers      *iam.Handlers
+	Org              *org.Service
+	OrgHandlers      *org.Handlers
+	Workflow         *workflow.Service
+	WorkflowHandlers *workflow.Handlers
+	Employee         *employee.Service
+	EmployeeHandlers *employee.Handlers
+	DevMailer        *iam.DevMailer
+	consumersReady   bool
+	log              *slog.Logger
 }
 
 // New builds the application and opens its dependencies.
@@ -134,7 +144,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, errors.New("could not initialize the audit store")
 	}
 	application.Audit = auditStore
-	inboxStore, err := inbox.NewStore(identifier.Next)
+	inboxStore, err := inbox.NewStore(connections.DB, identifier.Next)
 	if err != nil {
 		return nil, errors.New("could not initialize the inbox store")
 	}
@@ -154,6 +164,32 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, errors.New("could not initialize the outbox relay")
 	}
 	application.Relay = relay
+
+	orgStore, err := org.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the organization store")
+	}
+	orgService, err := org.NewService(org.Options{Store: orgStore, Audit: auditStore})
+	if err != nil {
+		return nil, err
+	}
+	application.Org = orgService
+
+	workflowStore, err := workflow.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the workflow store")
+	}
+	workflowService, err := workflow.NewService(workflow.Options{
+		Store:  workflowStore,
+		Cipher: cipher,
+		Outbox: outboxWriter,
+		Audit:  auditStore,
+		Log:    log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Workflow = workflowService
 
 	iamStore, err := iam.NewStore(connections.DB, identifier.Next)
 	if err != nil {
@@ -178,6 +214,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		SMSender:      iam.NewLogSMS(log),
 		Audit:         auditStore,
 		Security:      cfg.Security,
+		Provisioners:  []iam.Provisioner{orgService, workflowService},
 		Log:           log,
 	})
 	if err != nil {
@@ -189,6 +226,44 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.IAMHandlers = handlers
+
+	employeeStore, err := employee.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the employee store")
+	}
+	employeeService, err := employee.NewService(employee.Options{
+		Store:    employeeStore,
+		Cipher:   cipher,
+		Outbox:   outboxWriter,
+		Audit:    auditStore,
+		Org:      orgService,
+		Identity: iamService,
+		Workflow: workflowService,
+		Log:      log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Employee = employeeService
+	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.EmployeeHandlers = employeeHandlers
+	orgHandlers, err := org.NewHandlers(orgService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.OrgHandlers = orgHandlers
+	workflowHandlers, err := workflow.NewHandlers(workflowService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.WorkflowHandlers = workflowHandlers
+	// Late wiring avoids construction cycles between the domains.
+	workflowService.SetResolver(employeeService)
+	workflowService.SetDirectory(iamService)
+	iamService.SetEmployeeDirectory(employeeService)
 
 	if cfg.PlatformBootstrapPhone != "" {
 		phoneHash := cipher.LookupHash(secrets.NormalizePhone(cfg.PlatformBootstrapPhone))
@@ -204,6 +279,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 func models() []any {
 	result := []any{}
 	result = append(result, iam.Models()...)
+	result = append(result, org.Models()...)
+	result = append(result, workflow.Models()...)
+	result = append(result, employee.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -230,11 +308,32 @@ func (a *App) Close() error {
 	return closeErr
 }
 
-// RunBackground starts periodic background work until the context ends.
+// RunBackground starts the outbox relay and in-process event consumers until
+// the context ends. In production the worker process owns these consumers; the
+// inbox makes duplicate delivery harmless when the API runs them as well.
 func (a *App) RunBackground(ctx context.Context) {
 	go func() {
 		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
 	}()
+	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil {
+		return
+	}
+	if err := a.Workflow.Subscribe(ctx, a.Broker, a.Inbox); err != nil {
+		a.log.Error("could not subscribe the workflow consumer", "error", err.Error())
+	}
+	if err := a.Employee.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
+		a.log.Error("could not subscribe the employee consumer", "error", err.Error())
+	}
+	a.consumersReady = true
+}
+
+// ConsumersReady reports whether background consumers are registered.
+func (a *App) ConsumersReady() bool { return a.consumersReady }
+
+// ProcessOutboxOnce publishes one outbox batch synchronously. It is used by
+// local development and tests to make event-driven work deterministic.
+func (a *App) ProcessOutboxOnce(ctx context.Context) (int, error) {
+	return a.Relay.RunOnce(ctx)
 }
 
 // Middlewares returns the process-wide HTTP middleware chain.
@@ -303,6 +402,58 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/settings/ai", handlers.UpdateAISettings),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/audit/events", handlers.ListAuditEvents),
 
+		// Organization structure.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/legal-entities", a.OrgHandlers.ListLegalEntities),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/legal-entities", a.OrgHandlers.CreateLegalEntity),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/legal-entities/:entityId", a.OrgHandlers.UpdateLegalEntity),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/departments", a.OrgHandlers.ListDepartments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/departments", a.OrgHandlers.CreateDepartment),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/departments/:departmentId", a.OrgHandlers.UpdateDepartment),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/job-levels", a.OrgHandlers.ListJobLevels),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/job-levels", a.OrgHandlers.CreateJobLevel),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/job-levels/:jobLevelId", a.OrgHandlers.UpdateJobLevel),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/positions", a.OrgHandlers.ListPositions),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/positions", a.OrgHandlers.CreatePosition),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/positions/:positionId", a.OrgHandlers.UpdatePosition),
+
+		// Employee directory and employments.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees", a.EmployeeHandlers.ListEmployees),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/employees", a.EmployeeHandlers.CreateEmployee),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/self", a.EmployeeHandlers.SelfProfile),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/:employeeId", a.EmployeeHandlers.GetEmployee),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/employees/:employeeId", a.EmployeeHandlers.UpdateEmployee),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employments", a.EmployeeHandlers.ListEmployments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/employments", a.EmployeeHandlers.CreateEmployment),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employments/:employmentId", a.EmployeeHandlers.GetEmployment),
+
+		// Employee lifecycle cases.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/onboarding-cases", a.EmployeeHandlers.ListOnboardingCases),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/onboarding-cases", a.EmployeeHandlers.CreateOnboardingCase),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/onboarding-cases/:caseId", a.EmployeeHandlers.GetOnboardingCase),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/onboarding-cases/:caseId", a.EmployeeHandlers.UpdateOnboardingCase),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/onboarding-cases/:caseId/actions/submit", a.EmployeeHandlers.SubmitOnboardingCase),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/onboarding-cases/:caseId/actions/complete", a.EmployeeHandlers.CompleteOnboardingCase),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/onboarding-cases/:caseId/actions/retry-workflow-start", a.EmployeeHandlers.RetryOnboardingWorkflow),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/probation-reviews", a.EmployeeHandlers.ListProbationReviews),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/probation-reviews", a.EmployeeHandlers.CreateProbationReview),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/probation-reviews/:reviewId", a.EmployeeHandlers.GetProbationReview),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/probation-reviews/:reviewId", a.EmployeeHandlers.UpdateProbationReview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/probation-reviews/:reviewId/actions/submit", a.EmployeeHandlers.SubmitProbationReview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/probation-reviews/:reviewId/actions/complete", a.EmployeeHandlers.CompleteProbationReview),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/offboarding-cases", a.EmployeeHandlers.ListOffboardingCases),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases", a.EmployeeHandlers.CreateOffboardingCase),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/offboarding-cases/:caseId", a.EmployeeHandlers.GetOffboardingCase),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/offboarding-cases/:caseId", a.EmployeeHandlers.UpdateOffboardingCase),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases/:caseId/actions/submit", a.EmployeeHandlers.SubmitOffboardingCase),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases/:caseId/actions/complete", a.EmployeeHandlers.CompleteOffboardingCase),
+
+		// Workflow tasks, instances and templates.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/tasks", a.WorkflowHandlers.ListTasks),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/instances/:instanceId", a.WorkflowHandlers.GetInstance),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/tasks/:taskId/actions/act", a.WorkflowHandlers.ActOnTask),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/templates", a.WorkflowHandlers.ListTemplates),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/instances/actions/retry-start", a.WorkflowHandlers.RetryStart),
+
 		// Platform operations.
 		platform(http.MethodGet, "/v1/platform/tenants", handlers.ListPlatformTenants),
 		platform(http.MethodGet, "/v1/platform/tenants/:tenantId", handlers.GetPlatformTenant),
@@ -330,7 +481,10 @@ func (a *App) Routes() []rest.Route {
 
 // Ready reports whether the process has registered all required consumers.
 func (a *App) Ready(worker bool) bool {
-	return !worker
+	if !worker {
+		return true
+	}
+	return a.consumersReady
 }
 
 var _ = apperr.Internal

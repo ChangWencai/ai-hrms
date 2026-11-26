@@ -34,16 +34,20 @@ func (Record) TableName() string { return "event_inbox" }
 
 // Store records consumer de-duplication rows.
 type Store struct {
+	db     *gorm.DB
 	nextID func() (uint64, error)
 	now    func() time.Time
 }
 
 // NewStore builds an inbox store.
-func NewStore(nextID func() (uint64, error)) (*Store, error) {
+func NewStore(db *gorm.DB, nextID func() (uint64, error)) (*Store, error) {
+	if db == nil {
+		return nil, errors.New("inbox store requires a database")
+	}
 	if nextID == nil {
 		return nil, errors.New("inbox ID generator is required")
 	}
-	return &Store{nextID: nextID, now: time.Now}, nil
+	return &Store{db: db, nextID: nextID, now: time.Now}, nil
 }
 
 // Process stores the inbox record and runs the handler in the caller's

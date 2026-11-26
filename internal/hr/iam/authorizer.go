@@ -143,3 +143,29 @@ func (s *Service) MembersWithPermission(ctx context.Context, code string) ([]Ten
 	}
 	return s.store.MembershipsWithPermission(ctx, actor.TenantID, code)
 }
+
+// MemberByEmployeeInTenant resolves a membership for background consumers.
+func (s *Service) MemberByEmployeeInTenant(ctx context.Context, tenantID, employeeID uint64) (TenantMembership, error) {
+	return s.store.MembershipByEmployee(ctx, tenantID, employeeID)
+}
+
+// MembersWithPermissionInTenant resolves approval assignees without a tenant
+// context, e.g. inside the workflow consumer.
+func (s *Service) MembersWithPermissionInTenant(ctx context.Context, tenantID uint64, code string) ([]TenantMembership, error) {
+	return s.store.MembershipsWithPermission(ctx, tenantID, code)
+}
+
+// MembershipDisplayNameInTenant resolves a display name for projections.
+func (s *Service) MembershipDisplayNameInTenant(ctx context.Context, tenantID, membershipID uint64) (string, error) {
+	membership, err := s.store.MembershipByID(ctx, tenantID, membershipID)
+	if err != nil {
+		return "", err
+	}
+	return membership.DisplayName, nil
+}
+
+// SetEmployeeDirectory wires the employee validator used by invitations after
+// the composition root has constructed both domains.
+func (s *Service) SetEmployeeDirectory(directory EmployeeDirectory) {
+	s.employees = directory
+}
