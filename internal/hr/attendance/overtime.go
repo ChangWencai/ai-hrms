@@ -113,6 +113,13 @@ func (s *Service) SubmitOvertime(ctx context.Context, input SubmitOvertimeInput,
 	if compensation != OvertimePay && compensation != OvertimeTimeOff {
 		return OvertimeView{}, apperr.Validation(apperr.FieldError{Field: "compensationType", Code: "INVALID_TYPE", Message: "补偿方式仅支持 pay 或 time_off。"})
 	}
+	// Resolve the requester's own employment when the client omits it, so
+	// self-service submissions never write an empty employment reference.
+	employment, employmentErr := s.selfEmployment(ctx, input.EmploymentID)
+	if employmentErr != nil {
+		return OvertimeView{}, apperr.From(employmentErr)
+	}
+	input.EmploymentID = employment.EmploymentID
 	hash := requestHash("overtime.submit",
 		ids.Encode(ids.Membership, actor.MembershipID),
 		strconv.FormatUint(input.EmploymentID, 10),

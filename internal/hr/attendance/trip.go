@@ -95,6 +95,12 @@ func (s *Service) SubmitBusinessTrip(ctx context.Context, input SubmitBusinessTr
 	if !to.After(from) {
 		return BusinessTripView{}, apperr.Validation(apperr.FieldError{Field: "endsAt", Code: "INVALID_PERIOD", Message: "结束时间必须晚于开始时间。"})
 	}
+	// Resolve the requester's own employment when the client omits it.
+	employment, employmentErr := s.selfEmployment(ctx, input.EmploymentID)
+	if employmentErr != nil {
+		return BusinessTripView{}, apperr.From(employmentErr)
+	}
+	input.EmploymentID = employment.EmploymentID
 	hash := requestHash("trip.submit",
 		ids.Encode(ids.Membership, actor.MembershipID),
 		strconv.FormatUint(input.EmploymentID, 10),

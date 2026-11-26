@@ -194,6 +194,12 @@ const selfChildren: RouteRecordRaw[] = [
     meta: { capability: 'attendance.leave.create_self', title: '请假', layout: 'self' },
   },
   {
+    path: 'attendance-requests',
+    name: 'self-attendance-requests',
+    component: () => import('@/views/self/SelfAttendanceRequestView.vue'),
+    meta: { capability: 'attendance.overtime.create_self', title: '假勤申请', layout: 'self' },
+  },
+  {
     path: 'requests',
     name: 'self-requests',
     component: () => import('@/views/self/RequestsView.vue'),

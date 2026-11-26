@@ -23,6 +23,7 @@ const canApprove = computed(() => session.can('workflow.task.act'))
 const entries = computed(() => {
   const items = [
     { label: '请假', description: '预览余额、时长与规则后提交', to: '/self/leave/new', icon: Calendar, capability: 'attendance.leave.create_self' },
+    { label: '加班/出差/补卡', description: '提交本人假勤申请并跟踪审批', to: '/self/attendance-requests', icon: Calendar, capability: 'attendance.overtime.create_self' },
     { label: '问制度', description: '检索企业制度并查看引用', to: '/self/policies', icon: ChatDotRound, capability: 'knowledge.document.read' },
     { label: '我的申请', description: '查看审批进度与办理结果', to: '/self/requests', icon: Document, capability: 'attendance.leave.read_self' },
   ]

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { enterpriseNav } from '@/router/nav'
+import { enterpriseNav, selfNav } from '@/router/nav'
 import { routes } from '@/router/routes'
 
 const tenantId = 't_test'
@@ -58,5 +58,25 @@ describe('企业导航覆盖', () => {
     ]
     const missing = required.filter((suffix) => !targets.includes(suffix))
     expect(missing).toEqual([])
+  })
+
+  it('自助导航项都指向已注册的自助页面', () => {
+    const registered = new Set<string>()
+    for (const route of routes) {
+      if (route.path === '/self') {
+        for (const child of route.children ?? []) {
+          if (typeof child.path === 'string') registered.add('/self/' + child.path)
+        }
+      }
+    }
+    const missing = selfNav
+      .map((item) => item.to)
+      .filter((target) => target !== '/self' && !registered.has(target))
+    expect(missing).toEqual([])
+  })
+
+  it('自助端提供加班/出差/补卡申请入口', () => {
+    const targets = selfNav.map((item) => item.to)
+    expect(targets).toContain('/self/attendance-requests')
   })
 })

@@ -94,6 +94,12 @@ func (s *Service) SubmitAdjustment(ctx context.Context, input SubmitAdjustmentIn
 	if punchAt.After(s.now().UTC().Add(5 * time.Minute)) {
 		return AttendanceAdjustmentView{}, apperr.Validation(apperr.FieldError{Field: "punchAt", Code: "FUTURE_PUNCH", Message: "补卡时间不能晚于当前时间。"})
 	}
+	// Resolve the requester's own employment when the client omits it.
+	employment, employmentErr := s.selfEmployment(ctx, input.EmploymentID)
+	if employmentErr != nil {
+		return AttendanceAdjustmentView{}, apperr.From(employmentErr)
+	}
+	input.EmploymentID = employment.EmploymentID
 	hash := requestHash("adjustment.submit",
 		ids.Encode(ids.Membership, actor.MembershipID),
 		strconv.FormatUint(input.EmploymentID, 10),
