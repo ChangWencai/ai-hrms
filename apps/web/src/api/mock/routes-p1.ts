@@ -3,7 +3,9 @@ import type {
   PayrollPeriod,
   PayrollRun,
   PerformanceCycle,
+  JobOffer,
   RecruitmentApplication,
+  RecruitmentInterview,
   Requisition,
   TrainingCourse,
 } from '@/api/types'
@@ -277,4 +279,104 @@ define('GET', '/v1/tenants/:tenantId/training/enrollments', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'training.course.read')
   return ok({ items: tenant.dataset.trainingEnrollments ?? [] })
+})
+
+define('GET', '/v1/tenants/:tenantId/applications/:applicationId/interviews', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.read')
+  const items = (tenant.dataset.recruitmentInterviews ?? []).filter(
+    (item) => item.applicationId === ctx.params.applicationId,
+  )
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/applications/:applicationId/interviews', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const body = bodyOf<{ round?: number; type?: string; startAt?: string; endAt?: string; timezone?: string }>(ctx)
+  const interview: RecruitmentInterview = {
+    interviewId: createEntityId('intv'),
+    applicationId: ctx.params.applicationId,
+    round: body.round ?? 1,
+    type: body.type ?? 'video',
+    scheduledStart: requireString(body.startAt, 'startAt'),
+    scheduledEnd: requireString(body.endAt, 'endAt'),
+    timezone: body.timezone ?? 'Asia/Shanghai',
+    status: 'scheduled',
+    feedback: [],
+    createdAt: nowIso(),
+  }
+  tenant.dataset.recruitmentInterviews = [...(tenant.dataset.recruitmentInterviews ?? []), interview]
+  return created(interview)
+})
+
+define('POST', '/v1/tenants/:tenantId/interviews/:interviewId/feedback', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const body = bodyOf<{ recommendation?: string; feedback?: string; evidence?: string }>(ctx)
+  const target = (tenant.dataset.recruitmentInterviews ?? []).find(
+    (item) => item.interviewId === ctx.params.interviewId,
+  )
+  if (!target) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '面试不存在。')
+  target.feedback = [
+    ...target.feedback,
+    {
+      interviewerMembershipId: 'mem_mock',
+      recommendation: body.recommendation ?? 'pending',
+      feedback: body.feedback ?? '',
+      submittedAt: nowIso(),
+    },
+  ]
+  target.status = 'completed'
+  return ok(target)
+})
+
+define('POST', '/v1/tenants/:tenantId/applications/:applicationId/offers', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const body = bodyOf<{ compensation?: string; currency?: string; expiresAt?: string }>(ctx)
+  const offer: JobOffer = {
+    offerId: createEntityId('offer'),
+    offerNo: 'OFFER-' + Date.now().toString(36).toUpperCase(),
+    applicationId: ctx.params.applicationId,
+    status: 'draft',
+    compensation: body.compensation,
+    currency: body.currency ?? 'CNY',
+    expiresAt: body.expiresAt,
+    allowedActions: ['issue'],
+    createdAt: nowIso(),
+  }
+  tenant.dataset.recruitmentOffers = [...(tenant.dataset.recruitmentOffers ?? []), offer]
+  return created(offer)
+})
+
+define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/issue', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const offer = (tenant.dataset.recruitmentOffers ?? []).find((item) => item.offerId === ctx.params.offerId)
+  if (!offer) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', 'Offer 不存在。')
+  offer.status = 'issued'
+  offer.issuedAt = nowIso()
+  offer.allowedActions = ['respond']
+  return ok(offer)
+})
+
+define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/respond', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const body = bodyOf<{ accepted?: boolean }>(ctx)
+  const offer = (tenant.dataset.recruitmentOffers ?? []).find((item) => item.offerId === ctx.params.offerId)
+  if (!offer) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', 'Offer 不存在。')
+  const accepted = body.accepted === true
+  offer.status = accepted ? 'accepted' : 'declined'
+  offer.respondedAt = nowIso()
+  offer.allowedActions = []
+  const application = (tenant.dataset.recruitmentApplications ?? []).find(
+    (item) => item.applicationId === offer.applicationId,
+  )
+  if (application) {
+    application.stage = accepted ? 'hired' : 'rejected'
+    application.allowedActions = []
+  }
+  return ok(offer)
 })

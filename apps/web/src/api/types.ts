@@ -906,3 +906,33 @@ export interface GuardrailEvent {
   summary?: string
   createdAt: string
 }
+
+/** 招聘面试 */
+export interface RecruitmentInterview {
+  interviewId: string
+  applicationId: string
+  round: number
+  type: string
+  scheduledStart: string
+  scheduledEnd: string
+  timezone: string
+  status: string
+  feedback: { interviewerMembershipId: string; recommendation?: string; feedback?: string; submittedAt?: string }[]
+  createdAt: string
+}
+
+/** 录用 Offer */
+export interface JobOffer {
+  offerId: string
+  offerNo: string
+  applicationId: string
+  status: string
+  compensation?: string
+  currency: string
+  issuedAt?: string
+  expiresAt?: string
+  respondedAt?: string
+  allowedActions: string[]
+  createdAt: string
+}
+

@@ -1,6 +1,6 @@
 import { apiGet, apiPost, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
-import type { Candidate, RecruitmentApplication, Requisition } from './types'
+import type { Candidate, JobOffer, RecruitmentApplication, RecruitmentInterview, Requisition } from './types'
 
 export function listRequisitions(tenantId: string, status?: string | null): Promise<{ items: Requisition[] }> {
   return apiGet<{ items: Requisition[] }>(tenantPath(tenantId, '/requisitions'), {
@@ -45,4 +45,62 @@ export function listApplications(
 
 export function createApplication(tenantId: string, body: { candidateId: string; requisitionId: string }): Promise<RecruitmentApplication> {
   return apiPost<RecruitmentApplication>(tenantPath(tenantId, '/applications'), body, { idempotencyKey: createIdempotencyKey() })
+}
+
+export function listInterviews(tenantId: string, applicationId: string): Promise<{ items: RecruitmentInterview[] }> {
+  return apiGet<{ items: RecruitmentInterview[] }>(
+    tenantPath(tenantId, '/applications/' + encodeURIComponent(applicationId) + '/interviews'),
+  )
+}
+
+export function scheduleInterview(
+  tenantId: string,
+  applicationId: string,
+  body: { round: number; type: string; startAt: string; endAt: string; timezone?: string; meetingRef?: string },
+): Promise<RecruitmentInterview> {
+  return apiPost<RecruitmentInterview>(
+    tenantPath(tenantId, '/applications/' + encodeURIComponent(applicationId) + '/interviews'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+export function submitInterviewFeedback(
+  tenantId: string,
+  interviewId: string,
+  body: { recommendation: string; feedback: string; evidence?: string },
+): Promise<RecruitmentInterview> {
+  return apiPost<RecruitmentInterview>(
+    tenantPath(tenantId, '/interviews/' + encodeURIComponent(interviewId) + '/feedback'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+export function createOffer(
+  tenantId: string,
+  applicationId: string,
+  body: { compensation: string; currency: string; expiresAt: string },
+): Promise<JobOffer> {
+  return apiPost<JobOffer>(
+    tenantPath(tenantId, '/applications/' + encodeURIComponent(applicationId) + '/offers'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+export function issueOffer(tenantId: string, offerId: string): Promise<JobOffer> {
+  return apiPost<JobOffer>(
+    tenantPath(tenantId, '/offers/' + encodeURIComponent(offerId) + '/actions/issue'),
+    {},
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+export function respondOffer(tenantId: string, offerId: string, accepted: boolean): Promise<JobOffer> {
+  return apiPost<JobOffer>(
+    tenantPath(tenantId, '/offers/' + encodeURIComponent(offerId) + '/actions/respond'),
+    { accepted },
+    { idempotencyKey: createIdempotencyKey() },
+  )
 }

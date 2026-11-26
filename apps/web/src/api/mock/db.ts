@@ -6,6 +6,8 @@ import type {
   PerformanceReview,
   PerformanceCycle,
   RecruitmentApplication,
+  JobOffer,
+  RecruitmentInterview,
   Requisition,
   TrainingCourse,
   TrainingEnrollment,
@@ -151,6 +153,8 @@ export interface TenantDataset {
   requisitions?: Requisition[]
   candidates?: Candidate[]
   recruitmentApplications?: RecruitmentApplication[]
+  recruitmentInterviews?: RecruitmentInterview[]
+  recruitmentOffers?: JobOffer[]
   payrollPeriods?: PayrollPeriod[]
   payrollRuns?: Record<string, PayrollRun>
   performanceCycles?: PerformanceCycle[]

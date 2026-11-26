@@ -8,7 +8,7 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
-import type { Candidate, RecruitmentApplication, Requisition } from '@/api/types'
+import type { Candidate, JobOffer, RecruitmentApplication, RecruitmentInterview, Requisition } from '@/api/types'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
@@ -94,6 +94,89 @@ async function createCandidate(): Promise<void> {
   }
 }
 
+const interviewDialog = ref(false)
+const offerDialog = ref(false)
+const activeApplication = ref<RecruitmentApplication | null>(null)
+const interviews = ref<RecruitmentInterview[]>([])
+const offers = ref<JobOffer[]>([])
+const interviewForm = ref({ round: 1, type: 'video', startAt: '', endAt: '' })
+const offerForm = ref({ compensation: '', currency: 'CNY', expiresAt: '' })
+
+function openApplication(item: RecruitmentApplication): void {
+  activeApplication.value = item
+  void loadDetail()
+}
+
+async function loadDetail(): Promise<void> {
+  if (!activeApplication.value) return
+  try {
+    const result = await recruitmentApi.listInterviews(tenantId.value, activeApplication.value.applicationId)
+    interviews.value = result.items
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  }
+}
+
+async function scheduleInterview(): Promise<void> {
+  if (!activeApplication.value) return
+  saving.value = true
+  try {
+    await recruitmentApi.scheduleInterview(tenantId.value, activeApplication.value.applicationId, {
+      round: Number(interviewForm.value.round) || 1,
+      type: interviewForm.value.type,
+      startAt: interviewForm.value.startAt,
+      endAt: interviewForm.value.endAt,
+    })
+    interviewDialog.value = false
+    ElMessage.success('面试已安排')
+    await loadDetail()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function createOfferForApplication(): Promise<void> {
+  if (!activeApplication.value) return
+  saving.value = true
+  try {
+    const offer = await recruitmentApi.createOffer(tenantId.value, activeApplication.value.applicationId, {
+      compensation: offerForm.value.compensation,
+      currency: offerForm.value.currency,
+      expiresAt: offerForm.value.expiresAt,
+    })
+    offers.value = [...offers.value, offer]
+    offerDialog.value = false
+    ElMessage.success('Offer 已创建，请记得发放')
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function issueOffer(offer: JobOffer): Promise<void> {
+  try {
+    const updated = await recruitmentApi.issueOffer(tenantId.value, offer.offerId)
+    offers.value = offers.value.map((item) => (item.offerId === updated.offerId ? updated : item))
+    ElMessage.success('Offer 已发放')
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  }
+}
+
+async function respondOffer(offer: JobOffer, accepted: boolean): Promise<void> {
+  try {
+    const updated = await recruitmentApi.respondOffer(tenantId.value, offer.offerId, accepted)
+    offers.value = offers.value.map((item) => (item.offerId === updated.offerId ? updated : item))
+    ElMessage.success(accepted ? '候选人已接受 Offer，已生成入职单据' : '候选人已拒绝 Offer')
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -146,6 +229,11 @@ onMounted(load)
           <el-table-column prop="candidateName" label="候选人" width="140" />
           <el-table-column prop="stage" label="阶段" width="120" />
           <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openApplication(row)">详情</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-card>
 
@@ -177,6 +265,71 @@ onMounted(load)
           <el-button type="primary" :loading="saving" @click="createCandidate">登记</el-button>
         </template>
       </el-dialog>
+
+      <el-dialog v-model="interviewDialog" title="安排面试" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="轮次"><el-input-number v-model="interviewForm.round" :min="1" :max="9" /></el-form-item>
+          <el-form-item label="类型">
+            <el-select v-model="interviewForm.type">
+              <el-option label="电话" value="phone" />
+              <el-option label="视频" value="video" />
+              <el-option label="现场" value="onsite" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="开始时间"><el-date-picker v-model="interviewForm.startAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" /></el-form-item>
+          <el-form-item label="结束时间"><el-date-picker v-model="interviewForm.endAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="interviewDialog = false">取消</el-button>
+          <el-button type="primary" :loading="saving" @click="scheduleInterview">安排</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="offerDialog" title="发起 Offer" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="薪资"><el-input v-model="offerForm.compensation" placeholder="25000" /></el-form-item>
+          <el-form-item label="币种"><el-input v-model="offerForm.currency" /></el-form-item>
+          <el-form-item label="到期日"><el-date-picker v-model="offerForm.expiresAt" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="offerDialog = false">取消</el-button>
+          <el-button type="primary" :loading="saving" @click="createOfferForApplication">创建</el-button>
+        </template>
+      </el-dialog>
+
+      <el-drawer :model-value="activeApplication !== null" title="申请详情" size="480px" @close="activeApplication = null">
+        <template v-if="activeApplication">
+          <p class="recruitment-view__meta">申请 {{ activeApplication.applicationNo }} · {{ activeApplication.candidateName }}</p>
+          <div class="recruitment-view__actions">
+            <el-button size="small" @click="interviewDialog = true">安排面试</el-button>
+            <el-button size="small" type="primary" @click="offerDialog = true">发起 Offer</el-button>
+          </div>
+          <el-divider>面试</el-divider>
+          <EmptyState v-if="interviews.length === 0" title="暂无面试" description="安排面试后显示在这里。" />
+          <el-table v-else :data="interviews" size="small">
+            <el-table-column prop="round" label="轮次" width="70" />
+            <el-table-column prop="type" label="类型" width="90" />
+            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column label="反馈数" width="90">
+              <template #default="{ row }">{{ row.feedback.length }}</template>
+            </el-table-column>
+          </el-table>
+          <el-divider>Offer</el-divider>
+          <EmptyState v-if="offers.length === 0" title="暂无 Offer" description="创建并发放 Offer 后可记录候选人答复。" />
+          <el-table v-else :data="offers" size="small">
+            <el-table-column prop="offerNo" label="编号" width="140" />
+            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column prop="compensation" label="薪资" width="110" />
+            <el-table-column label="操作" width="170">
+              <template #default="{ row }">
+                <el-button v-if="row.allowedActions.includes('issue')" link type="primary" @click="issueOffer(row)">发放</el-button>
+                <el-button v-if="row.allowedActions.includes('respond')" link type="success" @click="respondOffer(row, true)">接受</el-button>
+                <el-button v-if="row.allowedActions.includes('respond')" link type="danger" @click="respondOffer(row, false)">拒绝</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </template>
+      </el-drawer>
     </template>
   </div>
 </template>
