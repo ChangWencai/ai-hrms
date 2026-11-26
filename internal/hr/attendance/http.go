@@ -740,3 +740,81 @@ func (h *Handlers) ListSchedules(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+type calculateDailyRequest struct {
+	EmploymentID string `json:"employmentId"`
+	WorkDate     string `json:"workDate"`
+}
+
+// CalculateDaily handles POST /v1/tenants/{tenantId}/attendance/daily-results:calculate.
+func (h *Handlers) CalculateDaily(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[calculateDailyRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(body.EmploymentID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, err := h.service.CalculateDaily(r.Context(), CalculateDailyInput{EmploymentID: employmentID, WorkDate: body.WorkDate})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListDailyResults handles GET /v1/tenants/{tenantId}/attendance/daily-results.
+func (h *Handlers) ListDailyResults(w http.ResponseWriter, r *http.Request) {
+	employmentID := uint64(0)
+	if trimmed := strings.TrimSpace(r.URL.Query().Get("employmentId")); trimmed != "" {
+		decoded, err := ids.Decode(ids.Employment, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	items, err := h.service.ListDailyResults(r.Context(), employmentID, r.URL.Query().Get("from"), r.URL.Query().Get("to"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type calculateMonthlyRequest struct {
+	Year  int `json:"year"`
+	Month int `json:"month"`
+}
+
+// CalculateMonthly handles POST /v1/tenants/{tenantId}/attendance/monthly-summaries:calculate.
+func (h *Handlers) CalculateMonthly(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[calculateMonthlyRequest](w, r)
+	if !ok {
+		return
+	}
+	items, err := h.service.CalculateMonthly(r.Context(), CalculateMonthlyInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"items": items})
+}
+
+// ListMonthlySummaries handles GET /v1/tenants/{tenantId}/attendance/monthly-summaries.
+func (h *Handlers) ListMonthlySummaries(w http.ResponseWriter, r *http.Request) {
+	year, yearErr := strconv.Atoi(r.URL.Query().Get("year"))
+	month, monthErr := strconv.Atoi(r.URL.Query().Get("month"))
+	if yearErr != nil || monthErr != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("year 与 month 必须为整数。"))
+		return
+	}
+	items, err := h.service.ListMonthlySummaries(r.Context(), year, month)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}

@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 187,
-    "routesFromTable": 102,
+    "routesTotal": 191,
+    "routesFromTable": 106,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2633,6 +2633,62 @@
       "operationId": "assignShiftSchedules",
       "tag": "attendance",
       "summary": "为员工批量排班",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/attendance/daily-results",
+      "operationId": "listAttendanceDailyResults",
+      "tag": "attendance",
+      "summary": "查询日考勤结果",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/attendance/daily-results:calculate",
+      "operationId": "calculateAttendanceDailyResult",
+      "tag": "attendance",
+      "summary": "计算单个员工某日的考勤结果",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/attendance/monthly-summaries",
+      "operationId": "listAttendanceMonthlySummaries",
+      "tag": "attendance",
+      "summary": "查询月度考勤汇总",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/attendance/monthly-summaries:calculate",
+      "operationId": "calculateAttendanceMonthlySummary",
+      "tag": "attendance",
+      "summary": "按月汇总考勤结果",
       "source": "table",
       "domain": "假勤",
       "idempotency": false,

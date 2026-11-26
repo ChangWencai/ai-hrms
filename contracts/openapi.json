@@ -5190,6 +5190,257 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/attendance/daily-results": {
+      "get": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "查询日考勤结果",
+        "operationId": "listAttendanceDailyResults",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/employmentId"
+          },
+          {
+            "$ref": "#/components/parameters/from"
+          },
+          {
+            "$ref": "#/components/parameters/to"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenantId}/attendance/daily-results:calculate": {
+      "post": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "计算单个员工某日的考勤结果",
+        "operationId": "calculateAttendanceDailyResult",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "已计算",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttendanceDailyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttendanceDailyCalculateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenantId}/attendance/monthly-summaries": {
+      "get": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "查询月度考勤汇总",
+        "operationId": "listAttendanceMonthlySummaries",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenantId}/attendance/monthly-summaries:calculate": {
+      "post": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "按月汇总考勤结果",
+        "operationId": "calculateAttendanceMonthlySummary",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "已汇总",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/AttendanceMonthlySummary"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AttendanceMonthlyCalculateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/shifts": {
       "get": {
         "tags": [
@@ -16145,6 +16396,158 @@
           "expectedBalanceVersion",
           "expectedPolicyVersion"
         ]
+      },
+      "AttendanceDailyResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "resultId": {
+            "type": "string",
+            "description": "日结果标识",
+            "minLength": 1
+          },
+          "employmentId": {
+            "type": "string",
+            "description": "用工关系标识",
+            "minLength": 1
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date",
+            "description": "工作日期"
+          },
+          "scheduledMinutes": {
+            "type": "integer",
+            "description": "应出勤分钟数"
+          },
+          "workedMinutes": {
+            "type": "integer",
+            "description": "实际出勤分钟数"
+          },
+          "lateMinutes": {
+            "type": "integer",
+            "description": "迟到分钟数"
+          },
+          "earlyLeaveMinutes": {
+            "type": "integer",
+            "description": "早退分钟数"
+          },
+          "absenceMinutes": {
+            "type": "integer",
+            "description": "缺勤分钟数"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "normal",
+              "late",
+              "early_leave",
+              "absent",
+              "leave",
+              "rest_day"
+            ],
+            "description": "结果状态"
+          },
+          "correctionNo": {
+            "type": "integer",
+            "description": "修正版本号"
+          },
+          "calculatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "计算时间"
+          }
+        }
+      },
+      "AttendanceDailyCalculateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "employmentId",
+          "workDate"
+        ],
+        "properties": {
+          "employmentId": {
+            "type": "string",
+            "description": "用工关系标识"
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date",
+            "description": "计算日期"
+          }
+        }
+      },
+      "AttendanceMonthlySummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "summaryId": {
+            "type": "string",
+            "description": "月汇总标识",
+            "minLength": 1
+          },
+          "employmentId": {
+            "type": "string",
+            "description": "用工关系标识",
+            "minLength": 1
+          },
+          "year": {
+            "type": "integer",
+            "description": "年份"
+          },
+          "month": {
+            "type": "integer",
+            "description": "月份"
+          },
+          "workedMinutes": {
+            "type": "integer",
+            "description": "出勤分钟数"
+          },
+          "overtimeMinutes": {
+            "type": "integer",
+            "description": "加班分钟数"
+          },
+          "leaveMinutes": {
+            "type": "integer",
+            "description": "请假分钟数"
+          },
+          "exceptionDays": {
+            "type": "integer",
+            "description": "异常天数"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "closed"
+            ],
+            "description": "汇总状态"
+          },
+          "closedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "结账时间"
+          }
+        }
+      },
+      "AttendanceMonthlyCalculateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "year",
+          "month"
+        ],
+        "properties": {
+          "year": {
+            "type": "integer",
+            "description": "年份"
+          },
+          "month": {
+            "type": "integer",
+            "description": "月份"
+          }
+        }
       },
       "Shift": {
         "type": "object",

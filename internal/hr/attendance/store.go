@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -729,6 +730,145 @@ func (s *Store) Schedules(ctx context.Context, tenantID, employmentID uint64, fr
 	var records []ShiftSchedule
 	if err := query.Order("work_date ASC").Limit(2000).Find(&records).Error; err != nil {
 		return nil, errors.New("could not list shift schedules")
+	}
+	return records, nil
+}
+
+// PunchesForRangeTx lists punches for an employment inside [from, to).
+func (s *Store) PunchesForRangeTx(tx *gorm.DB, tenantID, employmentID uint64, from, to time.Time) ([]Punch, error) {
+	var records []Punch
+	if err := s.conn(tx).Where("tenant_id = ? AND employment_id = ? AND punched_at_utc >= ? AND punched_at_utc < ?",
+		tenantID, employmentID, from, to).Order("punched_at_utc ASC").Find(&records).Error; err != nil {
+		return nil, errors.New("could not list punches")
+	}
+	return records, nil
+}
+
+// ScheduleForDayTx loads the primary schedule for one employment-day.
+func (s *Store) ScheduleForDayTx(tx *gorm.DB, tenantID, employmentID uint64, workDate time.Time) (ShiftSchedule, bool, error) {
+	var record ShiftSchedule
+	err := s.conn(tx).Where("tenant_id = ? AND employment_id = ? AND work_date = ? AND schedule_slot = ?",
+		tenantID, employmentID, workDate, ScheduleSlotPrimary).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ShiftSchedule{}, false, nil
+	}
+	if err != nil {
+		return ShiftSchedule{}, false, errors.New("could not read shift schedule")
+	}
+	return record, true, nil
+}
+
+// ShiftForScheduleTx loads the shift referenced by a schedule.
+func (s *Store) ShiftForScheduleTx(tx *gorm.DB, tenantID uint64, schedule ShiftSchedule, hasSchedule bool) (Shift, bool, error) {
+	if !hasSchedule {
+		return Shift{}, false, nil
+	}
+	var record Shift
+	err := s.conn(tx).Where("tenant_id = ? AND id = ?", tenantID, schedule.ShiftID).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Shift{}, false, nil
+	}
+	if err != nil {
+		return Shift{}, false, errors.New("could not read shift")
+	}
+	return record, true, nil
+}
+
+// NextCorrectionNoTx returns the next correction number for an employment-day.
+// The aggregate is scanned as int64 because MAX over an empty set yields NULL
+// (mapped to -1 here), which cannot be scanned into an unsigned type.
+func (s *Store) NextCorrectionNoTx(tx *gorm.DB, tenantID, employmentID uint64, workDate time.Time) (uint32, error) {
+	var latest int64 = -1
+	if err := s.conn(tx).Model(&AttendanceDailyResult{}).
+		Where("tenant_id = ? AND employment_id = ? AND work_date = ?", tenantID, employmentID, workDate).
+		Select("COALESCE(MAX(correction_no), -1)").Scan(&latest).Error; err != nil {
+		return 0, errors.New("could not read correction number")
+	}
+	if latest < 0 {
+		return 0, nil
+	}
+	return uint32(latest) + 1, nil
+}
+
+// CreateDailyResult inserts a daily result.
+func (s *Store) CreateDailyResult(tx *gorm.DB, record AttendanceDailyResult) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// DailyResults lists daily results in [from, to), optionally for one employment.
+func (s *Store) DailyResults(ctx context.Context, tenantID, employmentID uint64, from, to time.Time) ([]AttendanceDailyResult, error) {
+	query := s.db.WithContext(ctx).Where("tenant_id = ? AND work_date >= ? AND work_date < ?", tenantID, from, to)
+	if employmentID != 0 {
+		query = query.Where("employment_id = ?", employmentID)
+	}
+	var records []AttendanceDailyResult
+	if err := query.Order("work_date ASC, correction_no ASC").Limit(5000).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list daily results")
+	}
+	return records, nil
+}
+
+// OvertimeByRange lists overtime applications overlapping a month.
+func (s *Store) OvertimeByRange(ctx context.Context, tenantID uint64, from, to time.Time) ([]OvertimeApplication, error) {
+	var records []OvertimeApplication
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND starts_at_utc >= ? AND starts_at_utc < ?",
+		tenantID, from, to).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list overtime applications")
+	}
+	return records, nil
+}
+
+// LeaveMinutesByRange sums approved leave minutes per employment inside a month.
+func (s *Store) LeaveMinutesByRange(ctx context.Context, tenantID uint64, from, to time.Time) (map[uint64]uint32, error) {
+	type row struct {
+		EmploymentID uint64
+		Minutes      int64
+	}
+	var rows []row
+	if err := s.db.WithContext(ctx).Model(&LeaveApplication{}).
+		Select("employment_id, COALESCE(SUM(requested_minutes), 0) AS minutes").
+		Where("tenant_id = ? AND status = ? AND starts_at_utc >= ? AND starts_at_utc < ?", tenantID, LeaveApproved, from, to).
+		Group("employment_id").Scan(&rows).Error; err != nil {
+		return nil, errors.New("could not aggregate leave minutes")
+	}
+	result := make(map[uint64]uint32, len(rows))
+	for _, item := range rows {
+		result[item.EmploymentID] = uint32(item.Minutes)
+	}
+	return result, nil
+}
+
+// NextSummaryVersion returns the next source version for a monthly summary.
+func (s *Store) NextSummaryVersion(ctx context.Context, tenantID, employmentID uint64, year, month int) (uint32, error) {
+	var latest int64
+	if err := s.db.WithContext(ctx).Model(&AttendanceMonthlySummary{}).
+		Where("tenant_id = ? AND employment_id = ? AND year_no = ? AND month_no = ?", tenantID, employmentID, year, month).
+		Select("COALESCE(MAX(source_version), 0)").Scan(&latest).Error; err != nil {
+		return 0, errors.New("could not read summary version")
+	}
+	if latest < 0 {
+		latest = 0
+	}
+	return uint32(latest) + 1, nil
+}
+
+// CreateMonthlySummary inserts a monthly summary.
+func (s *Store) CreateMonthlySummary(ctx context.Context, record AttendanceMonthlySummary) error {
+	if err := s.db.WithContext(ctx).Create(&record).Error; err != nil {
+		if store.IsDuplicate(err) {
+			return apperr.New(409, "SUMMARY_VERSION_CONFLICT", "Summary conflict", "月度汇总正在被其他请求处理，请稍后重试。")
+		}
+		return errors.New("could not create monthly summary")
+	}
+	return nil
+}
+
+// MonthlySummaries lists monthly summaries for a period.
+func (s *Store) MonthlySummaries(ctx context.Context, tenantID uint64, year, month int) ([]AttendanceMonthlySummary, error) {
+	var records []AttendanceMonthlySummary
+	if err := s.db.WithContext(ctx).Where("tenant_id = ? AND year_no = ? AND month_no = ?", tenantID, year, month).
+		Order("employment_id ASC, source_version DESC").Find(&records).Error; err != nil {
+		return nil, errors.New("could not list monthly summaries")
 	}
 	return records, nil
 }
