@@ -1,0 +1,182 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
+import { ElMessage } from 'element-plus'
+import * as recruitmentApi from '@/api/recruitment'
+import PageHeader from '@/components/PageHeader.vue'
+import EmptyState from '@/components/EmptyState.vue'
+import ErrorNotice from '@/components/ErrorNotice.vue'
+import { toApiError } from '@/utils/apiError'
+import type { ApiError } from '@/utils/apiError'
+import type { Candidate, RecruitmentApplication, Requisition } from '@/api/types'
+
+const route = useRoute()
+const tenantId = computed(() => String(route.params.tenantId ?? ''))
+const loading = ref(false)
+const localError = ref<ApiError | null>(null)
+const requisitions = ref<Requisition[]>([])
+const candidates = ref<Candidate[]>([])
+const applications = ref<RecruitmentApplication[]>([])
+const requisitionDialog = ref(false)
+const candidateDialog = ref(false)
+const saving = ref(false)
+const requisitionForm = ref({ departmentId: '', headcount: 1, targetStartOn: '', salaryMin: '', salaryMax: '', requirements: '' })
+const candidateForm = ref({ fullName: '', phone: '', email: '', currentCompany: '', currentTitle: '' })
+
+async function load(): Promise<void> {
+  if (!tenantId.value) return
+  loading.value = true
+  localError.value = null
+  try {
+    const [requisitionResult, candidateResult, applicationResult] = await Promise.all([
+      recruitmentApi.listRequisitions(tenantId.value),
+      recruitmentApi.listCandidates(tenantId.value),
+      recruitmentApi.listApplications(tenantId.value),
+    ])
+    requisitions.value = requisitionResult.items
+    candidates.value = candidateResult.items
+    applications.value = applicationResult.items
+  } catch (error) {
+    localError.value = toApiError(error)
+  } finally {
+    loading.value = false
+  }
+}
+
+async function createRequisition(): Promise<void> {
+  saving.value = true
+  try {
+    await recruitmentApi.createRequisition(tenantId.value, {
+      departmentId: requisitionForm.value.departmentId,
+      headcount: Number(requisitionForm.value.headcount) || 1,
+      targetStartOn: requisitionForm.value.targetStartOn || undefined,
+      salaryMin: requisitionForm.value.salaryMin || undefined,
+      salaryMax: requisitionForm.value.salaryMax || undefined,
+      requirements: requisitionForm.value.requirements || undefined,
+    })
+    requisitionDialog.value = false
+    ElMessage.success('招聘需求已创建')
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
+
+async function submitRequisition(item: Requisition): Promise<void> {
+  try {
+    await recruitmentApi.submitRequisition(tenantId.value, item.requisitionId)
+    ElMessage.success('招聘需求已提交并发布岗位')
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  }
+}
+
+async function createCandidate(): Promise<void> {
+  saving.value = true
+  try {
+    await recruitmentApi.createCandidate(tenantId.value, {
+      fullName: candidateForm.value.fullName,
+      phone: candidateForm.value.phone || undefined,
+      email: candidateForm.value.email || undefined,
+      currentCompany: candidateForm.value.currentCompany || undefined,
+      currentTitle: candidateForm.value.currentTitle || undefined,
+    })
+    candidateDialog.value = false
+    ElMessage.success('候选人已登记')
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="recruitment-view">
+    <PageHeader title="招聘" description="招聘需求、候选人与申请流转">
+      <template #actions>
+        <el-button size="small" @click="candidateDialog = true">登记候选人</el-button>
+        <el-button size="small" type="primary" @click="requisitionDialog = true">新建招聘需求</el-button>
+      </template>
+    </PageHeader>
+
+    <ErrorNotice v-if="localError" :error="localError" @retry="load" />
+    <el-skeleton v-else-if="loading" :rows="4" animated />
+    <template v-else>
+      <el-card shadow="never" class="recruitment-view__section">
+        <template #header><span class="recruitment-view__title">招聘需求</span></template>
+        <EmptyState v-if="requisitions.length === 0" title="还没有招聘需求" description="创建需求并提交后会自动发布岗位。" />
+        <el-table v-else :data="requisitions" size="small">
+          <el-table-column prop="requisitionNo" label="需求编号" width="160" />
+          <el-table-column prop="departmentName" label="部门" width="140" />
+          <el-table-column prop="headcount" label="人数" width="80" />
+          <el-table-column prop="salaryRange" label="薪资范围" width="160" />
+          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button v-if="row.allowedActions.includes('submit')" link type="primary" @click="submitRequisition(row)">提交</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-card>
+
+      <el-card shadow="never" class="recruitment-view__section">
+        <template #header><span class="recruitment-view__title">候选人</span></template>
+        <EmptyState v-if="candidates.length === 0" title="暂无候选人" description="登记候选人后可发起投递。" />
+        <el-table v-else :data="candidates" size="small">
+          <el-table-column prop="fullName" label="姓名" width="120" />
+          <el-table-column prop="currentCompany" label="当前公司" width="160" />
+          <el-table-column prop="currentTitle" label="当前职位" width="140" />
+          <el-table-column prop="sourceCode" label="来源" width="100" />
+          <el-table-column prop="status" label="状态" width="100" />
+        </el-table>
+      </el-card>
+
+      <el-card shadow="never" class="recruitment-view__section">
+        <template #header><span class="recruitment-view__title">申请</span></template>
+        <EmptyState v-if="applications.length === 0" title="暂无申请" description="在候选人详情发起投递后出现在这里。" />
+        <el-table v-else :data="applications" size="small">
+          <el-table-column prop="applicationNo" label="申请编号" width="160" />
+          <el-table-column prop="candidateName" label="候选人" width="140" />
+          <el-table-column prop="stage" label="阶段" width="120" />
+          <el-table-column prop="status" label="状态" width="100" />
+        </el-table>
+      </el-card>
+
+      <el-dialog v-model="requisitionDialog" title="新建招聘需求" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="部门 ID"><el-input v-model="requisitionForm.departmentId" placeholder="dept_xxx" /></el-form-item>
+          <el-form-item label="招聘人数"><el-input-number v-model="requisitionForm.headcount" :min="1" :max="100" /></el-form-item>
+          <el-form-item label="期望到岗"><el-date-picker v-model="requisitionForm.targetStartOn" type="date" value-format="YYYY-MM-DD" /></el-form-item>
+          <el-form-item label="薪资下限"><el-input v-model="requisitionForm.salaryMin" /></el-form-item>
+          <el-form-item label="薪资上限"><el-input v-model="requisitionForm.salaryMax" /></el-form-item>
+          <el-form-item label="岗位要求"><el-input v-model="requisitionForm.requirements" type="textarea" :rows="2" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="requisitionDialog = false">取消</el-button>
+          <el-button type="primary" :loading="saving" @click="createRequisition">创建</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="candidateDialog" title="登记候选人" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="姓名"><el-input v-model="candidateForm.fullName" /></el-form-item>
+          <el-form-item label="手机号"><el-input v-model="candidateForm.phone" /></el-form-item>
+          <el-form-item label="邮箱"><el-input v-model="candidateForm.email" /></el-form-item>
+          <el-form-item label="当前公司"><el-input v-model="candidateForm.currentCompany" /></el-form-item>
+          <el-form-item label="当前职位"><el-input v-model="candidateForm.currentTitle" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="candidateDialog = false">取消</el-button>
+          <el-button type="primary" :loading="saving" @click="createCandidate">登记</el-button>
+        </template>
+      </el-dialog>
+    </template>
+  </div>
+</template>

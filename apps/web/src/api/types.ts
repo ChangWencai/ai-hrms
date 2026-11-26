@@ -741,3 +741,158 @@ export interface AnalyticsQueryResult {
   results: AnalyticsMetricResult[]
 }
 
+
+/** 招聘 */
+export interface Requisition {
+  requisitionId: string
+  requisitionNo: string
+  departmentId: string
+  departmentName: string
+  positionId?: string | null
+  headcount: number
+  targetStartOn?: string | null
+  salaryRange?: string | null
+  currency: string
+  requirements?: string
+  status: string
+  openingId?: string | null
+  allowedActions: string[]
+  createdAt: string
+}
+
+export interface Candidate {
+  candidateId: string
+  candidateNo: string
+  fullName: string
+  phone?: string | null
+  email?: string | null
+  currentCompany?: string | null
+  currentTitle?: string | null
+  sourceCode?: string | null
+  status: string
+  createdAt: string
+}
+
+export interface RecruitmentApplication {
+  applicationId: string
+  applicationNo: string
+  candidateId: string
+  candidateName: string
+  requisitionId: string
+  openingId: string
+  stage: string
+  status: string
+  appliedAt: string
+  allowedActions: string[]
+  createdAt: string
+}
+
+/** 薪酬 */
+export interface PayrollPeriod {
+  periodId: string
+  year: number
+  month: number
+  periodStart: string
+  periodEnd: string
+  payDate?: string | null
+  status: string
+  latestRunId?: string | null
+  createdAt: string
+}
+
+export interface PayrollRunEmployee {
+  employmentId: string
+  employeeName?: string
+  status: string
+  gross: string
+  deductions: string
+  net: string
+  currency: string
+  payslipId?: string | null
+}
+
+export interface PayrollRun {
+  runId: string
+  periodId: string
+  runNo: number
+  status: string
+  employeeCount: number
+  totalGross: string
+  totalNet: string
+  currency: string
+  allowedActions: string[]
+  employees: PayrollRunEmployee[]
+  createdAt: string
+}
+
+export interface Payslip {
+  payslipId: string
+  employmentId: string
+  status: string
+  components: { code: string; name: string; type: string; amount: string }[]
+  gross: string
+  deductions: string
+  net: string
+  currency: string
+  generatedAt: string
+  publishedAt?: string | null
+  viewedAt?: string | null
+}
+
+/** 绩效 */
+export interface PerformanceCycle {
+  cycleId: string
+  code: string
+  name: string
+  cycleType: string
+  startsOn: string
+  endsOn: string
+  status: string
+  reviewCount: number
+  allowedActions: string[]
+  createdAt: string
+}
+
+export interface PerformanceReview {
+  reviewId: string
+  cycleId: string
+  templateId: string
+  subjectEmploymentId: string
+  subjectName?: string
+  reviewerMembershipId: string
+  reviewType: string
+  status: string
+  overallRating?: string
+  ratings: { sectionId: string; sectionCode: string; title: string; rating?: string; comments?: string }[]
+  goals: { goalId: string; title: string; status: string }[]
+  allowedActions: string[]
+  createdAt: string
+}
+
+/** 培训 */
+export interface TrainingCourse {
+  courseId: string
+  courseCode: string
+  title: string
+  description?: string
+  deliveryType: string
+  durationMinutes?: number | null
+  status: string
+  sessionCount: number
+  allowedActions: string[]
+  createdAt: string
+}
+
+export interface TrainingEnrollment {
+  enrollmentId: string
+  sessionId: string
+  courseId: string
+  courseTitle?: string
+  employmentId: string
+  status: string
+  result?: string
+  completedAt?: string | null
+  allowedActions: string[]
+  createdAt: string
+}
+

@@ -1,5 +1,14 @@
 import type {
   AiConversation,
+  Candidate,
+  PayrollPeriod,
+  PayrollRun,
+  PerformanceReview,
+  PerformanceCycle,
+  RecruitmentApplication,
+  Requisition,
+  TrainingCourse,
+  TrainingEnrollment,
   AiMemory,
   AiMessage,
   AiRun,
@@ -139,6 +148,15 @@ export interface TenantDataset {
   runs: Map<string, MockRun>
   memories: AiMemory[]
   notifications: NotificationItem[]
+  requisitions?: Requisition[]
+  candidates?: Candidate[]
+  recruitmentApplications?: RecruitmentApplication[]
+  payrollPeriods?: PayrollPeriod[]
+  payrollRuns?: Record<string, PayrollRun>
+  performanceCycles?: PerformanceCycle[]
+  performanceReviews?: PerformanceReview[]
+  trainingCourses?: TrainingCourse[]
+  trainingEnrollments?: TrainingEnrollment[]
 }
 
 export interface IdempotencyRecord {
@@ -191,6 +209,16 @@ const HR_CAPABILITIES = [
   'settings.ai.manage',
   'audit.ai.read',
   'analytics.metric.read',
+  'recruitment.requisition.read',
+  'recruitment.requisition.write',
+  'recruitment.candidate.read',
+  'recruitment.candidate.write',
+  'payroll.record.read',
+  'payroll.manage',
+  'performance.review.read',
+  'performance.review.write',
+  'training.course.read',
+  'training.course.write',
 ]
 
 const MANAGER_CAPABILITIES = [

@@ -71,6 +71,30 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'workflow.instance.read', title: '审批详情', group: '工作流', layout: 'enterprise' },
   },
   {
+    path: 'recruitment',
+    name: 'recruitment',
+    component: () => import('@/views/recruitment/RecruitmentView.vue'),
+    meta: { capability: 'recruitment.requisition.read', title: '招聘', group: '人才', layout: 'enterprise' },
+  },
+  {
+    path: 'payroll',
+    name: 'payroll',
+    component: () => import('@/views/payroll/PayrollView.vue'),
+    meta: { capability: 'payroll.record.read', title: '薪酬', group: '薪酬', layout: 'enterprise' },
+  },
+  {
+    path: 'performance',
+    name: 'performance',
+    component: () => import('@/views/performance/PerformanceView.vue'),
+    meta: { capability: 'performance.review.read', title: '绩效', group: '绩效', layout: 'enterprise' },
+  },
+  {
+    path: 'training',
+    name: 'training',
+    component: () => import('@/views/training/TrainingView.vue'),
+    meta: { capability: 'training.course.read', title: '培训', group: '培训', layout: 'enterprise' },
+  },
+  {
     path: 'analytics',
     name: 'analytics',
     component: () => import('@/views/analytics/AnalyticsView.vue'),
