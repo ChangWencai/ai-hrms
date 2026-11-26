@@ -670,7 +670,7 @@ func (s *Service) Session(ctx context.Context) (SessionResponse, error) {
 		User:             UserSummary{ID: ids.Encode(ids.User, user.ID), DisplayName: user.DisplayName},
 		ActiveMembership: membershipSummary(membership, tenantRecord.Name, roles[membership.ID]),
 		Memberships:      membershipSummaries(memberships, map[uint64][]string{membership.ID: roles[membership.ID]}),
-		Permissions:      &PermissionSummary{Codes: codes, PolicyVersion: policyVersion},
+		Permissions:      &PermissionSummary{Codes: effectiveCodes(codes), PolicyVersion: policyVersion},
 	}, nil
 }
 
@@ -792,6 +792,9 @@ func (s *Service) buildAndStoreSession(ctx context.Context, user User, membershi
 		if err != nil {
 			return SessionResponse{}, "", err
 		}
+		// The session snapshot must match the authorizer: self-scoped
+		// permissions are implicit for every active member.
+		codes = effectiveCodes(codes)
 		permissions = &PermissionSummary{Codes: codes, PolicyVersion: policyCode}
 	}
 	response := SessionResponse{

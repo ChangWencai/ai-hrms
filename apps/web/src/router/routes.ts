@@ -71,6 +71,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'workflow.instance.read', title: '审批详情', group: '工作流', layout: 'enterprise' },
   },
   {
+    path: 'analytics',
+    name: 'analytics',
+    component: () => import('@/views/analytics/AnalyticsView.vue'),
+    meta: { capability: 'analytics.metric.read', title: '数据分析', group: '数据', layout: 'enterprise' },
+  },
+  {
     path: 'notifications',
     name: 'notifications',
     component: () => import('@/views/notifications/NotificationsView.vue'),

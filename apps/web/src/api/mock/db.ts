@@ -168,6 +168,7 @@ const SELF_CAPABILITIES = [
   'ai.memory.manage',
   'workflow.task.read',
   'knowledge.document.read',
+  'notification.read',
 ]
 
 const HR_CAPABILITIES = [
@@ -189,6 +190,7 @@ const HR_CAPABILITIES = [
   'settings.role.manage',
   'settings.ai.manage',
   'audit.ai.read',
+  'analytics.metric.read',
 ]
 
 const MANAGER_CAPABILITIES = [

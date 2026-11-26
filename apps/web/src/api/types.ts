@@ -705,3 +705,39 @@ export interface NotificationInbox {
   unreadCount: number
 }
 
+
+/** 分析报表 */
+export interface AnalyticsMetricPoint {
+  dimension: string
+  dimensionLabel: string
+  value: string
+  unit: string
+}
+
+export interface AnalyticsMetricResult {
+  code: string
+  name: string
+  unit: string
+  dimension: 'department' | 'month' | 'leave_type' | 'none'
+  total: string
+  points: AnalyticsMetricPoint[]
+  calculatedFrom: string
+  caliber: string
+}
+
+export interface AnalyticsMetricDefinition {
+  code: string
+  name: string
+  description: string
+  unit: string
+  dimension: string
+  source: string
+  permission: string
+}
+
+export interface AnalyticsQueryResult {
+  from: string
+  to: string
+  results: AnalyticsMetricResult[]
+}
+
