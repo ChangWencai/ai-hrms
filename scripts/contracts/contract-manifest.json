@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 144,
+    "routesTotal": 155,
     "routesFromTable": 89,
-    "routesFromProse": 55,
+    "routesFromProse": 66,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -1467,12 +1467,110 @@
     },
     {
       "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/compensation-records",
+      "operationId": "getPayrollCompensationRecords",
+      "tag": "payroll",
+      "summary": "查询薪酬档案",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/compensation-records",
+      "operationId": "postPayrollCompensationRecords",
+      "tag": "payroll",
+      "summary": "创建薪酬档案",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/pay-structures",
+      "operationId": "getPayrollPayStructures",
+      "tag": "payroll",
+      "summary": "查询薪酬结构",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/pay-structures",
+      "operationId": "postPayrollPayStructures",
+      "tag": "payroll",
+      "summary": "创建薪酬结构",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/pay-structures/{structureId}/actions/activate",
+      "operationId": "postPayrollPayStructuresActionsActivate",
+      "tag": "payroll",
+      "summary": "启用启用",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/payslips",
+      "operationId": "getPayrollPayslips",
+      "tag": "payroll",
+      "summary": "查询工资单",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/v1/tenants/{tenantId}/payroll/payslips/{id}",
       "operationId": "getPayslip",
       "tag": "payroll",
       "summary": "查询本人工资单",
       "source": "table",
       "domain": "薪酬",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/payslips/{payslipId}",
+      "operationId": "getPayrollPayslips2",
+      "tag": "payroll",
+      "summary": "查询工资单",
+      "source": "prose",
+      "domain": "其他",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [
@@ -1488,6 +1586,62 @@
       "source": "table",
       "domain": "薪酬",
       "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/periods",
+      "operationId": "postPayrollPeriods",
+      "tag": "payroll",
+      "summary": "创建薪酬月",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/periods/{periodId}/actions/run",
+      "operationId": "postPayrollPeriodsActionsRun",
+      "tag": "payroll",
+      "summary": "执行核算核算",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/payroll/runs/{runId}",
+      "operationId": "getPayrollRuns",
+      "tag": "payroll",
+      "summary": "查询核算批次",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/payroll/runs/{runId}/actions/approve",
+      "operationId": "postPayrollRunsActionsApprove",
+      "tag": "payroll",
+      "summary": "审批审批",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
       "ifMatch": false,
       "successStatuses": [
         200

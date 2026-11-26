@@ -141,7 +141,7 @@ flowchart LR
 | 招聘 | `GET/POST /requisitions`、`GET /requisitions/{requisitionId}`、`POST /requisitions/{requisitionId}/actions/submit`、`GET/POST /candidates`、`GET /candidates/{candidateId}`、`GET/POST /applications`、`GET /applications/{applicationId}`、`POST /applications/{applicationId}/actions/advance`、`GET/POST /applications/{applicationId}/interviews`、`POST /interviews/{interviewId}/feedback`、`POST /applications/{applicationId}/offers`、`POST /offers/{offerId}/actions/issue`、`POST /offers/{offerId}/actions/respond` | 招聘需求与发布、候选人（联系方式加密）、申请阶段流转、面试与评价、Offer 发放与答复 |
 | 考勤 | `GET /attendance/records`、`GET /attendance/policies` | 考勤记录和适用规则查询 |
 | 假勤 | `GET /leave-accounts`、`GET /leave-applications`、`GET /leave-applications/{applicationId}`、`POST /leave-applications:preview`、`POST /leave-applications`、`POST /leave-applications/{applicationId}:withdraw`、`POST /leave-applications/{applicationId}:retry-workflow-start` | 余额、申请预览、提交、查询、撤回及授权的流程启动恢复 |
-| 薪酬 | `GET /payroll/periods`、`GET /payroll/payslips/{id}` | 授权范围内薪酬及本人工资单 |
+| 薪酬 | `GET/POST /payroll/pay-structures`、`POST /payroll/pay-structures/{structureId}/actions/activate`、`GET/POST /payroll/compensation-records`、`GET/POST /payroll/periods`、`POST /payroll/periods/{periodId}/actions/run`、`GET /payroll/runs/{runId}`、`POST /payroll/runs/{runId}/actions/approve`、`GET /payroll/payslips`、`GET /payroll/payslips/{payslipId}` | 薪酬结构与版本、有效期薪酬档案（金额密文）、核算批次与结果项、审批后发布工资单、本人工资单查询 |
 | 绩效 | `GET/POST /performance/cycles`、`GET/POST /performance/reviews` | 周期和评价流程 |
 | 培训 | `GET/POST /training/courses`、`GET /training/enrollments` | 课程与报名 |
 | Workflow | `GET /workflows/instances/{id}`、`GET /workflows/tasks`、`POST /workflows/tasks/{id}:act` | 查询流程并处理待办 |

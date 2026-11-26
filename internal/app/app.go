@@ -15,6 +15,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
+	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/notification"
@@ -77,6 +78,8 @@ type App struct {
 	AnalyticsHandlers    *analytics.Handlers
 	Recruitment          *recruitment.Service
 	RecruitmentHandlers  *recruitment.Handlers
+	Payroll              *payroll.Service
+	PayrollHandlers      *payroll.Handlers
 	DevMailer            *iam.DevMailer
 	consumersReady       bool
 	log                  *slog.Logger
@@ -400,6 +403,27 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.RecruitmentHandlers = recruitmentHandlers
 
+	payrollStore, err := payroll.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the payroll store")
+	}
+	payrollService, err := payroll.NewService(payroll.Options{
+		Store:      payrollStore,
+		Cipher:     cipher,
+		Audit:      auditStore,
+		Employment: employeeService,
+		Log:        log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Payroll = payrollService
+	payrollHandlers, err := payroll.NewHandlers(payrollService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.PayrollHandlers = payrollHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -447,6 +471,7 @@ func models() []any {
 	result = append(result, ai.Models()...)
 	result = append(result, notification.Models()...)
 	result = append(result, recruitment.Models()...)
+	result = append(result, payroll.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -650,6 +675,20 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Payroll: structures, compensation, periods, runs and payslips.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/pay-structures", a.PayrollHandlers.ListStructures),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/pay-structures", a.PayrollHandlers.CreateStructure),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/pay-structures/:structureId/actions/activate", a.PayrollHandlers.ActivateStructure),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/compensation-records", a.PayrollHandlers.ListCompensation),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/compensation-records", a.PayrollHandlers.CreateCompensation),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/periods", a.PayrollHandlers.ListPeriods),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/periods", a.PayrollHandlers.CreatePeriod),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/periods/:periodId/actions/run", a.PayrollHandlers.RunCalculation),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/runs/:runId", a.PayrollHandlers.GetRun),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/payroll/runs/:runId/actions/approve", a.PayrollHandlers.ApproveRun),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/payslips", a.PayrollHandlers.ListPayslips),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/payslips/:payslipId", a.PayrollHandlers.GetPayslip),
 
 		// Recruitment: requisitions, candidates, applications, interviews and offers.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/requisitions", a.RecruitmentHandlers.ListRequisitions),
