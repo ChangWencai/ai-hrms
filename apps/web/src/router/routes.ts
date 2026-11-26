@@ -95,6 +95,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'training.course.read', title: '培训', group: '培训', layout: 'enterprise' },
   },
   {
+    path: 'ai-governance',
+    name: 'ai-governance',
+    component: () => import('@/views/ai/AiGovernanceView.vue'),
+    meta: { capability: 'ai.use', title: 'AI 治理', group: '智能', layout: 'enterprise' },
+  },
+  {
     path: 'analytics',
     name: 'analytics',
     component: () => import('@/views/analytics/AnalyticsView.vue'),
