@@ -65,6 +65,19 @@ web-build:
 web-test:
 	cd apps/web && pnpm test
 
+# Generate Go gRPC stubs from contracts/proto. Requires protoc plus the Go
+# plugins; generated code lands in api/gen/go and is compiled with the module.
+proto-gen:
+	go install google.golang.org/protobuf/cmd/protoc-gen-go@v1.36.12
+	go install google.golang.org/grpc/cmd/protoc-gen-go-grpc@v1.5.1
+	protoc -I contracts/proto \
+		--go_out=api/gen/go --go_opt=module=example.com/aihr/hrms/api/gen/go \
+		--go_opt=Mhr/v1/employee.proto=example.com/aihr/hrms/api/gen/go/aihr/v1 \
+		--go-grpc_out=api/gen/go --go-grpc_opt=module=example.com/aihr/hrms/api/gen/go \
+		--go-grpc_opt=Mhr/v1/employee.proto=example.com/aihr/hrms/api/gen/go/aihr/v1 \
+		contracts/proto/hr/v1/employee.proto contracts/proto/hr/v1/attendance.proto \
+		contracts/proto/hr/v1/workflow.proto contracts/proto/hr/v1/knowledge.proto
+
 # Validate the OpenAPI, event schema and proto contract sources.
 contracts-check:
 	node scripts/contracts/check.mjs
