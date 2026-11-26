@@ -129,7 +129,7 @@ flowchart LR
 | 角色与权限 | `GET /permissions`、`GET/POST /roles`、`GET/PATCH /roles/{roleId}`、`PUT /roles/{roleId}/permissions`、`PUT /roles/{roleId}/data-scopes`、`PUT /memberships/{membershipId}/roles` | 查看权限目录、维护租户角色、数据范围并分配成员角色 |
 | 租户设置 | `GET/PATCH /settings`、`GET/PATCH /settings/ai` | 维护租户名称、时区、语言和已批准模型选择 |
 | 审计 | `GET /audit/events` | 按时间、操作者、动作、结果和类别查询授权范围内的脱敏记录 |
-| 通知 | `GET /notifications`、`POST /notifications/{notificationId}:mark-read` | 查询当前成员通知并标记已读 |
+| 通知 | `GET /notifications`、`POST /notifications/{notificationId}/actions/mark-read`、`POST /notifications/actions/mark-all-read` | 查询当前成员通知、未读计数与已读标记 |
 | 平台运营 | `GET /v1/platform/tenants`、`GET /v1/platform/tenants/{tenantId}`、`GET /v1/platform/tenants/{tenantId}/usage` | 以独立平台身份查看租户状态和基础用量 |
 | 组织 | `GET/POST /departments`、`GET/PATCH /departments/{id}` | 部门管理 |
 | 岗位 | `GET/POST /positions`、`GET/PATCH /positions/{id}` | 岗位目录管理 |

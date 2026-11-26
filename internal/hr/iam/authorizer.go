@@ -67,7 +67,7 @@ func (s *Service) Authorize(ctx context.Context, code string) error {
 	if err != nil {
 		return apperr.PermissionDenied
 	}
-	if !slices.Contains(codes, code) {
+	if !slices.Contains(effectiveCodes(codes), code) {
 		return apperr.PermissionDenied
 	}
 	return nil
@@ -84,7 +84,11 @@ func (s *Service) PermissionCodes(ctx context.Context) ([]string, error) {
 	if err != nil {
 		return nil, apperr.AuthenticationRequired
 	}
-	return s.store.PermissionCodesForMembership(ctx, actor.TenantID, actor.MembershipID)
+	codes, err := s.store.PermissionCodesForMembership(ctx, actor.TenantID, actor.MembershipID)
+	if err != nil {
+		return nil, err
+	}
+	return effectiveCodes(codes), nil
 }
 
 // DataScope returns the effective data scope for a resource.

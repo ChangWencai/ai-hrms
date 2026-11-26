@@ -152,13 +152,15 @@ func TestHTTPAttendanceLeaveConfiguration(t *testing.T) {
 	if status != http.StatusForbidden {
 		t.Fatalf("self preview status = %d, body = %v", status, selfPreview)
 	}
-	status, _ = client.request(http.MethodPost, base+"/leave-applications", map[string]any{
+	// Submit carries an idempotency key so the request reaches the documented
+	// member-to-employee linkage guard instead of stopping at header validation.
+	status, selfSubmit := client.requestWithHeaders(http.MethodPost, base+"/leave-applications", map[string]any{
 		"leaveTypeCode": "annual",
 		"startAt":       "2026-12-01T09:00:00+08:00",
 		"endAt":         "2026-12-02T18:00:00+08:00",
-	}, accessToken)
-	if status != http.StatusForbidden && status != http.StatusBadRequest {
-		t.Fatalf("self submit status = %d, want 403 or 400", status)
+	}, accessToken, map[string]string{"Idempotency-Key": "attendance-self-submit-1"})
+	if status != http.StatusForbidden {
+		t.Fatalf("self submit status = %d, body = %v", status, selfSubmit)
 	}
 	status, listed := client.request(http.MethodGet, base+"/leave-applications", nil, accessToken)
 	if status != http.StatusOK {

@@ -126,6 +126,12 @@ func newHTTPClient(t *testing.T, baseURL string) *httpClient {
 
 func (c *httpClient) request(method, path string, body any, token string) (int, map[string]any) {
 	c.t.Helper()
+	return c.requestWithHeaders(method, path, body, token, nil)
+}
+
+// requestWithHeaders adds extra request headers for idempotency and token flows.
+func (c *httpClient) requestWithHeaders(method, path string, body any, token string, headers map[string]string) (int, map[string]any) {
+	c.t.Helper()
 	var reader io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -143,6 +149,9 @@ func (c *httpClient) request(method, path string, body any, token string) (int, 
 	}
 	if token != "" {
 		request.Header.Set("Authorization", "Bearer "+token)
+	}
+	for key, value := range headers {
+		request.Header.Set(key, value)
 	}
 	response, err := c.client.Do(request)
 	if err != nil {

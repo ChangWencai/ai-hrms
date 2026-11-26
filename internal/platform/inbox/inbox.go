@@ -16,11 +16,11 @@ import (
 
 // Record is one consumer event record.
 type Record struct {
-	TenantID      uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	TenantID      uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_event_inbox_consumer_event,priority:1"`
 	ID            uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
-	ConsumerCode  string     `gorm:"column:consumer_code;size:96;not null"`
-	EventSource   string     `gorm:"column:event_source;size:191;not null"`
-	EventID       types.UUID `gorm:"column:event_id;type:binary(16);not null"`
+	ConsumerCode  string     `gorm:"column:consumer_code;size:96;not null;uniqueIndex:uq_event_inbox_consumer_event,priority:2"`
+	EventSource   string     `gorm:"column:event_source;size:191;not null;uniqueIndex:uq_event_inbox_consumer_event,priority:3"`
+	EventID       types.UUID `gorm:"column:event_id;type:binary(16);not null;uniqueIndex:uq_event_inbox_consumer_event,priority:4"`
 	EventType     string     `gorm:"column:event_type;size:128;not null"`
 	Status        string     `gorm:"column:status;size:24;not null;default:processing"`
 	ProcessedAt   *time.Time `gorm:"column:processed_at"`

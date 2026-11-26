@@ -15,6 +15,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
 	"example.com/aihr/hrms/internal/knowledge"
+	"example.com/aihr/hrms/internal/notification"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/auth"
@@ -38,39 +39,41 @@ import (
 
 // App is the process composition root.
 type App struct {
-	Config             config.Config
-	Connections        *store.Connections
-	DB                 *gorm.DB
-	IDs                *idgen.Generator
-	Cipher             *secrets.Cipher
-	Issuer             *auth.Issuer
-	Sessions           auth.SessionStore
-	Verifications      auth.VerificationStore
-	Audit              *audit.Store
-	Inbox              *inbox.Store
-	Idempotency        *idempotency.Store
-	Broker             messaging.Broker
-	Publisher          messaging.Publisher
-	Outbox             *outbox.Writer
-	Relay              *outbox.Relay
-	NATS               *nats.Conn
-	IAM                *iam.Service
-	IAMHandlers        *iam.Handlers
-	Org                *org.Service
-	OrgHandlers        *org.Handlers
-	Workflow           *workflow.Service
-	WorkflowHandlers   *workflow.Handlers
-	Employee           *employee.Service
-	EmployeeHandlers   *employee.Handlers
-	Attendance         *attendance.Service
-	AttendanceHandlers *attendance.Handlers
-	Knowledge          *knowledge.Service
-	KnowledgeHandlers  *knowledge.Handlers
-	AI                 *ai.Service
-	AIHandlers         *ai.Handlers
-	DevMailer          *iam.DevMailer
-	consumersReady     bool
-	log                *slog.Logger
+	Config               config.Config
+	Connections          *store.Connections
+	DB                   *gorm.DB
+	IDs                  *idgen.Generator
+	Cipher               *secrets.Cipher
+	Issuer               *auth.Issuer
+	Sessions             auth.SessionStore
+	Verifications        auth.VerificationStore
+	Audit                *audit.Store
+	Inbox                *inbox.Store
+	Idempotency          *idempotency.Store
+	Broker               messaging.Broker
+	Publisher            messaging.Publisher
+	Outbox               *outbox.Writer
+	Relay                *outbox.Relay
+	NATS                 *nats.Conn
+	IAM                  *iam.Service
+	IAMHandlers          *iam.Handlers
+	Org                  *org.Service
+	OrgHandlers          *org.Handlers
+	Workflow             *workflow.Service
+	WorkflowHandlers     *workflow.Handlers
+	Employee             *employee.Service
+	EmployeeHandlers     *employee.Handlers
+	Attendance           *attendance.Service
+	AttendanceHandlers   *attendance.Handlers
+	Knowledge            *knowledge.Service
+	KnowledgeHandlers    *knowledge.Handlers
+	AI                   *ai.Service
+	AIHandlers           *ai.Handlers
+	Notification         *notification.Service
+	NotificationHandlers *notification.Handlers
+	DevMailer            *iam.DevMailer
+	consumersReady       bool
+	log                  *slog.Logger
 }
 
 // New builds the application and opens its dependencies.
@@ -333,6 +336,26 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.AIHandlers = aiHandlers
 
+	notificationStore, err := notification.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the notification store")
+	}
+	notificationService, err := notification.NewService(notification.Options{
+		Store:    notificationStore,
+		Cipher:   cipher,
+		Workflow: workflowService,
+		Log:      log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Notification = notificationService
+	notificationHandlers, err := notification.NewHandlers(notificationService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.NotificationHandlers = notificationHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -378,6 +401,7 @@ func models() []any {
 	result = append(result, attendance.Models()...)
 	result = append(result, knowledge.Models()...)
 	result = append(result, ai.Models()...)
+	result = append(result, notification.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -438,6 +462,9 @@ func (a *App) RunBackground(ctx context.Context) {
 	}
 	if err := a.Attendance.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
 		a.log.Error("could not subscribe the attendance consumer", "error", err.Error())
+	}
+	if err := a.Notification.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
+		a.log.Error("could not subscribe the notification consumer", "error", err.Error())
 	}
 	a.consumersReady = true
 }
@@ -578,6 +605,11 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Notification inbox.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/notifications", a.NotificationHandlers.List),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/notifications/:notificationId/actions/mark-read", a.NotificationHandlers.MarkRead),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/notifications/actions/mark-all-read", a.NotificationHandlers.MarkAllRead),
 
 		// AI conversations, runs, confirmations and memory.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/conversations", a.AIHandlers.ListConversations),

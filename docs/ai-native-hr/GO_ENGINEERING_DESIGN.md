@@ -173,7 +173,9 @@ API 提供 `/healthz` 和检查数据库、Redis、NATS 连接的 `/readyz`。Wo
 
 AI Runtime（P0）已实现：会话与消息、异步 Run（`queued/running/awaiting_confirmation/succeeded/rejected/failed/cancelled`）、持久化 Run 事件与可续传 SSE（`Last-Event-ID`）、工具注册与权限/风险分级（L1~L3）、L3 写工具的一次性确认令牌与动作哈希校验、偏好记忆（授权、撤回、到期字段）、确定性 Mock 模型网关与内嵌运行时循环（`ProcessRunsOnce`）。内置工具：制度检索（RAG）、本人假期余额、请假预览、请假提交（需确认）。接入真实模型供应商与向量召回前，网关保持 Mock，回答只由工具结果与知识证据组成。
 
-尚未实现：通知、分析与 P1 业务域。
+通知（P0）已实现：`notifications` 站内信、工作流待办与结果通知（审批人/发起人）、未读计数、单条与全部已读、业务深链；消费沿用 Inbox 去重，重复投递不产生重复通知。自助类权限（`TenantManage=false`，如 `notification.read`、`attendance.leave.*_self`、`ai.memory.manage`）由所有活动成员隐式持有，所属领域仍强制校验本人范围与成员-员工关联。
+
+尚未实现：分析与 P1 业务域。
 
 员工自助已打通：`POST /v1/user-registrations` 用手机号验证码创建个人账号（无租户成员身份），登录后验证受邀邮箱、接受邀请并把成员关系绑定到员工档案，随后可使用本人假勤、审批待办等自助接口。集成测试覆盖「注册 → 邮箱验证 → 接受邀请 → 额度授予 → 预览 → 提交 → 流程启动 → 撤回 → 额度释放」全链路。
 
