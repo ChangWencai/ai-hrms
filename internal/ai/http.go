@@ -446,3 +446,25 @@ func (h *Handlers) ListGuardrails(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": events})
 }
+
+type recordEvaluationRequest struct {
+	SuiteCode      string                         `json:"suiteCode"`
+	DatasetVersion string                         `json:"datasetVersion"`
+	ModelCode      string                         `json:"modelCode"`
+	Cases          map[string]EvaluationCaseScore `json:"cases"`
+}
+
+// RecordEvaluation handles POST /v1/tenants/{tenantId}/ai/evaluations.
+func (h *Handlers) RecordEvaluation(w http.ResponseWriter, r *http.Request) {
+	var body recordEvaluationRequest
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	view, err := h.service.RecordEvaluation(r.Context(), body.SuiteCode, body.DatasetVersion, body.ModelCode, body.Cases)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
