@@ -1,0 +1,437 @@
+package attendance
+
+import (
+	"net/http"
+	"strings"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/authz"
+	"example.com/aihr/hrms/internal/platform/httpx"
+	"example.com/aihr/hrms/internal/platform/ids"
+)
+
+// Handlers exposes attendance use cases over REST.
+type Handlers struct {
+	service    *Service
+	authorizer authz.Authorizer
+}
+
+// NewHandlers builds attendance REST handlers.
+func NewHandlers(service *Service, authorizer authz.Authorizer) (*Handlers, error) {
+	if service == nil {
+		return nil, apperr.Internal.WithDetail("attendance service is required")
+	}
+	return &Handlers{service: service, authorizer: authorizer}, nil
+}
+
+func (h *Handlers) require(w http.ResponseWriter, r *http.Request, code string) bool {
+	if err := authz.Require(r.Context(), h.authorizer, code); err != nil {
+		httpx.WriteError(w, r, err)
+		return false
+	}
+	return true
+}
+
+func (h *Handlers) allows(r *http.Request, code string) bool {
+	return authz.Require(r.Context(), h.authorizer, code) == nil
+}
+
+func decodeBody[T any](w http.ResponseWriter, r *http.Request) (T, bool) {
+	var body T
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return body, false
+	}
+	return body, true
+}
+
+func pathID(w http.ResponseWriter, r *http.Request, param, prefix string) (uint64, bool) {
+	value, err := ids.Decode(prefix, httpx.PathParam(r, param))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.NotFound)
+		return 0, false
+	}
+	return value, true
+}
+
+func optionalID(raw, prefix string) (uint64, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	return ids.Decode(prefix, raw)
+}
+
+// requestMeta reads the idempotency key and If-Match precondition.
+func requestMeta(r *http.Request) (RequestMeta, error) {
+	meta := RequestMeta{IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key"))}
+	version, present, err := httpx.IfMatch(r)
+	if err != nil {
+		return meta, err
+	}
+	if present {
+		meta.IfMatch = version
+	}
+	return meta, nil
+}
+
+// ---------------------------------------------------------------- leave types
+
+// ListLeaveTypes handles GET /v1/tenants/{tenantId}/leave-types.
+func (h *Handlers) ListLeaveTypes(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.leave_type.read") {
+		return
+	}
+	includeInactive := r.URL.Query().Get("includeInactive") == "true"
+	items, err := h.service.ListLeaveTypes(r.Context(), includeInactive)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type createLeaveTypeRequest struct {
+	Code     string `json:"code"`
+	Name     string `json:"name"`
+	UnitCode string `json:"unitCode"`
+	Paid     *bool  `json:"paid"`
+}
+
+// CreateLeaveType handles POST /v1/tenants/{tenantId}/leave-types.
+func (h *Handlers) CreateLeaveType(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.leave_type.write") {
+		return
+	}
+	body, ok := decodeBody[createLeaveTypeRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.CreateLeaveType(r.Context(), CreateLeaveTypeInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+type updateLeaveTypeRequest struct {
+	Name   *string `json:"name"`
+	Status *string `json:"status"`
+	Paid   *bool   `json:"paid"`
+}
+
+// UpdateLeaveType handles PATCH /v1/tenants/{tenantId}/leave-types/{leaveTypeId}.
+func (h *Handlers) UpdateLeaveType(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.leave_type.write") {
+		return
+	}
+	leaveTypeID, ok := pathID(w, r, "leaveTypeId", ids.LeaveType)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[updateLeaveTypeRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.UpdateLeaveType(r.Context(), leaveTypeID, UpdateLeaveTypeInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// ---------------------------------------------------------------- policies
+
+// ListPolicies handles GET /v1/tenants/{tenantId}/attendance/policies.
+func (h *Handlers) ListPolicies(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.policy.read") {
+		return
+	}
+	items, err := h.service.ListPolicies(r.Context())
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type publishPolicyVersionRequest struct {
+	Rules         PolicyRules `json:"rules"`
+	EffectiveFrom string      `json:"effectiveFrom"`
+}
+
+// PublishPolicyVersion handles
+// POST /v1/tenants/{tenantId}/attendance/policies/{policyId}/versions.
+func (h *Handlers) PublishPolicyVersion(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.policy.write") {
+		return
+	}
+	policyID, ok := pathID(w, r, "policyId", ids.Reference)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[publishPolicyVersionRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.PublishPolicyVersion(r.Context(), policyID, PublishPolicyVersionInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ---------------------------------------------------------------- accounts
+
+// ListAccounts handles GET /v1/tenants/{tenantId}/leave-accounts.
+func (h *Handlers) ListAccounts(w http.ResponseWriter, r *http.Request) {
+	canReadAll := h.allows(r, "attendance.leave.read")
+	if !canReadAll {
+		if !h.require(w, r, "attendance.leave.read_self") {
+			return
+		}
+	}
+	employmentID, err := optionalID(r.URL.Query().Get("employmentId"), ids.Employment)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	items, listErr := h.service.ListAccounts(r.Context(), employmentID, canReadAll)
+	if listErr != nil {
+		httpx.WriteError(w, r, listErr)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type grantLeaveRequest struct {
+	EmploymentID   string `json:"employmentId"`
+	LeaveTypeCode  string `json:"leaveTypeCode"`
+	GrantedMinutes int64  `json:"grantedMinutes"`
+	PeriodStart    string `json:"periodStart"`
+	PeriodEnd      string `json:"periodEnd"`
+}
+
+// GrantLeave handles POST /v1/tenants/{tenantId}/leave-accounts.
+func (h *Handlers) GrantLeave(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.leave.balance.manage") {
+		return
+	}
+	body, ok := decodeBody[grantLeaveRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := ids.Decode(ids.Employment, strings.TrimSpace(body.EmploymentID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, grantErr := h.service.GrantLeave(r.Context(), GrantLeaveInput{
+		EmploymentID:   employmentID,
+		LeaveTypeCode:  body.LeaveTypeCode,
+		GrantedMinutes: body.GrantedMinutes,
+		PeriodStart:    body.PeriodStart,
+		PeriodEnd:      body.PeriodEnd,
+	})
+	if grantErr != nil {
+		httpx.WriteError(w, r, grantErr)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// Ledger handles GET /v1/tenants/{tenantId}/leave-accounts/{accountId}/ledger.
+func (h *Handlers) Ledger(w http.ResponseWriter, r *http.Request) {
+	canReadAll := h.allows(r, "attendance.leave.read")
+	if !canReadAll {
+		if !h.require(w, r, "attendance.leave.read_self") {
+			return
+		}
+	}
+	accountID, ok := pathID(w, r, "accountId", ids.LeaveAccount)
+	if !ok {
+		return
+	}
+	items, err := h.service.Ledger(r.Context(), accountID, canReadAll)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// ---------------------------------------------------------------- applications
+
+type previewLeaveRequest struct {
+	EmploymentID  string `json:"employmentId"`
+	LeaveTypeCode string `json:"leaveTypeCode"`
+	StartAt       string `json:"startAt"`
+	EndAt         string `json:"endAt"`
+}
+
+// Preview handles POST /v1/tenants/{tenantId}/leave-applications:preview.
+func (h *Handlers) Preview(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.leave.create_self") {
+		return
+	}
+	body, ok := decodeBody[previewLeaveRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := optionalID(body.EmploymentID, ids.Employment)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, previewErr := h.service.PreviewLeave(r.Context(), LeavePreviewInput{
+		EmploymentID:  employmentID,
+		LeaveTypeCode: body.LeaveTypeCode,
+		StartsAt:      body.StartAt,
+		EndsAt:        body.EndAt,
+	})
+	if previewErr != nil {
+		httpx.WriteError(w, r, previewErr)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+type submitLeaveRequest struct {
+	EmploymentID           string `json:"employmentId"`
+	LeaveTypeCode          string `json:"leaveTypeCode"`
+	StartAt                string `json:"startAt"`
+	EndAt                  string `json:"endAt"`
+	Reason                 string `json:"reason"`
+	ExpectedBalanceVersion string `json:"expectedBalanceVersion"`
+	ExpectedPolicyVersion  string `json:"expectedPolicyVersion"`
+}
+
+// Submit handles POST /v1/tenants/{tenantId}/leave-applications.
+func (h *Handlers) Submit(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.leave.create_self") {
+		return
+	}
+	meta, metaErr := requestMeta(r)
+	if metaErr != nil {
+		httpx.WriteError(w, r, metaErr)
+		return
+	}
+	body, ok := decodeBody[submitLeaveRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID, err := optionalID(body.EmploymentID, ids.Employment)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	view, submitErr := h.service.SubmitLeave(r.Context(), SubmitLeaveInput{
+		EmploymentID:           employmentID,
+		LeaveTypeCode:          body.LeaveTypeCode,
+		StartsAt:               body.StartAt,
+		EndsAt:                 body.EndAt,
+		Reason:                 body.Reason,
+		ExpectedBalanceVersion: body.ExpectedBalanceVersion,
+		ExpectedPolicyVersion:  body.ExpectedPolicyVersion,
+	}, meta)
+	if submitErr != nil {
+		httpx.WriteError(w, r, submitErr)
+		return
+	}
+	w.Header().Set("Location", "/v1/tenants/"+httpx.PathParam(r, "tenantId")+"/leave-applications/"+view.ApplicationID)
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// GetApplication handles GET
+// /v1/tenants/{tenantId}/leave-applications/{applicationId}.
+func (h *Handlers) GetApplication(w http.ResponseWriter, r *http.Request) {
+	canReadAll := h.allows(r, "attendance.leave.read")
+	if !canReadAll {
+		if !h.require(w, r, "attendance.leave.read_self") {
+			return
+		}
+	}
+	applicationID, ok := pathID(w, r, "applicationId", ids.LeaveApp)
+	if !ok {
+		return
+	}
+	view, err := h.service.GetApplication(r.Context(), applicationID, canReadAll)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.SetETag(w, view.Version)
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// ListApplications handles GET /v1/tenants/{tenantId}/leave-applications.
+func (h *Handlers) ListApplications(w http.ResponseWriter, r *http.Request) {
+	canReadAll := h.allows(r, "attendance.leave.read")
+	if !canReadAll {
+		if !h.require(w, r, "attendance.leave.read_self") {
+			return
+		}
+	}
+	employmentID, err := optionalID(r.URL.Query().Get("employmentId"), ids.Employment)
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+		return
+	}
+	items, listErr := h.service.ListApplications(
+		r.Context(),
+		r.URL.Query().Get("status"),
+		employmentID,
+		r.URL.Query().Get("from"),
+		r.URL.Query().Get("to"),
+		50,
+		canReadAll,
+	)
+	if listErr != nil {
+		httpx.WriteError(w, r, listErr)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// Withdraw handles POST
+// /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/withdraw.
+func (h *Handlers) Withdraw(w http.ResponseWriter, r *http.Request) {
+	applicationID, ok := pathID(w, r, "applicationId", ids.LeaveApp)
+	if !ok {
+		return
+	}
+	meta, metaErr := requestMeta(r)
+	if metaErr != nil {
+		httpx.WriteError(w, r, metaErr)
+		return
+	}
+	view, err := h.service.WithdrawLeave(r.Context(), applicationID, meta)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.SetETag(w, view.Version)
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// RetryWorkflow handles POST
+// /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/retry-workflow-start.
+func (h *Handlers) RetryWorkflow(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "workflow.start.recover") {
+		return
+	}
+	applicationID, ok := pathID(w, r, "applicationId", ids.LeaveApp)
+	if !ok {
+		return
+	}
+	view, err := h.service.RetryLeaveWorkflow(r.Context(), applicationID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.SetETag(w, view.Version)
+	httpx.WriteJSON(w, http.StatusOK, view)
+}

@@ -10,7 +10,7 @@
 
 ## 1. 设计范围与基线
 
-数据库覆盖 SaaS/IAM、组织人事、招聘、考勤假勤、薪酬、绩效、培训、工作流、AI Agent、企业知识库、审计和异步事件。建表基线见 [DATABASE_SCHEMA.sql](DATABASE_SCHEMA.sql)，当前结构需按顺序应用 `migrations/0002_audit_context.sql` 至 `migrations/0005_job_assignment_primary_check.sql`。
+数据库覆盖 SaaS/IAM、组织人事、招聘、考勤假勤、薪酬、绩效、培训、工作流、AI Agent、企业知识库、审计和异步事件。建表基线见 [DATABASE_SCHEMA.sql](DATABASE_SCHEMA.sql)，当前结构需按顺序应用 `migrations/0002_audit_context.sql` 至 `migrations/0006_leave_workflow_start_error.sql`。
 
 采用以下业务基线：
 

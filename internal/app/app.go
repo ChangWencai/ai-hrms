@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"time"
 
+	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
@@ -34,33 +35,35 @@ import (
 
 // App is the process composition root.
 type App struct {
-	Config           config.Config
-	Connections      *store.Connections
-	DB               *gorm.DB
-	IDs              *idgen.Generator
-	Cipher           *secrets.Cipher
-	Issuer           *auth.Issuer
-	Sessions         auth.SessionStore
-	Verifications    auth.VerificationStore
-	Audit            *audit.Store
-	Inbox            *inbox.Store
-	Idempotency      *idempotency.Store
-	Broker           messaging.Broker
-	Publisher        messaging.Publisher
-	Outbox           *outbox.Writer
-	Relay            *outbox.Relay
-	NATS             *nats.Conn
-	IAM              *iam.Service
-	IAMHandlers      *iam.Handlers
-	Org              *org.Service
-	OrgHandlers      *org.Handlers
-	Workflow         *workflow.Service
-	WorkflowHandlers *workflow.Handlers
-	Employee         *employee.Service
-	EmployeeHandlers *employee.Handlers
-	DevMailer        *iam.DevMailer
-	consumersReady   bool
-	log              *slog.Logger
+	Config             config.Config
+	Connections        *store.Connections
+	DB                 *gorm.DB
+	IDs                *idgen.Generator
+	Cipher             *secrets.Cipher
+	Issuer             *auth.Issuer
+	Sessions           auth.SessionStore
+	Verifications      auth.VerificationStore
+	Audit              *audit.Store
+	Inbox              *inbox.Store
+	Idempotency        *idempotency.Store
+	Broker             messaging.Broker
+	Publisher          messaging.Publisher
+	Outbox             *outbox.Writer
+	Relay              *outbox.Relay
+	NATS               *nats.Conn
+	IAM                *iam.Service
+	IAMHandlers        *iam.Handlers
+	Org                *org.Service
+	OrgHandlers        *org.Handlers
+	Workflow           *workflow.Service
+	WorkflowHandlers   *workflow.Handlers
+	Employee           *employee.Service
+	EmployeeHandlers   *employee.Handlers
+	Attendance         *attendance.Service
+	AttendanceHandlers *attendance.Handlers
+	DevMailer          *iam.DevMailer
+	consumersReady     bool
+	log                *slog.Logger
 }
 
 // New builds the application and opens its dependencies.
@@ -245,6 +248,28 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Employee = employeeService
+
+	attendanceStore, err := attendance.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the attendance store")
+	}
+	attendanceService, err := attendance.NewService(attendance.Options{
+		Store:       attendanceStore,
+		Cipher:      cipher,
+		Outbox:      outboxWriter,
+		Audit:       auditStore,
+		Idempotency: idempotencyStore,
+		Employment:  employeeService,
+		Identity:    iamService,
+		Workflow:    workflowService,
+		Log:         log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Attendance = attendanceService
+	iamService.AddProvisioner(attendanceService)
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -260,6 +285,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.WorkflowHandlers = workflowHandlers
+	attendanceHandlers, err := attendance.NewHandlers(attendanceService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.AttendanceHandlers = attendanceHandlers
 	// Late wiring avoids construction cycles between the domains.
 	workflowService.SetResolver(employeeService)
 	workflowService.SetDirectory(iamService)
@@ -282,6 +312,7 @@ func models() []any {
 	result = append(result, org.Models()...)
 	result = append(result, workflow.Models()...)
 	result = append(result, employee.Models()...)
+	result = append(result, attendance.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -315,7 +346,7 @@ func (a *App) RunBackground(ctx context.Context) {
 	go func() {
 		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
 	}()
-	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil {
+	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil || a.Attendance == nil {
 		return
 	}
 	if err := a.Workflow.Subscribe(ctx, a.Broker, a.Inbox); err != nil {
@@ -323,6 +354,9 @@ func (a *App) RunBackground(ctx context.Context) {
 	}
 	if err := a.Employee.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
 		a.log.Error("could not subscribe the employee consumer", "error", err.Error())
+	}
+	if err := a.Attendance.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
+		a.log.Error("could not subscribe the attendance consumer", "error", err.Error())
 	}
 	a.consumersReady = true
 }
@@ -446,6 +480,22 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/offboarding-cases/:caseId", a.EmployeeHandlers.UpdateOffboardingCase),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases/:caseId/actions/submit", a.EmployeeHandlers.SubmitOffboardingCase),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases/:caseId/actions/complete", a.EmployeeHandlers.CompleteOffboardingCase),
+
+		// Attendance policies, leave types, balances and leave applications.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/attendance/policies", a.AttendanceHandlers.ListPolicies),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/attendance/policies/:policyId/versions", a.AttendanceHandlers.PublishPolicyVersion),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-types", a.AttendanceHandlers.ListLeaveTypes),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-types", a.AttendanceHandlers.CreateLeaveType),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/leave-types/:leaveTypeId", a.AttendanceHandlers.UpdateLeaveType),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-accounts", a.AttendanceHandlers.ListAccounts),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-accounts", a.AttendanceHandlers.GrantLeave),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-accounts/:accountId/ledger", a.AttendanceHandlers.Ledger),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications", a.AttendanceHandlers.ListApplications),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications:preview", a.AttendanceHandlers.Preview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications", a.AttendanceHandlers.Submit),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
 
 		// Workflow tasks, instances and templates.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/tasks", a.WorkflowHandlers.ListTasks),

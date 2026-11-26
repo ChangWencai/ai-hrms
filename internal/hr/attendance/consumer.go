@@ -1,0 +1,160 @@
+package attendance
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/inbox"
+	"example.com/aihr/hrms/internal/platform/messaging"
+	"gorm.io/gorm"
+)
+
+// WorkflowConsumerCode identifies the leave lifecycle consumer in the inbox.
+const WorkflowConsumerCode = "attendance.leave_workflow"
+
+// workflowEventTypes are the workflow events that change leave applications.
+var workflowEventTypes = map[string]string{
+	"com.aihr.workflow.instance.started.v1":   "started",
+	"com.aihr.workflow.instance.completed.v1": "completed",
+	"com.aihr.workflow.instance.rejected.v1":  "rejected",
+	"com.aihr.workflow.instance.cancelled.v1": "cancelled",
+	"com.aihr.workflow.instance.blocked.v1":   "blocked",
+}
+
+type workflowEventPayload struct {
+	SubjectType        string `json:"subjectType"`
+	SubjectID          string `json:"subjectId"`
+	WorkflowInstanceID string `json:"workflowInstanceId"`
+	ReasonCode         string `json:"reasonCode"`
+}
+
+// HandleWorkflowEvent applies one workflow outcome to a leave application. The
+// business status and the balance ledger are updated in the same transaction;
+// replay safety comes from the inbox and the ledger idempotency keys.
+func (s *Service) HandleWorkflowEvent(ctx context.Context, boxes *inbox.Store, message messaging.Message) error {
+	eventKind, ok := workflowEventTypes[message.Envelope.Type]
+	if !ok {
+		return nil
+	}
+	if boxes == nil {
+		return errors.New("attendance consumer requires an inbox store")
+	}
+	envelope := message.Envelope
+	recordID, already, err := boxes.Begin(ctx, WorkflowConsumerCode, envelope)
+	if err != nil {
+		return err
+	}
+	if already {
+		return nil
+	}
+	applyErr := s.applyWorkflowEvent(ctx, envelope, eventKind)
+	if applyErr != nil {
+		_ = boxes.Discard(ctx, envelope.TenantID, recordID)
+		return applyErr
+	}
+	return boxes.Complete(ctx, envelope.TenantID, recordID)
+}
+
+func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Envelope, eventKind string) error {
+	var payload workflowEventPayload
+	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
+		return errors.New("workflow event payload is malformed")
+	}
+	if payload.SubjectType != SubjectLeaveApplication {
+		return nil
+	}
+	applicationID, err := ids.Decode(ids.Reference, payload.SubjectID)
+	if err != nil {
+		return errors.New("workflow event subject is malformed")
+	}
+	instanceID := uint64(0)
+	if payload.WorkflowInstanceID != "" {
+		if decoded, decodeErr := ids.Decode(ids.WorkflowInst, payload.WorkflowInstanceID); decodeErr == nil {
+			instanceID = decoded
+		}
+	}
+	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		application, loadErr := s.store.LeaveApplicationByIDTx(tx, envelope.TenantID, applicationID)
+		if loadErr != nil {
+			if apperr.Is(loadErr, "RESOURCE_NOT_FOUND") {
+				return nil
+			}
+			return loadErr
+		}
+		switch eventKind {
+		case "started":
+			if application.Status != LeaveSubmitted && application.Status != LeaveBlocked {
+				return nil
+			}
+			return s.store.UpdateLeaveApplication(tx, envelope.TenantID, applicationID, map[string]any{
+				"status":                    LeavePendingApproval,
+				"workflow_instance_id":      instanceID,
+				"workflow_start_error_code": nil,
+			})
+		case "completed":
+			if application.Status != LeavePendingApproval {
+				return nil
+			}
+			if ledgerErr := s.applyLedger(ctx, tx, application, "consume"); ledgerErr != nil {
+				return ledgerErr
+			}
+			return s.store.UpdateLeaveApplication(tx, envelope.TenantID, applicationID, map[string]any{
+				"status":     LeaveApproved,
+				"decided_at": s.now().UTC(),
+			})
+		case "rejected":
+			if application.Status != LeavePendingApproval && application.Status != LeaveSubmitted && application.Status != LeaveBlocked {
+				return nil
+			}
+			if ledgerErr := s.applyLedger(ctx, tx, application, "release"); ledgerErr != nil {
+				return ledgerErr
+			}
+			return s.store.UpdateLeaveApplication(tx, envelope.TenantID, applicationID, map[string]any{
+				"status":     LeaveRejected,
+				"decided_at": s.now().UTC(),
+			})
+		case "cancelled":
+			if application.Status != LeaveSubmitted && application.Status != LeavePendingApproval && application.Status != LeaveBlocked {
+				return nil
+			}
+			if ledgerErr := s.applyLedger(ctx, tx, application, "release"); ledgerErr != nil {
+				return ledgerErr
+			}
+			return s.store.UpdateLeaveApplication(tx, envelope.TenantID, applicationID, map[string]any{
+				"status":                    LeaveCancelled,
+				"decided_at":                s.now().UTC(),
+				"workflow_start_error_code": nil,
+			})
+		case "blocked":
+			if application.Status == LeaveApproved || application.Status == LeaveRejected || application.Status == LeaveWithdrawn || application.Status == LeaveCancelled {
+				return nil
+			}
+			reason := payload.ReasonCode
+			if reason == "" {
+				reason = "WORKFLOW_BLOCKED"
+			}
+			updates := map[string]any{
+				"status":                    LeaveBlocked,
+				"workflow_start_error_code": reason,
+			}
+			if instanceID != 0 {
+				updates["workflow_instance_id"] = instanceID
+			}
+			return s.store.UpdateLeaveApplication(tx, envelope.TenantID, applicationID, updates)
+		}
+		return nil
+	})
+}
+
+// SubscribeWorkflowEvents registers the leave lifecycle consumer on the broker.
+func (s *Service) SubscribeWorkflowEvents(ctx context.Context, broker messaging.Broker, boxes *inbox.Store) error {
+	if broker == nil || boxes == nil {
+		return errors.New("attendance subscription requires a broker and inbox store")
+	}
+	return broker.Subscribe(ctx, "hr.v1.>", WorkflowConsumerCode, WorkflowConsumerCode, func(ctx context.Context, message messaging.Message) error {
+		return s.HandleWorkflowEvent(ctx, boxes, message)
+	})
+}

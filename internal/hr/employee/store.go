@@ -256,6 +256,20 @@ func (s *Store) EmploymentsByIDs(ctx context.Context, tenantID uint64, ids []uin
 	return result, nil
 }
 
+// EmploymentsByEmployeeIDs lists employments for a set of employees.
+func (s *Store) EmploymentsByEmployeeIDs(ctx context.Context, tenantID uint64, employeeIDs []uint64) ([]Employment, error) {
+	if len(employeeIDs) == 0 {
+		return nil, nil
+	}
+	var employments []Employment
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND employee_id IN ?", tenantID, employeeIDs).
+		Order("employee_id ASC, hired_on ASC, id ASC").Find(&employments).Error; err != nil {
+		return nil, errors.New("could not list employments")
+	}
+	return employments, nil
+}
+
 // UpdateEmployment updates employment fields.
 func (s *Store) UpdateEmployment(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
 	result := s.conn(tx).Model(&Employment{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)

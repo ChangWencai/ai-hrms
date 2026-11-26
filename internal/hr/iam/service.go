@@ -141,6 +141,15 @@ func NewService(options Options) (*Service, error) {
 // Store exposes the IAM store to sibling domains that need identity lookups.
 func (s *Service) Store() *Store { return s.store }
 
+// AddProvisioner registers an additional tenant provisioner. Provisioners are
+// invoked inside the tenant registration transaction, so domains constructed
+// after IAM (for example attendance) attach themselves here.
+func (s *Service) AddProvisioner(provisioner Provisioner) {
+	if provisioner != nil {
+		s.provisioners = append(s.provisioners, provisioner)
+	}
+}
+
 // ---------------------------------------------------------------- DTOs
 
 // UserSummary is the public representation of a global user.

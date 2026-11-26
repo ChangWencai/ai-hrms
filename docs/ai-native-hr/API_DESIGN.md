@@ -259,13 +259,28 @@ AI API 的完整 MVP 路由如下。它们都相对于 `/v1/tenants/{tenantId}`�
 
 请假默认绑定租户已发布的 P0 顺序模板，依次由申请人所选用工关系对应的直属上级和企业配置的人事审批人审批，两节点均通过后流程才完成。Workflow 在启动时解析并固定两个节点的受派人。人事节点须解析到具有 `leave.approve` 权限的有效租户成员，审批动作还须通过 Workflow 受派任务校验。缺少有效直属上级或合格人事成员时，流程启动为 `blocked`，详情返回安全原因码及管理员恢复动作；不自动跳过审批节点或改派给 AI。
 
-`workflowStartStatus` 仅用于描述异步流程启动：`pending`、`started` 或 `blocked`。暂态依赖故障由 Outbox 自动重试；缺少已发布流程模板或合格审批人时为 `blocked`。在申请详情返回安全 `workflowStartErrorCode`、管理员允许动作和下一步提示，不暴露流程内部变量。配置修复后，具备 `workflow.start.recover` 权限的管理员调用 `POST /leave-applications/{applicationId}:retry-workflow-start`，带 `Idempotency-Key` 与 `If-Match`。服务校验申请仍为 `submitted` 且启动为 `blocked` 后，安排重放原 Outbox 事件 ID，不创建新申请或新幂等键。申请人在启动成功前可按业务规则撤回；Workflow 启动处理必须重新校验最新申请状态，因此迟到的提交事件不能复活已撤回申请。
+`workflowStartStatus` 仅用于描述异步流程启动：`pending`、`started` 或 `blocked`。暂态依赖故障由 Outbox 自动重试；缺少已发布流程模板或合格审批人时为 `blocked`。在申请详情返回安全 `workflowStartErrorCode`、管理员允许动作和下一步提示，不暴露流程内部变量。配置修复后，具备 `workflow.start.recover` 权限的管理员调用 `POST /leave-applications/{applicationId}/actions/retry-workflow-start`，带 `Idempotency-Key` 与 `If-Match`。服务校验申请仍为 `submitted` 且启动为 `blocked` 后，安排重放原 Outbox 事件 ID，不创建新申请或新幂等键。申请人在启动成功前可按业务规则撤回；Workflow 启动处理必须重新校验最新申请状态，因此迟到的提交事件不能复活已撤回申请。
 
 Workflow 完成或驳回时，考勤服务消费带有业务单据引用的实例结果事件，并在本领域事务更新申请与额度账本。审批通过时将预占额度转为已使用，申请置为 `approved`；拒绝或合法撤回时释放预占。对账本的 `reserve`、`consume`、`release` 操作按申请和动作幂等。Workflow 事件处理可延迟，客户端按领域 API 返回的最新状态区分 `submitted`、`pending_approval`、`approved`、`rejected` 与 `withdrawn`，不得把审批结论直接当成额度更新成功。
 
 `GET /leave-applications` 支持 `status`、`employmentId`、`createdBy`、`from`、`to` 和游标筛选。`GET /leave-applications/{applicationId}` 返回申请期间、分钟数、展示用天数、状态、Workflow 引用、业务生效结果和服务端计算的 `allowedActions`。本人查询由当前成员映射员工和用工关系，不能通过传入其他员工 ID 扩大范围。
 
-`POST /leave-applications/{applicationId}:withdraw` 只允许申请人在流程允许撤回且尚未终结时调用。请求需要 `Idempotency-Key` 和 `If-Match`。成功后在同一事务中撤回申请、释放预占额度并写入 Outbox 事件。已被审批或已生效的申请返回 `409 INVALID_STATE_TRANSITION`，不尝试反向修改已记账的假期流水。
+`POST /leave-applications/{applicationId}/actions/withdraw` 只允许申请人在流程允许撤回且尚未终结时调用。请求需要 `Idempotency-Key` 和 `If-Match`。成功后在同一事务中撤回申请、释放预占额度并写入 Outbox 事件。已被审批或已生效的申请返回 `409 INVALID_STATE_TRANSITION`，不尝试反向修改已记账的假期流水。
+
+#### 假勤配置与余额接口
+
+P0 除申请链路外还开放以下配置与查询接口，均相对于 `/v1/tenants/{tenantId}`：
+
+| 方法与路径 | 权限 | 说明 |
+|---|---|---|
+| `GET /attendance/policies` | `attendance.policy.read` | 返回考勤规则及其版本，`currentVersion.rules` 含时区、工作日、上下班与休息时段 |
+| `POST /attendance/policies/{policyId}/versions` | `attendance.policy.write` | 发布新的不可变规则版本，`effectiveFrom` 为 `YYYY-MM-DD` |
+| `GET /leave-types`、`POST /leave-types`、`PATCH /leave-types/{leaveTypeId}` | `attendance.leave_type.read`/`write` | 假期类型目录；注册时预置年假、事假、病假、婚假、产假、丧假 |
+| `GET /leave-accounts` | `attendance.leave.read` 或 `attendance.leave.read_self` | 假期余额；无 `attendance.leave.read` 时只能查看本人用工关系 |
+| `POST /leave-accounts` | `attendance.leave.balance.manage` | 授予额度，按 `employmentId`、`leaveTypeCode`、`grantedMinutes` 与账期写入 `grant` 流水 |
+| `GET /leave-accounts/{accountId}/ledger` | 同上 | 返回追加式额度流水，`deltaMinutes` 表示对可用余额的影响 |
+
+分钟计算以生效规则版本为准：工作日窗口内、扣除休息时段，按自然日拆分为 `segments`。预览返回 `balanceVersion` 与 `policyVersion` 两个不透明令牌，提交时用于 `PREVIEW_STALE` 检测；重复时段的申请返回 `LEAVE_APPLICATION_OVERLAP`。自助接口要求成员已关联员工档案，未关联时返回 `403 PERMISSION_DENIED`，避免以他人身份发起申请。
 
 ### 3.3 AI 会话与 Run
 
