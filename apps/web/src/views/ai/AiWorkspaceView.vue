@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { Promotion, Plus, RefreshLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAiStore } from '@/stores/ai'
+import { submitFeedback } from '@/api/ai'
+import { toApiError } from '@/utils/apiError'
 import { useSessionStore } from '@/stores/session'
 import { enterpriseLanding } from '@/router/landing'
 import AiRunStatusPanel from '@/components/AiRunStatusPanel.vue'
@@ -105,6 +107,20 @@ async function openRunFromQuery(): Promise<void> {
   }
 }
 
+const feedbackSent = ref('')
+
+async function sendFeedback(messageId: string, rating: number): Promise<void> {
+  try {
+    const conversationID = ai.activeConversationId
+    if (!conversationID) return
+    await submitFeedback(tenantId.value, conversationID, { rating, messageId })
+    feedbackSent.value = messageId
+    ElMessage.success('感谢反馈')
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  }
+}
+
 onMounted(async () => {
   if (!session.can('ai.chat.use')) {
     await router.replace(enterpriseLanding(session, tenantId.value))
@@ -183,6 +199,10 @@ watch(
           <div v-for="message in assistantMessages" :key="'run-' + message.messageId" class="message assistant">
             <span class="role">AI</span>
             <div class="bubble">{{ message.content || '正在生成…' }}</div>
+            <div class="feedback-actions">
+              <el-button size="small" text :disabled="feedbackSent === message.messageId" @click="sendFeedback(message.messageId, 1)">有帮助</el-button>
+              <el-button size="small" text :disabled="feedbackSent === message.messageId" @click="sendFeedback(message.messageId, -1)">没帮助</el-button>
+            </div>
           </div>
 
           <div v-if="citations.length > 0" class="citations">
