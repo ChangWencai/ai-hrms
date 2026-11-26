@@ -271,7 +271,7 @@ func (MemoryItem) TableName() string { return "ai_memory_items" }
 // Models returns the AI models for the embedded development schema.
 func Models() []any {
 	return []any{
-		&Agent{}, &AgentVersion{}, &Tool{}, &Conversation{}, &Message{}, &Run{},
+		&Agent{}, &AgentVersion{}, &Tool{}, &UsageRecord{}, &Conversation{}, &Message{}, &Run{},
 		&RunStep{}, &RunEvent{}, &ToolInvocation{}, &ApprovalRequest{}, &MemoryItem{},
 	}
 }

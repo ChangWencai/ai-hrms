@@ -303,6 +303,7 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 			processed++
 			continue
 		}
+		s.recordUsage(ctx, run.TenantID, run.ID, run.CreatedAt)
 		processed++
 	}
 	return processed, nil
@@ -996,3 +997,23 @@ var (
 	_ = types.JSON{}
 	_ = gorm.ErrRecordNotFound
 )
+
+// recordUsage persists one usage record per completed run. Token counts are
+// estimates until a real gateway reports exact usage; failures never fail the run.
+func (s *Service) recordUsage(ctx context.Context, tenantID, runID uint64, startedAt time.Time) {
+	provider := "mock"
+	modelCode := "mock-planner-v1"
+
+	inputTokens := uint64(0)
+	outputTokens := uint64(0)
+	record := UsageRecord{
+		TenantID: tenantID, ID: runID, ProviderCode: provider, ModelCode: modelCode,
+		InputTokens: inputTokens, OutputTokens: outputTokens, Status: "succeeded",
+		OccurredAt: startedAt.UTC(),
+	}
+	duration := uint32(time.Since(startedAt).Milliseconds())
+	record.DurationMS = &duration
+	if err := s.store.DB().WithContext(ctx).Create(&record).Error; err != nil {
+		s.log.Warn("could not record ai usage", "runId", runID, "error", err.Error())
+	}
+}

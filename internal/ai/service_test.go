@@ -367,3 +367,25 @@ func stringPointer(value string) *string { return &value }
 var _ = time.Now
 var _ = testEmployeeID
 var _ = testEmploymentID
+
+func TestRunRecordsUsage(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	conversation, err := env.service.CreateConversation(env.ctx, CreateConversationInput{})
+	if err != nil {
+		t.Fatalf("conversation: %v", err)
+	}
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	if _, err := env.service.CreateRun(env.ctx, CreateRunInput{ConversationID: conversationID, Message: "公司年假制度是什么？"}, "usage-1"); err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if _, err := env.service.ProcessRunsOnce(env.ctx); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+	var count int64
+	if err := env.db.Model(&UsageRecord{}).Where("tenant_id = ?", testTenantID).Count(&count).Error; err != nil {
+		t.Fatalf("count usage: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("usage records = %d, want 1", count)
+	}
+}
