@@ -68,6 +68,11 @@ func Run(name string, worker bool) error {
 		}))
 	}
 
+	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
+	defer cancelBackground()
+	// Consumers are registered synchronously here, so readiness must be read after
+	// this call: otherwise the worker process can never report itself ready.
+	application.RunBackground(backgroundCtx)
 	ready := application.Ready(worker)
 	deps := probes.Dependencies{
 		DB:         application.Connections.SQL,
@@ -83,14 +88,10 @@ func Run(name string, worker bool) error {
 	}
 	server.AddRoutes(routes)
 
-	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
-	defer cancelBackground()
-	application.RunBackground(backgroundCtx)
-	if worker {
-		log.Warn("event worker has no registered consumers yet")
-	}
-
 	defer server.Stop()
+	if worker && !application.ConsumersReady() {
+		log.Warn("event worker started without event consumers", "broker", cfg.BrokerDriver)
+	}
 	log.Info("service starting", "service", name, "address", address, "ready", ready, "db", cfg.DBDriver, "broker", cfg.BrokerDriver)
 	server.Start()
 	return nil

@@ -12,5 +12,5 @@ chmod 700 .local
 umask 077
 tmp=$(mktemp .local/s3.json.XXXXXX)
 trap 'rm -f "$tmp"' EXIT
-printf '{"identities":[{"name":"hr-local","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Read","Write","List"]}]}\n' "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >"$tmp"
+printf '{"identities":[{"name":"hr-local","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}\n' "$S3_ACCESS_KEY" "$S3_SECRET_KEY" >"$tmp"
 mv "$tmp" .local/s3.json

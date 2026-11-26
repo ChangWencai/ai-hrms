@@ -17,6 +17,9 @@ services:
       - ./migrations/0003_employee_gender_code.sql:/docker-entrypoint-initdb.d/03-employee-gender-code.sql:ro
       - ./migrations/0004_invitation_employee_link.sql:/docker-entrypoint-initdb.d/04-invitation-employee-link.sql:ro
       - ./migrations/0005_job_assignment_primary_check.sql:/docker-entrypoint-initdb.d/05-job-assignment-primary-check.sql:ro
+      - ./migrations/0006_leave_workflow_start_error.sql:/docker-entrypoint-initdb.d/06-leave-workflow-start-error.sql:ro
+      - ./migrations/0007_knowledge_acl_version.sql:/docker-entrypoint-initdb.d/07-knowledge-acl-version.sql:ro
+      - ./migrations/0008_lifecycle_workflow_start_error.sql:/docker-entrypoint-initdb.d/08-lifecycle-workflow-start-error.sql:ro
       - ./deployments/docker/mysql/90-accounts.sh:/docker-entrypoint-initdb.d/90-accounts.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$HR_WORKER_PASSWORD mysql --protocol=tcp -h127.0.0.1 -uhr_worker hrms -Ne 'SELECT tenant_id FROM outbox_events LIMIT 0'"]
@@ -67,7 +70,9 @@ services:
   object-store:
     profiles: [storage]
     image: chrislusf/seaweedfs:4.55@sha256:7ca46aeae2f223b37e5d91593c17ab37738eec6df6ab69b48a0487f7643342b9
-    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-s3.autoCreateBucket", "-dir=/data", "-ip.bind=0.0.0.0"]
+    # Every knowledge base gets its own SeaweedFS collection, so the default
+    # limit of five volumes per node is exhausted quickly.
+    command: ["server", "-s3", "-s3.config=/etc/seaweedfs/s3.json", "-s3.autoCreateBucket", "-dir=/data", "-ip.bind=0.0.0.0", "-volume.max=64"]
     ports: ["127.0.0.1:18333:8333"]
     volumes:
       - seaweedfs-data:/data

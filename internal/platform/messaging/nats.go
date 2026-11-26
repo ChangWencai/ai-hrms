@@ -3,6 +3,8 @@ package messaging
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nats-io/nats.go"
@@ -94,8 +96,10 @@ func (b *NATSBroker) Subscribe(ctx context.Context, subject, durable, consumer s
 		}
 		_ = message.Ack()
 	}
-	_, err := b.js.QueueSubscribe(subject, consumer, callback,
-		nats.Durable(durable),
+	queue := sanitizeConsumerName(consumer)
+	durableName := sanitizeConsumerName(durable)
+	_, err := b.js.QueueSubscribe(subject, queue, callback,
+		nats.Durable(durableName),
 		nats.ManualAck(),
 		nats.AckExplicit(),
 		nats.MaxDeliver(8),
@@ -104,7 +108,7 @@ func (b *NATSBroker) Subscribe(ctx context.Context, subject, durable, consumer s
 		nats.AckWait(30*time.Second),
 	)
 	if err != nil {
-		return errors.New("could not subscribe to event subject")
+		return fmt.Errorf("could not subscribe to event subject: %w", err)
 	}
 	return nil
 }
@@ -112,4 +116,21 @@ func (b *NATSBroker) Subscribe(ctx context.Context, subject, durable, consumer s
 // Close stops new publishes; the NATS connection lifecycle is owned by the service.
 func (b *NATSBroker) Close() error {
 	return nil
+}
+
+// sanitizeConsumerName maps a domain consumer code to a NATS-safe name. JetStream
+// rejects durable and queue names containing dots (and other punctuation), while
+// inbox dedupe keys legitimately use dotted codes such as "workflow.submission".
+// The transport layer therefore normalises the name instead of changing the
+// persistence-facing identifier.
+func sanitizeConsumerName(code string) string {
+	replacer := strings.NewReplacer(".", "_", ":", "_", "/", "_", " ", "_")
+	name := replacer.Replace(strings.TrimSpace(code))
+	if name == "" {
+		return "consumer"
+	}
+	if len(name) > 128 {
+		name = name[:128]
+	}
+	return name
 }
