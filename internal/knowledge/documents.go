@@ -754,3 +754,27 @@ func (s *Service) SyncDocumentVectors(ctx context.Context, tenantID, documentID 
 	}
 	return nil
 }
+
+// VectorIndexEnabled reports whether an external vector index is configured.
+func (s *Service) VectorIndexEnabled() bool { return s.vectors != nil }
+
+// ReconcileVectors re-syncs finalized documents into the external index. It runs
+// from a background ticker and is safe to repeat: points are keyed by chunk id.
+func (s *Service) ReconcileVectors(ctx context.Context, limit int) (int, error) {
+	if s.vectors == nil {
+		return 0, nil
+	}
+	documents, err := s.store.FinalizedDocuments(ctx, limit)
+	if err != nil {
+		return 0, apperr.From(err)
+	}
+	synced := 0
+	for _, document := range documents {
+		if syncErr := s.SyncDocumentVectors(ctx, document.TenantID, document.ID); syncErr != nil {
+			s.log.Warn("could not reconcile document vectors", "documentId", document.ID, "error", syncErr.Error())
+			continue
+		}
+		synced++
+	}
+	return synced, nil
+}

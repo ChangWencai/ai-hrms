@@ -578,6 +578,22 @@ func (a *App) RunBackground(ctx context.Context) {
 	go func() {
 		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
 	}()
+	if a.Knowledge != nil && a.Knowledge.VectorIndexEnabled() {
+		go func() {
+			ticker := time.NewTicker(30 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if _, err := a.Knowledge.ReconcileVectors(ctx, 100); err != nil {
+						a.log.Warn("vector reconciliation failed", "error", err.Error())
+					}
+				}
+			}
+		}()
+	}
 	if a.Config.GRPCAddress != "" && a.Knowledge != nil {
 		knowledgeServer, err := grpcserver.NewKnowledgeServer(a.Knowledge)
 		if err != nil {

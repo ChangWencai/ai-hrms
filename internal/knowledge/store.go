@@ -308,3 +308,18 @@ func (s *Store) ChunksByDocument(ctx context.Context, tenantID, documentID uint6
 }
 
 var _ = time.Now
+
+// FinalizedDocuments lists finalized documents for index reconciliation. The
+// background job runs without a tenant scope, so callers must iterate rows and
+// pass each row's tenant to scoped operations.
+func (s *Store) FinalizedDocuments(ctx context.Context, limit int) ([]Document, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	var records []Document
+	if err := s.db.WithContext(ctx).Where("processing_status = ?", DocumentIndexed).
+		Order("updated_at ASC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list finalized documents")
+	}
+	return records, nil
+}

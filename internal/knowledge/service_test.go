@@ -377,3 +377,31 @@ func TestSyncDocumentVectorsFeedsExternalIndex(t *testing.T) {
 		t.Fatalf("idempotency broken: %d vs %d", len(again), len(hits))
 	}
 }
+func TestReconcileVectorsSyncsFinalizedDocuments(t *testing.T) {
+	service, _, ctx, _ := newTestService(t)
+	vectorIndex := lastVectorIndex
+	base, err := service.CreateBase(ctx, CreateBaseInput{Code: "policies", Name: "公司制度"})
+	if err != nil {
+		t.Fatalf("create base: %v", err)
+	}
+	baseID, _ := ids.Decode(ids.KnowledgeBase, base.KnowledgeBaseID)
+	uploadAndIndex(t, service, ctx, baseID, "年假制度", "员工每年享有带薪年假。")
+	synced, err := service.ReconcileVectors(ctx, 10)
+	if err != nil || synced != 1 {
+		t.Fatalf("reconcile = %d, %v", synced, err)
+	}
+	hits, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 5)
+	if len(hits) == 0 {
+		t.Fatal("reconcile did not populate the external index")
+	}
+	if _, err := service.ReconcileVectors(ctx, 10); err != nil {
+		t.Fatalf("second reconcile: %v", err)
+	}
+	again, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 100)
+	if len(again) != len(hits) {
+		t.Fatalf("idempotency broken: %d vs %d", len(again), len(hits))
+	}
+	if !service.VectorIndexEnabled() {
+		t.Fatal("vector index should be enabled in tests")
+	}
+}
