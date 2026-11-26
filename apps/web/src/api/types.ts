@@ -936,3 +936,15 @@ export interface JobOffer {
   createdAt: string
 }
 
+
+/** 评测运行记录 */
+export interface AiEvaluationRun {
+  runId: string
+  suiteCode: string
+  datasetVersion: string
+  modelCode: string
+  status: string
+  metrics?: { caseCount?: number; passRate?: number; averageScore?: number }
+  createdAt: string
+}
+

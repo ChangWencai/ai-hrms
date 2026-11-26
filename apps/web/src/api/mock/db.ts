@@ -161,6 +161,7 @@ export interface TenantDataset {
   performanceReviews?: PerformanceReview[]
   trainingCourses?: TrainingCourse[]
   trainingEnrollments?: TrainingEnrollment[]
+  aiEvaluations?: { runId: string; suiteCode: string; datasetVersion: string; modelCode: string; status: string; metrics?: { caseCount?: number; passRate?: number; averageScore?: number }; createdAt: string }[]
   aiGuardrails?: { eventId: string; runId?: string; eventType: string; policyCode: string; decision: string; summary?: string; createdAt: string }[]
   aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]
 }

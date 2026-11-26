@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 172,
+    "routesTotal": 174,
     "routesFromTable": 89,
-    "routesFromProse": 83,
+    "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -276,11 +276,39 @@
       ]
     },
     {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/evaluations",
+      "operationId": "listAiEvaluations",
+      "tag": "ai",
+      "summary": "查询评测运行",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
       "method": "POST",
       "path": "/v1/tenants/{tenantId}/ai/evaluations",
       "operationId": "recordAiEvaluation",
       "tag": "ai",
       "summary": "记录评测运行",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/ai/evaluations:run",
+      "operationId": "runAiEvaluation",
+      "tag": "ai",
+      "summary": "执行评测套件",
       "source": "prose",
       "domain": "其他",
       "idempotency": true,

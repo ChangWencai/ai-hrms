@@ -176,3 +176,35 @@ func (s *Service) EvaluateSuite(ctx context.Context, cases map[string]Evaluation
 	}
 	return results, nil
 }
+
+// ListEvaluations returns recent evaluation runs for the tenant.
+func (s *Service) ListEvaluations(ctx context.Context, limit int) ([]EvaluationRunView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var records []EvaluationRun
+	if err := s.store.DB().WithContext(ctx).Where("tenant_id = ?", actor.TenantID).
+		Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, apperr.Internal
+	}
+	views := make([]EvaluationRunView, 0, len(records))
+	for _, record := range records {
+		view := EvaluationRunView{
+			RunID: ids.Encode(ids.Run, record.ID), SuiteCode: record.SuiteCode,
+			DatasetVersion: record.DatasetVersion, ModelCode: record.ModelCode,
+			Status: record.Status, CreatedAt: record.CreatedAt,
+		}
+		if len(record.AggregateMetricsJSON) > 0 {
+			metrics := map[string]any{}
+			if decodeErr := json.Unmarshal(record.AggregateMetricsJSON, &metrics); decodeErr == nil {
+				view.Metrics = metrics
+			}
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}

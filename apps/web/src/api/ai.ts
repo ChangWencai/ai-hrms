@@ -8,6 +8,7 @@ import type {
   AiMemory,
   AiRun,
   AiRunEvent,
+  AiEvaluationRun,
   GuardrailEvent,
   AiRunSummary,
   CreateRunRequest,
@@ -167,4 +168,24 @@ export function submitFeedback(
 /** 查询护栏事件（工具越权拦截记录）。 */
 export function listGuardrails(tenantId: string, limit = 50): Promise<{ items: GuardrailEvent[] }> {
   return apiGet<{ items: GuardrailEvent[] }>(tenantPath(tenantId, '/ai/guardrails'), { params: { limit } })
+}
+
+/** 查询评测运行记录 */
+export function listEvaluations(tenantId: string, limit = 50): Promise<{ items: AiEvaluationRun[] }> {
+  return apiGet<{ items: AiEvaluationRun[] }>(tenantPath(tenantId, '/ai/evaluations'), { params: { limit } })
+}
+
+/** 执行评测套件并按期望工具命中情况评分 */
+export function runEvaluation(
+  tenantId: string,
+  body: {
+    suiteCode: string
+    datasetVersion: string
+    modelCode?: string
+    cases: Record<string, { query: string; expectedTools: string[] }>
+  },
+): Promise<AiEvaluationRun> {
+  return apiPost<AiEvaluationRun>(tenantPath(tenantId, '/ai/evaluations:run'), body, {
+    idempotencyKey: createIdempotencyKey(),
+  })
 }

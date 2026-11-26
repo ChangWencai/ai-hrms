@@ -468,3 +468,50 @@ func (h *Handlers) RecordEvaluation(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, view)
 }
+
+// ListEvaluations handles GET /v1/tenants/{tenantId}/ai/evaluations.
+func (h *Handlers) ListEvaluations(w http.ResponseWriter, r *http.Request) {
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			limit = parsed
+		}
+	}
+	items, err := h.service.ListEvaluations(r.Context(), limit)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type runEvaluationRequest struct {
+	SuiteCode      string                        `json:"suiteCode"`
+	DatasetVersion string                        `json:"datasetVersion"`
+	ModelCode      string                        `json:"modelCode"`
+	Cases          map[string]EvaluationCaseSpec `json:"cases"`
+}
+
+// RunEvaluation plans every case and records the scored run.
+func (h *Handlers) RunEvaluation(w http.ResponseWriter, r *http.Request) {
+	var body runEvaluationRequest
+	if err := httpx.DecodeJSON(r, &body); err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	scores, err := h.service.EvaluateSuite(r.Context(), body.Cases)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	modelCode := body.ModelCode
+	if modelCode == "" {
+		modelCode = "mock-planner-v1"
+	}
+	view, err := h.service.RecordEvaluation(r.Context(), body.SuiteCode, body.DatasetVersion, modelCode, scores)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}

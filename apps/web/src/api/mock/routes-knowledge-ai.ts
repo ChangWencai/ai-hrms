@@ -672,3 +672,40 @@ define('GET', '/v1/tenants/:tenantId/ai/guardrails', (ctx) => {
   const limit = Number(ctx.query.get('limit') ?? 50)
   return ok({ items: (tenant.dataset.aiGuardrails ?? []).slice(0, Number.isFinite(limit) ? limit : 50) })
 })
+
+define('GET', '/v1/tenants/:tenantId/ai/evaluations', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'ai.use')
+  const limit = Number(ctx.query.get('limit') ?? 50)
+  const items = (tenant.dataset.aiEvaluations ?? []).slice(0, Number.isFinite(limit) ? limit : 50)
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/ai/evaluations:run', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'ai.use')
+  const body = bodyOf<{ suiteCode?: string; datasetVersion?: string; modelCode?: string; cases?: Record<string, { query?: string; expectedTools?: string[] }> }>(ctx)
+  const cases = Object.entries(body.cases ?? {})
+  if (cases.length === 0) throw new MockProblem(422, 'VALIDATION_FAILED', '评测用例不能为空。')
+  let matched = 0
+  for (const [, spec] of cases) {
+    const expected = spec.expectedTools ?? []
+    const query = spec.query ?? ''
+    // Mirrors the mock planner:制度类问题检索知识库,余额类问题查询本人假期。
+    const planned = query.includes('制度') || query.includes('规定')
+      ? ['knowledge.search']
+      : ['attendance.leave_balance.get_self']
+    if (expected.every((code) => planned.includes(code))) matched += 1
+  }
+  const run = {
+    runId: createEntityId('eval'),
+    suiteCode: body.suiteCode ?? 'default',
+    datasetVersion: body.datasetVersion ?? 'v1',
+    modelCode: body.modelCode ?? 'mock-planner-v1',
+    status: 'completed',
+    metrics: { caseCount: cases.length, passRate: matched / cases.length, averageScore: matched / cases.length },
+    createdAt: nowIso(),
+  }
+  tenant.dataset.aiEvaluations = [run, ...(tenant.dataset.aiEvaluations ?? [])]
+  return created(run)
+})
