@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-concurrency smoke-idempotency fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-concurrency smoke-idempotency fmt test vet lint security check build clean web-install web-build web-test contracts-check
 
 init:
 	./scripts/init-env.sh .env
@@ -30,6 +30,10 @@ run-worker: up
 # End-to-end checks against a running gateway (source .env first).
 smoke:
 	set -a; . ./.env; set +a; python3 scripts/smoke/smoke.py
+
+# Deep business chains: recruitment→onboarding, payroll run/approve, performance review.
+smoke-business:
+	set -a; . ./.env; set +a; python3 scripts/smoke/business.py
 
 # Concurrency checks: optimistic locking and idempotent writes.
 smoke-concurrency:
