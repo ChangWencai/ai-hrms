@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 133,
+    "routesTotal": 144,
     "routesFromTable": 89,
-    "routesFromProse": 44,
+    "routesFromProse": 55,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -431,6 +431,76 @@
     },
     {
       "method": "GET",
+      "path": "/v1/tenants/{tenantId}/applications/{applicationId}",
+      "operationId": "getApplications",
+      "tag": "recruitment",
+      "summary": "查询申请",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/applications/{applicationId}/actions/advance",
+      "operationId": "postApplicationsActionsAdvance",
+      "tag": "recruitment",
+      "summary": "推进推进阶段",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/applications/{applicationId}/interviews",
+      "operationId": "getApplicationsInterviews",
+      "tag": "recruitment",
+      "summary": "查询面试",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/applications/{applicationId}/interviews",
+      "operationId": "postApplicationsInterviews",
+      "tag": "recruitment",
+      "summary": "创建面试",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/applications/{applicationId}/offers",
+      "operationId": "postApplicationsOffers",
+      "tag": "recruitment",
+      "summary": "创建Offer",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
       "path": "/v1/tenants/{tenantId}/attendance/policies",
       "operationId": "listAttendancePolicies",
       "tag": "attendance",
@@ -511,6 +581,20 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/candidates/{candidateId}",
+      "operationId": "getCandidates",
+      "tag": "recruitment",
+      "summary": "查询候选人",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {
@@ -693,6 +777,20 @@
       "ifMatch": false,
       "successStatuses": [
         204
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/interviews/{interviewId}/feedback",
+      "operationId": "postInterviewsFeedback",
+      "tag": "recruitment",
+      "summary": "提交面试评价",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {
@@ -1242,6 +1340,34 @@
       ]
     },
     {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/offers/{offerId}/actions/issue",
+      "operationId": "postOffersActionsIssue",
+      "tag": "recruitment",
+      "summary": "发放发放",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/offers/{offerId}/actions/respond",
+      "operationId": "postOffersActionsRespond",
+      "tag": "recruitment",
+      "summary": "登记答复登记答复",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
       "method": "GET",
       "path": "/v1/tenants/{tenantId}/onboarding-cases",
       "operationId": "listOnboardingCases",
@@ -1603,6 +1729,34 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/requisitions/{requisitionId}",
+      "operationId": "getRequisitions",
+      "tag": "recruitment",
+      "summary": "查询招聘需求",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/requisitions/{requisitionId}/actions/submit",
+      "operationId": "postRequisitionsActionsSubmit",
+      "tag": "recruitment",
+      "summary": "提交提交",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {

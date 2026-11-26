@@ -138,7 +138,7 @@ flowchart LR
 | 入职 | `GET/POST /onboarding-cases`、`GET/PATCH /onboarding-cases/{caseId}`、`POST /onboarding-cases/{caseId}:submit`、`POST /onboarding-cases/{caseId}:complete` | 创建、补充、提交和完成入职办理 |
 | 转正 | `GET/POST /probation-reviews`、`GET/PATCH /probation-reviews/{reviewId}`、`POST /probation-reviews/{reviewId}:submit`、`POST /probation-reviews/{reviewId}:complete` | 记录试用期评价、审批结果和生效决定 |
 | 离职 | `GET/POST /offboarding-cases`、`GET/PATCH /offboarding-cases/{caseId}`、`POST /offboarding-cases/{caseId}:submit`、`POST /offboarding-cases/{caseId}:complete` | 创建、提交和完成离职办理 |
-| 招聘 | `GET/POST /requisitions`、`GET/POST /candidates`、`GET/POST /applications` | 招聘需求、候选人及申请 |
+| 招聘 | `GET/POST /requisitions`、`GET /requisitions/{requisitionId}`、`POST /requisitions/{requisitionId}/actions/submit`、`GET/POST /candidates`、`GET /candidates/{candidateId}`、`GET/POST /applications`、`GET /applications/{applicationId}`、`POST /applications/{applicationId}/actions/advance`、`GET/POST /applications/{applicationId}/interviews`、`POST /interviews/{interviewId}/feedback`、`POST /applications/{applicationId}/offers`、`POST /offers/{offerId}/actions/issue`、`POST /offers/{offerId}/actions/respond` | 招聘需求与发布、候选人（联系方式加密）、申请阶段流转、面试与评价、Offer 发放与答复 |
 | 考勤 | `GET /attendance/records`、`GET /attendance/policies` | 考勤记录和适用规则查询 |
 | 假勤 | `GET /leave-accounts`、`GET /leave-applications`、`GET /leave-applications/{applicationId}`、`POST /leave-applications:preview`、`POST /leave-applications`、`POST /leave-applications/{applicationId}:withdraw`、`POST /leave-applications/{applicationId}:retry-workflow-start` | 余额、申请预览、提交、查询、撤回及授权的流程启动恢复 |
 | 薪酬 | `GET /payroll/periods`、`GET /payroll/payslips/{id}` | 授权范围内薪酬及本人工资单 |

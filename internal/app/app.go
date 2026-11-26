@@ -15,6 +15,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
+	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/notification"
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -74,6 +75,8 @@ type App struct {
 	NotificationHandlers *notification.Handlers
 	Analytics            *analytics.Service
 	AnalyticsHandlers    *analytics.Handlers
+	Recruitment          *recruitment.Service
+	RecruitmentHandlers  *recruitment.Handlers
 	DevMailer            *iam.DevMailer
 	consumersReady       bool
 	log                  *slog.Logger
@@ -375,6 +378,28 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.AnalyticsHandlers = analyticsHandlers
 
+	recruitmentStore, err := recruitment.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the recruitment store")
+	}
+	recruitmentService, err := recruitment.NewService(recruitment.Options{
+		Store:    recruitmentStore,
+		Cipher:   cipher,
+		Audit:    auditStore,
+		Identity: iamService,
+		Org:      orgService,
+		Log:      log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Recruitment = recruitmentService
+	recruitmentHandlers, err := recruitment.NewHandlers(recruitmentService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.RecruitmentHandlers = recruitmentHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -421,6 +446,7 @@ func models() []any {
 	result = append(result, knowledge.Models()...)
 	result = append(result, ai.Models()...)
 	result = append(result, notification.Models()...)
+	result = append(result, recruitment.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -624,6 +650,25 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Recruitment: requisitions, candidates, applications, interviews and offers.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/requisitions", a.RecruitmentHandlers.ListRequisitions),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/requisitions", a.RecruitmentHandlers.CreateRequisition),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/requisitions/:requisitionId", a.RecruitmentHandlers.GetRequisition),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/requisitions/:requisitionId/actions/submit", a.RecruitmentHandlers.SubmitRequisition),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/candidates", a.RecruitmentHandlers.ListCandidates),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/candidates", a.RecruitmentHandlers.CreateCandidate),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/candidates/:candidateId", a.RecruitmentHandlers.GetCandidate),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/applications", a.RecruitmentHandlers.ListApplications),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications", a.RecruitmentHandlers.CreateApplication),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/applications/:applicationId", a.RecruitmentHandlers.GetApplication),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications/:applicationId/actions/advance", a.RecruitmentHandlers.AdvanceApplication),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/applications/:applicationId/interviews", a.RecruitmentHandlers.ListInterviews),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications/:applicationId/interviews", a.RecruitmentHandlers.ScheduleInterview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/interviews/:interviewId/feedback", a.RecruitmentHandlers.SubmitInterviewFeedback),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications/:applicationId/offers", a.RecruitmentHandlers.CreateOffer),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/issue", a.RecruitmentHandlers.IssueOffer),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/respond", a.RecruitmentHandlers.RespondOffer),
 
 		// Analytics catalog and metric queries.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/analytics/catalog", a.AnalyticsHandlers.Catalog),
