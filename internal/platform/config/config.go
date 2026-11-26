@@ -26,6 +26,7 @@ const (
 // Config is the validated process configuration.
 type Config struct {
 	HTTPAddress            string
+	GRPCAddress            string
 	DBDriver               string
 	MySQLAddress           string
 	MySQLUser              string
@@ -130,6 +131,7 @@ func FromEnvironment(worker bool) (Config, error) {
 		PublicBaseURL: value("HR_PUBLIC_BASE_URL", "http://127.0.0.1:18080"),
 		CORSOrigins:   splitList(value("HR_CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173")),
 	}
+	cfg.GRPCAddress = value("HR_GRPC_ADDR", "")
 	cfg.MySQLPassword = os.Getenv("HR_API_PASSWORD")
 	if user == "hr_worker" {
 		cfg.MySQLPassword = os.Getenv("HR_WORKER_PASSWORD")

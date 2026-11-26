@@ -6,11 +6,13 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net"
 	"net/http"
 	"time"
 
 	"example.com/aihr/hrms/internal/ai"
 	"example.com/aihr/hrms/internal/analytics"
+	"example.com/aihr/hrms/internal/grpcserver"
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/hr/iam"
@@ -39,6 +41,7 @@ import (
 	"example.com/aihr/hrms/internal/workflow"
 	"github.com/nats-io/nats.go"
 	"github.com/zeromicro/go-zero/rest"
+	"google.golang.org/grpc"
 	"gorm.io/gorm"
 )
 
@@ -558,6 +561,30 @@ func (a *App) RunBackground(ctx context.Context) {
 	go func() {
 		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
 	}()
+	if a.Config.GRPCAddress != "" && a.Knowledge != nil {
+		knowledgeServer, err := grpcserver.NewKnowledgeServer(a.Knowledge)
+		if err != nil {
+			a.log.Error("could not initialise the grpc knowledge server", "error", err.Error())
+		} else {
+			listener, listenErr := net.Listen("tcp", a.Config.GRPCAddress)
+			if listenErr != nil {
+				a.log.Error("could not listen on the grpc address", "address", a.Config.GRPCAddress, "error", listenErr.Error())
+			} else {
+				server := grpc.NewServer(grpc.UnaryInterceptor(grpcserver.TenantInterceptor()))
+				knowledgeServer.Register(server)
+				go func() {
+					if serveErr := server.Serve(listener); serveErr != nil {
+						a.log.Error("grpc server stopped", "error", serveErr.Error())
+					}
+				}()
+				go func() {
+					<-ctx.Done()
+					server.GracefulStop()
+				}()
+				a.log.Info("grpc server listening", "address", a.Config.GRPCAddress)
+			}
+		}
+	}
 	if a.AI != nil {
 		go func() {
 			ticker := time.NewTicker(time.Second)
