@@ -462,3 +462,63 @@ func (h *Handlers) ListRecords(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+type submitOvertimeRequest struct {
+	EmploymentID     string `json:"employmentId"`
+	StartsAt         string `json:"startsAt"`
+	EndsAt           string `json:"endsAt"`
+	CompensationType string `json:"compensationType"`
+	Reason           string `json:"reason"`
+}
+
+// SubmitOvertime handles POST /v1/tenants/{tenantId}/overtime-applications.
+func (h *Handlers) SubmitOvertime(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[submitOvertimeRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID := uint64(0)
+	if trimmed := strings.TrimSpace(body.EmploymentID); trimmed != "" {
+		decoded, err := ids.Decode(ids.Employment, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	meta := RequestMeta{IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key"))}
+	view, err := h.service.SubmitOvertime(r.Context(), SubmitOvertimeInput{
+		EmploymentID: employmentID, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
+		CompensationType: body.CompensationType, Reason: body.Reason,
+	}, meta)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListOvertime handles GET /v1/tenants/{tenantId}/overtime-applications.
+func (h *Handlers) ListOvertime(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.ListOvertime(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// GetOvertime handles GET /v1/tenants/{tenantId}/overtime-applications/{applicationId}.
+func (h *Handlers) GetOvertime(w http.ResponseWriter, r *http.Request) {
+	applicationID, err := ids.Decode(ids.Overtime, httpx.PathParam(r, "applicationId"))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.NotFound)
+		return
+	}
+	view, err := h.service.GetOvertime(r.Context(), applicationID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}

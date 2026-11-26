@@ -24,8 +24,9 @@ import (
 
 // Event types emitted by the attendance domain.
 const (
-	EventLeaveSubmitted = "com.aihr.attendance.leave_application.submitted.v1"
-	EventLeaveWithdrawn = "com.aihr.attendance.leave_application.withdrawn.v1"
+	EventLeaveSubmitted    = "com.aihr.attendance.leave_application.submitted.v1"
+	EventOvertimeSubmitted = "com.aihr.attendance.overtime_application.submitted.v1"
+	EventLeaveWithdrawn    = "com.aihr.attendance.leave_application.withdrawn.v1"
 )
 
 // SubjectLeaveApplication is the workflow subject type for leave approvals.

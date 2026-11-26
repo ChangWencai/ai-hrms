@@ -5190,6 +5190,190 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/overtime-applications": {
+      "get": {
+        "tags": [
+          "leave"
+        ],
+        "summary": "查询加班申请",
+        "operationId": "listOvertimeApplications",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          },
+          {
+            "$ref": "#/components/parameters/cursor"
+          },
+          {
+            "$ref": "#/components/parameters/pageSize"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "leave"
+        ],
+        "summary": "提交加班申请并写入 Outbox 事件",
+        "operationId": "submitOvertimeApplication",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "Location": {
+                "$ref": "#/components/headers/Location"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OvertimeApplication"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OvertimeApplicationCreateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenantId}/overtime-applications/{applicationId}": {
+      "get": {
+        "tags": [
+          "leave"
+        ],
+        "summary": "查询加班申请详情",
+        "operationId": "getOvertimeApplication",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OvertimeApplication"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/leave-applications": {
       "get": {
         "tags": [
@@ -15343,6 +15527,123 @@
           "expectedBalanceVersion",
           "expectedPolicyVersion"
         ]
+      },
+      "OvertimeApplication": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "applicationId": {
+            "type": "string",
+            "description": "加班申请标识",
+            "minLength": 1
+          },
+          "applicationNo": {
+            "type": "string",
+            "description": "申请单号"
+          },
+          "employmentId": {
+            "type": "string",
+            "description": "用工关系标识",
+            "minLength": 1
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "加班开始时间(UTC)"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "加班结束时间(UTC)"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "申请时区"
+          },
+          "requestedMinutes": {
+            "type": "integer",
+            "description": "申请加班分钟数"
+          },
+          "approvedMinutes": {
+            "type": "integer",
+            "description": "审批通过的分钟数"
+          },
+          "compensationType": {
+            "type": "string",
+            "enum": [
+              "pay",
+              "time_off"
+            ],
+            "description": "补偿方式"
+          },
+          "reason": {
+            "type": "string",
+            "description": "加班原因"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "approved",
+              "rejected",
+              "withdrawn"
+            ],
+            "description": "申请状态"
+          },
+          "workflowInstanceId": {
+            "type": "string",
+            "description": "审批流程实例标识"
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "当前允许的操作"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "创建时间"
+          }
+        }
+      },
+      "OvertimeApplicationCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "startsAt",
+          "endsAt"
+        ],
+        "properties": {
+          "employmentId": {
+            "type": "string",
+            "description": "用工关系标识(员工本人提交时可省略)"
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "加班开始时间(RFC3339)"
+          },
+          "endsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "加班结束时间(RFC3339)"
+          },
+          "compensationType": {
+            "type": "string",
+            "enum": [
+              "pay",
+              "time_off"
+            ],
+            "description": "补偿方式"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "加班原因"
+          }
+        }
       },
       "LeaveApplication": {
         "type": "object",

@@ -436,8 +436,8 @@ func TestHTTPOrganizationAndEmployeeLifecycle(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("templates status = %d", status)
 	}
-	if len(templates["items"].([]any)) != 4 {
-		t.Fatalf("workflow templates = %d, want 4", len(templates["items"].([]any)))
+	if len(templates["items"].([]any)) != 5 {
+		t.Fatalf("workflow templates = %d, want 5", len(templates["items"].([]any)))
 	}
 
 	// Onboarding: the manager is the requester itself, so the independent

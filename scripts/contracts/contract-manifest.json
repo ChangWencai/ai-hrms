@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 174,
-    "routesFromTable": 89,
+    "routesTotal": 177,
+    "routesFromTable": 92,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2457,6 +2457,48 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/overtime-applications",
+      "operationId": "listOvertimeApplications",
+      "tag": "leave",
+      "summary": "查询加班申请",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/overtime-applications",
+      "operationId": "submitOvertimeApplication",
+      "tag": "leave",
+      "summary": "提交加班申请并写入 Outbox 事件",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/overtime-applications/{applicationId}",
+      "operationId": "getOvertimeApplication",
+      "tag": "leave",
+      "summary": "查询加班申请详情",
+      "source": "table",
+      "domain": "假勤",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     }
   ],

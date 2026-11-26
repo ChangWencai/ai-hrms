@@ -63,6 +63,9 @@ func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Env
 	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
 		return errors.New("workflow event payload is malformed")
 	}
+	if payload.SubjectType == SubjectOvertimeApplication {
+		return s.handleOvertimeWorkflowEvent(ctx, envelope, payload, eventKind)
+	}
 	if payload.SubjectType != SubjectLeaveApplication {
 		return nil
 	}
@@ -156,5 +159,52 @@ func (s *Service) SubscribeWorkflowEvents(ctx context.Context, broker messaging.
 	}
 	return broker.Subscribe(ctx, "hr.v1.>", WorkflowConsumerCode, WorkflowConsumerCode, func(ctx context.Context, message messaging.Message) error {
 		return s.HandleWorkflowEvent(ctx, boxes, message)
+	})
+}
+
+// handleOvertimeWorkflowEvent applies approval outcomes to overtime requests.
+func (s *Service) handleOvertimeWorkflowEvent(ctx context.Context, envelope messaging.Envelope, payload workflowEventPayload, eventKind string) error {
+	applicationID, err := ids.Decode(ids.Reference, payload.SubjectID)
+	if err != nil {
+		return errors.New("workflow event subject is malformed")
+	}
+	instanceID := uint64(0)
+	if payload.WorkflowInstanceID != "" {
+		if decoded, decodeErr := ids.Decode(ids.WorkflowInst, payload.WorkflowInstanceID); decodeErr == nil {
+			instanceID = decoded
+		}
+	}
+	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		application, loadErr := s.store.OvertimeByIDTx(tx, envelope.TenantID, applicationID)
+		if loadErr != nil {
+			return loadErr
+		}
+		switch eventKind {
+		case "started":
+			if application.Status != OvertimeSubmitted {
+				return nil
+			}
+			updates := map[string]any{"status": OvertimeSubmitted}
+			if instanceID != 0 {
+				updates["workflow_instance_id"] = instanceID
+			}
+			return s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, updates)
+		case "completed":
+			if application.Status == OvertimeApproved {
+				return nil
+			}
+			approved := application.RequestedMinutes
+			return s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, map[string]any{
+				"status": OvertimeApproved, "approved_minutes": approved,
+			})
+		case "rejected":
+			if application.Status == OvertimeRejected {
+				return nil
+			}
+			return s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, map[string]any{"status": OvertimeRejected})
+		case "cancelled":
+			return s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, map[string]any{"status": OvertimeWithdrawn})
+		}
+		return nil
 	})
 }

@@ -3,6 +3,7 @@ package attendance
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -502,4 +503,57 @@ func (s *Store) ledgerEntryByKey(db *gorm.DB, tenantID uint64, key string) (Leav
 // LedgerEntryByKeyTx checks the idempotency key inside a transaction.
 func (s *Store) LedgerEntryByKeyTx(tx *gorm.DB, tenantID uint64, key string) (LeaveLedgerEntry, bool, error) {
 	return s.ledgerEntryByKey(tx, tenantID, key)
+}
+
+// CreateOvertime inserts an overtime application.
+func (s *Store) CreateOvertime(tx *gorm.DB, record OvertimeApplication) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// OvertimeByID loads one overtime application.
+func (s *Store) OvertimeByID(ctx context.Context, tenantID, id uint64) (OvertimeApplication, error) {
+	var record OvertimeApplication
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return OvertimeApplication{}, apperr.NotFound
+	}
+	if err != nil {
+		return OvertimeApplication{}, errors.New("could not read overtime application")
+	}
+	return record, nil
+}
+
+// OvertimeApplications lists overtime applications filtered by status.
+func (s *Store) OvertimeApplications(ctx context.Context, tenantID uint64, status string, limit int) ([]OvertimeApplication, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if strings.TrimSpace(status) != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []OvertimeApplication
+	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list overtime applications")
+	}
+	return records, nil
+}
+
+// UpdateOvertime applies a partial update to an overtime application.
+func (s *Store) UpdateOvertime(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	return s.conn(tx).Model(&OvertimeApplication{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error
+}
+
+// OvertimeByIDTx loads one overtime application inside a caller transaction.
+func (s *Store) OvertimeByIDTx(tx *gorm.DB, tenantID, id uint64) (OvertimeApplication, error) {
+	var record OvertimeApplication
+	err := s.conn(tx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return OvertimeApplication{}, apperr.NotFound
+	}
+	if err != nil {
+		return OvertimeApplication{}, errors.New("could not read overtime application")
+	}
+	return record, nil
 }
