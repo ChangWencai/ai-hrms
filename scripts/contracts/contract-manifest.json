@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 112,
-    "routesFromTable": 110,
+    "routesTotal": 113,
+    "routesFromTable": 111,
     "routesFromProse": 2,
     "events": 15,
     "protoServices": 4,
@@ -43,6 +43,20 @@
       "operationId": "registerTenant",
       "tag": "tenant",
       "summary": "创建租户及首位所有者",
+      "source": "table",
+      "domain": "企业注册与认证",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/user-registrations",
+      "operationId": "registerUser",
+      "tag": "tenant",
+      "summary": "个人账号注册",
       "source": "table",
       "domain": "企业注册与认证",
       "idempotency": false,

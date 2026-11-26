@@ -122,7 +122,7 @@ flowchart LR
 | 域 | 方法与路径 | 用途 |
 |---|---|---|
 | 当前身份 | `GET /v1/session` | 查看当前用户与活动成员关系 |
-| 企业注册与认证 | `POST /v1/tenant-registrations`、`POST /v1/session/login`、`POST /v1/session/refresh`、`POST /v1/session/logout` | 创建租户及首位所有者、登录、刷新和退出 |
+| 企业注册与认证 | `POST /v1/tenant-registrations`、`POST /v1/user-registrations`、`POST /v1/session/login`、`POST /v1/session/refresh`、`POST /v1/session/logout` | 创建租户及首位所有者、个人开户、登录、刷新和退出 |
 | 身份验证 | `POST /v1/session/email-verifications`、`POST /v1/session/email-verifications:confirm` | 登录后验证并绑定受邀邮箱身份 |
 | 租户切换 | `POST /v1/session/tenant` | 切换并验证活动租户成员关系 |
 | 成员 | `GET /memberships`、`POST /invitations`、`POST /v1/invitations/{invitationId}:accept` | 查询成员、邀请并接受邀请 |
@@ -206,7 +206,7 @@ AI API 的完整 MVP 路由如下。它们都相对于 `/v1/tenants/{tenantId}`�
 
 邀请由租户管理员调用 `POST /v1/tenants/{tenantId}/invitations` 创建，提交收件邮箱、角色以及可选 `employeeId`。绑定员工档案时，IAM 服务通过 Employee RPC 验证员工处于可邀请状态、邮箱与档案工作邮箱相符，并且没有其他活动成员身份占用该员工。邀请令牌只存哈希，通过邮件发送给收件人。
 
-受邀人先用本人手机号注册或登录，再调用 `POST /v1/session/email-verifications` 请求对受邀邮箱发送一次性验证码，并用 `POST /v1/session/email-verifications:confirm` 验证后将邮箱绑定为该 User 的已验证身份。验证码只存哈希并设置短有效期。随后调用 `POST /v1/invitations/{invitationId}:accept`，提供邀请令牌。IAM 在一个本地事务内再次验证邀请状态、邮箱身份与 `email_lookup_hash` 一致、有效期和目标员工未被关联，建立 Tenant Membership 并绑定邀请中的 `employeeId`、授予邀请角色、标记邀请已接受。无 `employeeId` 的邀请建立不关联员工档案的外部成员。接受失败不产生部分成员或角色数据，邀请令牌不可重复使用。
+受邀人先调用 `POST /v1/user-registrations`（`displayName`、`phone`、`password`、`verificationCode`）用本人手机号注册个人账号，或直接登录已有账号；该接口只创建全局用户与手机凭据，不建立租户成员身份，因此返回体不含令牌。随后调用 `POST /v1/session/email-verifications` 请求对受邀邮箱发送一次性验证码，并用 `POST /v1/session/email-verifications:confirm` 验证后将邮箱绑定为该 User 的已验证身份。验证码只存哈希并设置短有效期。随后调用 `POST /v1/invitations/{invitationId}:accept`，提供邀请令牌。IAM 在一个本地事务内再次验证邀请状态、邮箱身份与 `email_lookup_hash` 一致、有效期和目标员工未被关联，建立 Tenant Membership 并绑定邀请中的 `employeeId`、授予邀请角色、标记邀请已接受。无 `employeeId` 的邀请建立不关联员工档案的外部成员。接受失败不产生部分成员或角色数据，邀请令牌不可重复使用。
 
 ### 3.2 假勤申请示例
 

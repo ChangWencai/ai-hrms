@@ -405,6 +405,7 @@ func (a *App) Routes() []rest.Route {
 	routes := []rest.Route{
 		// Public identity endpoints.
 		route(http.MethodPost, "/v1/tenant-registrations", handlers.Register),
+		route(http.MethodPost, "/v1/user-registrations", handlers.RegisterUser),
 		route(http.MethodPost, "/v1/session/phone-verifications", handlers.RequestPhoneVerification),
 		route(http.MethodPost, "/v1/session/login", handlers.Login),
 		route(http.MethodPost, "/v1/session/refresh", handlers.Refresh),

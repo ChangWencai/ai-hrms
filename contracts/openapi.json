@@ -226,6 +226,61 @@
         "security": []
       }
     },
+    "/v1/user-registrations": {
+      "post": {
+        "tags": [
+          "tenant"
+        ],
+        "summary": "个人账号注册",
+        "operationId": "registerUser",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UserRegistrationRequest"
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/session/login": {
       "post": {
         "tags": [
@@ -8488,6 +8543,66 @@
           "identityType",
           "user",
           "permissions"
+        ]
+      },
+      "UserRegistrationRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "姓名",
+            "minLength": 1,
+            "maxLength": 60
+          },
+          "phone": {
+            "type": "string",
+            "description": "手机号"
+          },
+          "password": {
+            "type": "string",
+            "description": "登录密码",
+            "minLength": 10
+          },
+          "verificationCode": {
+            "type": "string",
+            "description": "手机号验证码"
+          }
+        },
+        "required": [
+          "displayName",
+          "phone",
+          "password",
+          "verificationCode"
+        ]
+      },
+      "UserRegistrationResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "userId": {
+            "type": "string",
+            "description": "新建全局用户",
+            "minLength": 1
+          },
+          "displayName": {
+            "type": "string",
+            "description": "姓名"
+          },
+          "phoneMasked": {
+            "type": "string",
+            "description": "脱敏手机号"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "phoneMasked",
+          "createdAt"
         ]
       },
       "TenantRegistrationRequest": {
