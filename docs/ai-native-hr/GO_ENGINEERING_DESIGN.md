@@ -206,13 +206,13 @@ AI 工具已扩展：在既有制度检索、本人假期余额/预览/提交之
 
 以下内容在设计文档中有定义，但当前实现尚未覆盖，记录以便后续迭代：
 
-1. **内部 gRPC 服务**：契约已定义 4 个 proto（Employee/Attendance/Workflow/Knowledge，11 个 RPC），但尚未生成 Go stub 与实现；当前跨域访问通过进程内领域接口完成。
-2. **生产模型接入**：AI 运行时使用确定性 Mock 网关，尚未接入真实模型供应商；`model_providers`/`tenant_model_configs` 未使用。
-3. **向量检索**：RAG 使用密文片段的应用层词法匹配，未接入 Qdrant 向量召回与 Embedding 流水线；`knowledge_chunks.vector_ref` 为占位值。
-4. **对象存储**：文件走文件系统驱动，未接入 S3 兼容存储直传与预签名 URL。
-5. **AI 治理与计量**：`ai_usage_records`、`ai_feedback`、`ai_evaluation_*`、`ai_guardrail_events` 未实现。
-6. **通知偏好与渠道**：仅站内信，未实现渠道偏好与邮件/短信投递。
-7. **生产基础设施验证**：MySQL/Redis/NATS/Qdrant/S3 容器编排与生产 profile 启动、迁移执行需容器环境。
+1. **内部 gRPC 服务**：4 个 proto（Employee/Attendance/Workflow/Knowledge，11 RPC）已生成 stub 并实现服务端、身份拦截器与可选监听；生产仍需 mTLS 终止与 sidecar 注入约定。
+2. **生产模型接入**：OpenAI 兼容 Embedding 与 LLM 网关已实现并支持配置切换与失败降级（Mock），真实模型端到端联调需要外部 API Key。
+3. **向量检索**：片段向量在定稿时持久化，检索采用词法+向量混合评分；外部索引支持 Qdrant 驱动、幂等同步与后台对账，本地默认内嵌实现。
+4. **对象存储**：文件系统（默认）与 S3 兼容驱动（SigV4 无 SDK 依赖、支持预签名下载）均已实现，按凭据自动切换。
+5. **AI 治理与计量**：用量、反馈、护栏事件均已实现（含界面）；评测目前提供运行/用例记录与指标聚合，尚未提供自动评测执行器。
+6. **通知渠道**：基线库仅有 `notifications`（站内信），设计未定义渠道偏好/投递表；如需邮件/短信与偏好设置，需新增表结构与迁移。
+7. **生产基础设施验证**：MySQL/Redis/NATS/Qdrant/S3 容器编排、生产 profile 启动与迁移 0002–0008 执行需具备容器运行环境。
 8. **事件消费者归属**：worker 已接入 Outbox 中继，通知/分析消费注册在 API 进程内；生产需明确归属与分区策略。
 
 
