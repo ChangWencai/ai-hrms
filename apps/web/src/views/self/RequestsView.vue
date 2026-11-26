@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import * as leaveApi from '@/api/leave'
+import * as attendanceApi from '@/api/attendance'
 import { useSessionStore } from '@/stores/session'
 import { useCursorList } from '@/composables/useCursorList'
 import { formatDate } from '@/utils/format'
@@ -15,6 +16,12 @@ import type { LeaveApplication } from '@/api/types'
 const router = useRouter()
 const session = useSessionStore()
 const activeFilter = ref('')
+
+// 加班/出差/补卡申请与请假并列展示,共享同一状态筛选。
+const overtimeItems = ref<attendanceApi.OvertimeApplication[]>([])
+const tripItems = ref<attendanceApi.BusinessTripApplication[]>([])
+const adjustmentItems = ref<attendanceApi.AttendanceAdjustment[]>([])
+const otherLoading = ref(false)
 
 const tenantId = computed(() => session.tenantId ?? '')
 const filters = [
@@ -34,9 +41,27 @@ const list = useCursorList<LeaveApplication>({
     }),
 })
 
+async function loadOtherRequests(): Promise<void> {
+  if (!tenantId.value) return
+  otherLoading.value = true
+  try {
+    const status = activeFilter.value || undefined
+    const [overtime, trips, adjustments] = await Promise.all([
+      attendanceApi.listOvertime(tenantId.value, status),
+      attendanceApi.listBusinessTrips(tenantId.value, status),
+      attendanceApi.listAdjustments(tenantId.value, status),
+    ])
+    overtimeItems.value = overtime.items
+    tripItems.value = trips.items
+    adjustmentItems.value = adjustments.items
+  } finally {
+    otherLoading.value = false
+  }
+}
+
 async function reload(): Promise<void> {
   list.reset()
-  await list.loadFirst()
+  await Promise.all([list.loadFirst(), loadOtherRequests()])
 }
 
 function open(item: LeaveApplication): void {
@@ -55,6 +80,7 @@ onMounted(reload)
     <PageHeader title="我的申请" description="同一单据在此查看审批意见与办理结果。">
       <template #actions>
         <el-button type="primary" @click="router.push('/self/leave/new')">发起请假</el-button>
+        <el-button plain @click="router.push('/self/attendance-requests')">加班/出差/补卡</el-button>
       </template>
     </PageHeader>
 
@@ -85,6 +111,53 @@ onMounted(reload)
         </div>
       </article>
     </div>
+
+    <template v-if="overtimeItems.length > 0 || tripItems.length > 0 || adjustmentItems.length > 0">
+      <h3 class="section-title">加班 / 出差 / 补卡</h3>
+      <div class="request-cards" v-loading="otherLoading">
+        <article v-for="item in overtimeItems" :key="item.applicationId" class="card request-card">
+          <div class="request-head">
+            <div>
+              <strong class="request-title">加班 {{ (item.requestedMinutes / 60).toFixed(1) }} 小时</strong>
+              <p class="muted small">{{ item.applicationNo }}</p>
+            </div>
+            <el-tag :type="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'">
+              {{ item.status }}
+            </el-tag>
+          </div>
+          <p class="request-period">{{ formatDate(item.startsAt) }} 至 {{ formatDate(item.endsAt) }}</p>
+          <p class="muted small">补偿方式：{{ item.compensationType === 'time_off' ? '调休' : '加班费' }}</p>
+          <p class="muted small">理由：{{ item.reason || '—' }}</p>
+        </article>
+
+        <article v-for="item in tripItems" :key="item.applicationId" class="card request-card">
+          <div class="request-head">
+            <div>
+              <strong class="request-title">出差 {{ item.destination || '' }}</strong>
+              <p class="muted small">{{ item.applicationNo }}</p>
+            </div>
+            <el-tag :type="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'">
+              {{ item.status }}
+            </el-tag>
+          </div>
+          <p class="request-period">{{ formatDate(item.startsAt) }} 至 {{ formatDate(item.endsAt) }}</p>
+          <p class="muted small">事由：{{ item.purpose || '—' }}</p>
+        </article>
+
+        <article v-for="item in adjustmentItems" :key="item.adjustmentId" class="card request-card">
+          <div class="request-head">
+            <div>
+              <strong class="request-title">补卡 {{ item.requestedPunchType === 'in' ? '上班' : '下班' }}</strong>
+              <p class="muted small">{{ formatDate(item.requestedPunchAt) }}</p>
+            </div>
+            <el-tag :type="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'">
+              {{ item.status }}
+            </el-tag>
+          </div>
+          <p class="muted small">原因：{{ item.reason || '—' }}</p>
+        </article>
+      </div>
+    </template>
 
     <el-empty
       v-if="!list.loading.value && list.items.value.length === 0"

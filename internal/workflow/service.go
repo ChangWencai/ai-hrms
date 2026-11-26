@@ -260,6 +260,14 @@ func subjectTypeLabel(subjectType string) string {
 		return "转正评价"
 	case SubjectOffboardingCase:
 		return "离职办理"
+	case SubjectJobRequisition:
+		return "招聘需求"
+	case SubjectOvertimeApplication:
+		return "加班申请"
+	case SubjectBusinessTripApplication:
+		return "出差申请"
+	case SubjectAttendanceAdjustment:
+		return "补卡申请"
 	default:
 		return subjectType
 	}
