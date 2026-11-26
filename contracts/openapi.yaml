@@ -4573,6 +4573,81 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/PerformanceCycleCreateRequest"
+  /v1/tenants/{tenantId}/performance/cycles/{cycleId}/actions/open:
+    post:
+      tags: [performance]
+      summary: 开启开启
+      operationId: postPerformanceCyclesActionsOpen
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: cycleId
+          in: path
+          required: true
+          description: 周期标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/performance/cycles/{cycleId}/distribution:
+    get:
+      tags: [performance]
+      summary: 查询等级分布
+      operationId: getPerformanceCyclesDistribution
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: cycleId
+          in: path
+          required: true
+          description: 周期标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/performance/reviews:
     get:
       tags: [performance]
@@ -4646,6 +4721,233 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/PerformanceReviewCreateRequest"
+  /v1/tenants/{tenantId}/performance/reviews/{reviewId}:
+    get:
+      tags: [performance]
+      summary: 查询评价
+      operationId: getPerformanceReviews
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: reviewId
+          in: path
+          required: true
+          description: 评价标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/performance/reviews/{reviewId}/actions/acknowledge:
+    post:
+      tags: [performance]
+      summary: 确认确认
+      operationId: postPerformanceReviewsActionsAcknowledge
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: reviewId
+          in: path
+          required: true
+          description: 评价标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/performance/reviews/{reviewId}/actions/submit:
+    post:
+      tags: [performance]
+      summary: 提交提交
+      operationId: postPerformanceReviewsActionsSubmit
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: reviewId
+          in: path
+          required: true
+          description: 评价标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/performance/reviews/{reviewId}/goals:
+    post:
+      tags: [performance]
+      summary: 创建目标
+      operationId: postPerformanceReviewsGoals
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: reviewId
+          in: path
+          required: true
+          description: 评价标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/performance/templates:
+    get:
+      tags: [performance]
+      summary: 查询模板
+      operationId: getPerformanceTemplates
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [performance]
+      summary: 创建模板
+      operationId: postPerformanceTemplates
+      x-doc-source: API_DESIGN.md §3.1 资源路由表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/permissions:
     get:
       tags: [role]

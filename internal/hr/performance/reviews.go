@@ -1,0 +1,486 @@
+package performance
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"time"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/ids"
+	"gorm.io/gorm"
+)
+
+// ratingLevels are the accepted overall rating codes.
+var ratingLevels = map[string]string{"s": "S", "a": "A", "b": "B", "c": "C", "d": "D"}
+
+// CreateReviewInput creates one participant review.
+type CreateReviewInput struct {
+	CycleID              uint64
+	TemplateID           uint64
+	SubjectEmploymentID  uint64
+	ReviewerMembershipID uint64
+	ReviewType           string
+}
+
+// CreateReview creates a draft review for a participant.
+func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	cycle, err := s.store.CycleByID(ctx, actor.TenantID, input.CycleID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if cycle.Status != CycleOpen {
+		return ReviewView{}, apperr.InvalidState.WithDetail("只有进行中的绩效周期可以创建评价。")
+	}
+	template, err := s.store.TemplateByID(ctx, actor.TenantID, input.TemplateID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if template.Status != "active" {
+		return ReviewView{}, apperr.InvalidState.WithDetail("评价模板未启用。")
+	}
+	reviewType := strings.ToLower(strings.TrimSpace(input.ReviewType))
+	if reviewType == "" {
+		reviewType = ReviewManager
+	}
+	switch reviewType {
+	case ReviewSelf, ReviewManager, ReviewPeer:
+	default:
+		return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "reviewType", Code: "INVALID_TYPE", Message: "评价类型仅支持 self、manager 或 peer。"})
+	}
+	reviewerID := input.ReviewerMembershipID
+	if reviewerID == 0 {
+		reviewerID = actor.MembershipID
+	}
+	if reviewType == ReviewSelf {
+		selfIDs, selfErr := s.employment.SelfEmploymentIDs(ctx)
+		if selfErr != nil {
+			return ReviewView{}, apperr.From(selfErr)
+		}
+		owned := false
+		for _, employmentID := range selfIDs {
+			if employmentID == input.SubjectEmploymentID {
+				owned = true
+				break
+			}
+		}
+		if !owned {
+			return ReviewView{}, apperr.PermissionDenied.WithDetail("自评只能针对本人用工关系。")
+		}
+		reviewerID = actor.MembershipID
+	}
+	exists, err := s.store.ReviewExists(ctx, actor.TenantID, input.CycleID, input.SubjectEmploymentID, reviewerID, reviewType)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if exists {
+		return ReviewView{}, apperr.New(409, "PERFORMANCE_REVIEW_EXISTS", "Review exists", "该参与人在本周期已有同类型评价。")
+	}
+	id, err := s.store.NewID()
+	if err != nil {
+		return ReviewView{}, apperr.Internal
+	}
+	record := Review{
+		TenantID: actor.TenantID, ID: id, CycleID: input.CycleID, TemplateID: input.TemplateID,
+		SubjectEmploymentID: input.SubjectEmploymentID, ReviewerMembershipID: reviewerID,
+		ReviewType: reviewType, Status: ReviewDraft,
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if createErr := s.store.CreateReview(tx, record); createErr != nil {
+			return createErr
+		}
+		return s.recordAudit(ctx, tx, "performance.review.create", "performance_review", id)
+	})
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.GetReview(ctx, id)
+}
+
+// ListReviews lists reviews with filters.
+func (s *Service) ListReviews(ctx context.Context, cycleID, employmentID uint64, status string, selfOnly bool) ([]ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	reviewerID := uint64(0)
+	if selfOnly {
+		reviewerID = actor.MembershipID
+	}
+	records, err := s.store.Reviews(ctx, actor.TenantID, cycleID, employmentID, reviewerID, status, 100)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]ReviewView, 0, len(records))
+	for _, record := range records {
+		view, viewErr := s.reviewView(ctx, record)
+		if viewErr != nil {
+			return nil, viewErr
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+// GetReview loads one review with ratings and goals.
+func (s *Service) GetReview(ctx context.Context, reviewID uint64) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.reviewView(ctx, record)
+}
+
+func (s *Service) reviewView(ctx context.Context, record Review) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	template, err := s.store.TemplateByID(ctx, actor.TenantID, record.TemplateID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	sections, err := s.store.SectionsByTemplate(ctx, nil, actor.TenantID, record.TemplateID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	sectionByID := map[uint64]TemplateSection{}
+	for _, section := range sections {
+		sectionByID[section.ID] = section
+	}
+	ratings, err := s.store.RatingsByReview(ctx, actor.TenantID, record.ID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	ratingBySection := map[uint64]Rating{}
+	for _, rating := range ratings {
+		ratingBySection[rating.SectionID] = rating
+	}
+	ratingViews := make([]RatingView, 0, len(sections))
+	for _, section := range sections {
+		view := RatingView{
+			SectionID:   ids.Encode(ids.PerfSection, section.ID),
+			SectionCode: section.Code,
+			Title:       section.Title,
+		}
+		if rating, ok := ratingBySection[section.ID]; ok {
+			if value, decryptErr := s.cipher.DecryptString(rating.RatingCiphertext); decryptErr == nil {
+				view.Rating = value
+			}
+			if value, decryptErr := s.cipher.DecryptString(rating.CommentsCiphertext); decryptErr == nil {
+				view.Comments = value
+			}
+		}
+		ratingViews = append(ratingViews, view)
+	}
+	goals, err := s.store.GoalsByReview(ctx, nil, actor.TenantID, record.ID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	goalViews := make([]GoalView, 0, len(goals))
+	for _, goal := range goals {
+		view := GoalView{GoalID: ids.Encode(ids.PerfGoal, goal.ID), Title: goal.Title, Status: goal.Status}
+		view.Target = jsonText(goal.TargetJSON, "text")
+		view.Result = jsonText(goal.ResultJSON, "text")
+		goalViews = append(goalViews, view)
+	}
+	view := ReviewView{
+		ReviewID:             ids.Encode(ids.PerfReview, record.ID),
+		CycleID:              ids.Encode(ids.PerfCycle, record.CycleID),
+		TemplateID:           ids.Encode(ids.PerfTemplate, template.ID),
+		SubjectEmploymentID:  ids.Encode(ids.Employment, record.SubjectEmploymentID),
+		ReviewerMembershipID: ids.Encode(ids.Membership, record.ReviewerMembershipID),
+		ReviewType:           record.ReviewType,
+		Status:               record.Status,
+		Ratings:              ratingViews,
+		Goals:                goalViews,
+		SubmittedAt:          record.SubmittedAt,
+		AcknowledgedAt:       record.AcknowledgedAt,
+		AllowedActions:       []string{},
+		CreatedAt:            record.CreatedAt,
+	}
+	if value, decryptErr := s.cipher.DecryptString(record.OverallRatingCiphertext); decryptErr == nil {
+		view.OverallRating = value
+	}
+	if value, decryptErr := s.cipher.DecryptString(record.NarrativeCiphertext); decryptErr == nil {
+		view.Narrative = value
+	}
+	if record.Status == ReviewDraft && record.ReviewerMembershipID == actor.MembershipID {
+		view.AllowedActions = append(view.AllowedActions, "submit")
+	}
+	if record.Status == ReviewSubmitted {
+		view.AllowedActions = append(view.AllowedActions, "acknowledge")
+	}
+	if employments, listErr := s.employment.PayrollEmployments(ctx); listErr == nil {
+		for _, employment := range employments {
+			if employment.EmploymentID == record.SubjectEmploymentID {
+				view.SubjectName = employment.EmployeeName
+				break
+			}
+		}
+	}
+	return view, nil
+}
+
+func jsonText(payload []byte, key string) string {
+	if len(payload) == 0 {
+		return ""
+	}
+	var decoded map[string]any
+	if json.Unmarshal(payload, &decoded) != nil {
+		return ""
+	}
+	if value, ok := decoded[key].(string); ok {
+		return value
+	}
+	return ""
+}
+
+// SubmitReviewInput records ratings and the overall result.
+type SubmitReviewInput struct {
+	OverallRating string
+	Narrative     string
+	Ratings       []RatingInput
+}
+
+// RatingInput is one section rating submission.
+type RatingInput struct {
+	SectionID string
+	Rating    string
+	Comments  string
+}
+
+// SubmitReview stores ratings and submits the review.
+func (s *Service) SubmitReview(ctx context.Context, reviewID uint64, input SubmitReviewInput) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if record.Status != ReviewDraft {
+		return ReviewView{}, apperr.InvalidState.WithDetail("该评价已提交，不能重复提交。")
+	}
+	if record.ReviewerMembershipID != actor.MembershipID {
+		return ReviewView{}, apperr.PermissionDenied.WithDetail("只能提交本人负责的评价。")
+	}
+	overall := strings.TrimSpace(input.OverallRating)
+	normalized, ok := ratingLevels[strings.ToLower(overall)]
+	if !ok {
+		return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "overallRating", Code: "INVALID_RATING", Message: "总体等级仅支持 S、A、B、C 或 D。"})
+	}
+	if len(input.Ratings) == 0 {
+		return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "ratings", Code: "REQUIRED", Message: "至少提交一个维度评价。"})
+	}
+	sections, err := s.store.SectionsByTemplate(ctx, nil, actor.TenantID, record.TemplateID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	sectionByID := map[uint64]TemplateSection{}
+	for _, section := range sections {
+		sectionByID[section.ID] = section
+	}
+	type preparedRating struct {
+		sectionID uint64
+		cipher    []byte
+		comments  []byte
+	}
+	prepared := make([]preparedRating, 0, len(input.Ratings))
+	seen := map[uint64]struct{}{}
+	for _, rating := range input.Ratings {
+		sectionID, decodeErr := ids.Decode(ids.PerfSection, strings.TrimSpace(rating.SectionID))
+		if decodeErr != nil {
+			return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "ratings", Code: "INVALID_SECTION", Message: "评价维度标识格式不正确。"})
+		}
+		section, exists := sectionByID[sectionID]
+		if !exists {
+			return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "ratings", Code: "UNKNOWN_SECTION", Message: "评价维度不属于该模板。"})
+		}
+		if _, duplicate := seen[sectionID]; duplicate {
+			return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "ratings", Code: "DUPLICATE_SECTION", Message: "同一评价维度只能提交一次。"})
+		}
+		seen[sectionID] = struct{}{}
+		level := strings.ToUpper(strings.TrimSpace(rating.Rating))
+		if _, valid := ratingLevels[strings.ToLower(level)]; !valid {
+			return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "ratings", Code: "INVALID_RATING", Message: "维度评级仅支持 S、A、B、C 或 D：" + section.Title})
+		}
+		sealedRating, sealErr := s.cipher.EncryptString(level)
+		if sealErr != nil {
+			return ReviewView{}, apperr.Internal
+		}
+		var sealedComments []byte
+		if trimmed := strings.TrimSpace(rating.Comments); trimmed != "" {
+			sealedComments, sealErr = s.cipher.EncryptString(trimmed)
+			if sealErr != nil {
+				return ReviewView{}, apperr.Internal
+			}
+		}
+		prepared = append(prepared, preparedRating{sectionID: sectionID, cipher: sealedRating, comments: sealedComments})
+	}
+	sealedOverall, err := s.cipher.EncryptString(normalized)
+	if err != nil {
+		return ReviewView{}, apperr.Internal
+	}
+	var sealedNarrative []byte
+	if trimmed := strings.TrimSpace(input.Narrative); trimmed != "" {
+		sealedNarrative, err = s.cipher.EncryptString(trimmed)
+		if err != nil {
+			return ReviewView{}, apperr.Internal
+		}
+	}
+	now := s.now().UTC()
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, rating := range prepared {
+			ratingID, idErr := s.store.NewID()
+			if idErr != nil {
+				return idErr
+			}
+			if upsertErr := s.store.UpsertRating(tx, Rating{
+				TenantID: actor.TenantID, ID: ratingID, ReviewID: reviewID, SectionID: rating.sectionID,
+				RatingCiphertext: rating.cipher, CommentsCiphertext: rating.comments,
+			}); upsertErr != nil {
+				return upsertErr
+			}
+		}
+		if updateErr := s.store.UpdateReview(tx, actor.TenantID, reviewID, map[string]any{
+			"status": ReviewSubmitted, "overall_rating_ciphertext": sealedOverall,
+			"narrative_ciphertext": sealedNarrative, "submitted_at": now,
+		}); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "performance.review.submit", "performance_review", reviewID)
+	})
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.GetReview(ctx, reviewID)
+}
+
+// AcknowledgeReview records the subject's acknowledgement.
+func (s *Service) AcknowledgeReview(ctx context.Context, reviewID uint64) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if record.Status == ReviewAcknowledged {
+		return s.GetReview(ctx, reviewID)
+	}
+	if record.Status != ReviewSubmitted {
+		return ReviewView{}, apperr.InvalidState.WithDetail("只有已提交的评价可以确认。")
+	}
+	now := s.now().UTC()
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateReview(tx, actor.TenantID, reviewID, map[string]any{
+			"status": ReviewAcknowledged, "acknowledged_at": now,
+		}); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "performance.review.acknowledge", "performance_review", reviewID)
+	})
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.GetReview(ctx, reviewID)
+}
+
+// CycleDistribution returns rating distribution for a cycle.
+func (s *Service) CycleDistribution(ctx context.Context, cycleID uint64) (DistributionView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return DistributionView{}, err
+	}
+	if _, err := s.store.CycleByID(ctx, actor.TenantID, cycleID); err != nil {
+		return DistributionView{}, apperr.From(err)
+	}
+	reviews, err := s.store.ReviewsByCycle(ctx, actor.TenantID, cycleID)
+	if err != nil {
+		return DistributionView{}, apperr.From(err)
+	}
+	counts := map[string]int{"S": 0, "A": 0, "B": 0, "C": 0, "D": 0}
+	submitted := 0
+	for _, review := range reviews {
+		if review.Status == ReviewDraft {
+			continue
+		}
+		submitted++
+		rating, decryptErr := s.cipher.DecryptString(review.OverallRatingCiphertext)
+		if decryptErr != nil || rating == "" {
+			continue
+		}
+		counts[rating]++
+	}
+	return DistributionView{
+		CycleID: ids.Encode(ids.PerfCycle, cycleID),
+		Total:   len(reviews), Submitted: submitted, Counts: counts,
+	}, nil
+}
+
+// AddGoalInput adds a goal to a review.
+type AddGoalInput struct {
+	Title       string
+	Description string
+	Target      string
+}
+
+// AddGoal adds a goal to a draft review.
+func (s *Service) AddGoal(ctx context.Context, reviewID uint64, input AddGoalInput) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if record.Status != ReviewDraft {
+		return ReviewView{}, apperr.InvalidState.WithDetail("只有草稿状态的评价可以维护目标。")
+	}
+	title := strings.TrimSpace(input.Title)
+	if title == "" || len([]rune(title)) > 255 {
+		return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "title", Code: "INVALID_TITLE", Message: "目标标题不能为空且不超过 255 个字符。"})
+	}
+	goalID, err := s.store.NewID()
+	if err != nil {
+		return ReviewView{}, apperr.Internal
+	}
+	var description []byte
+	if trimmed := strings.TrimSpace(input.Description); trimmed != "" {
+		description, err = s.cipher.EncryptString(trimmed)
+		if err != nil {
+			return ReviewView{}, apperr.Internal
+		}
+	}
+	targetJSON := []byte("{}")
+	if trimmed := strings.TrimSpace(input.Target); trimmed != "" {
+		targetJSON, _ = json.Marshal(map[string]any{"text": trimmed})
+	}
+	goal := Goal{
+		TenantID: actor.TenantID, ID: goalID, ReviewID: reviewID, Title: title,
+		DescriptionCiphertext: description, TargetJSON: targetJSON, Status: GoalDraft,
+		SortOrder: uint16(time.Now().Unix() % 1000),
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if createErr := s.store.CreateGoal(tx, goal); createErr != nil {
+			return createErr
+		}
+		return s.recordAudit(ctx, tx, "performance.goal.create", "performance_goal", goalID)
+	})
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.GetReview(ctx, reviewID)
+}

@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 155,
+    "routesTotal": 163,
     "routesFromTable": 89,
-    "routesFromProse": 66,
+    "routesFromProse": 74,
     "events": 15,
     "protoServices": 4,
     "protoMethods": 11,
@@ -1676,6 +1676,34 @@
       ]
     },
     {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/cycles/{cycleId}/actions/open",
+      "operationId": "postPerformanceCyclesActionsOpen",
+      "tag": "performance",
+      "summary": "开启开启",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/performance/cycles/{cycleId}/distribution",
+      "operationId": "getPerformanceCyclesDistribution",
+      "tag": "performance",
+      "summary": "查询等级分布",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
       "method": "GET",
       "path": "/v1/tenants/{tenantId}/performance/reviews",
       "operationId": "listPerformanceReviews",
@@ -1697,6 +1725,90 @@
       "summary": "创建绩效评价",
       "source": "table",
       "domain": "绩效",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/performance/reviews/{reviewId}",
+      "operationId": "getPerformanceReviews",
+      "tag": "performance",
+      "summary": "查询评价",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/reviews/{reviewId}/actions/acknowledge",
+      "operationId": "postPerformanceReviewsActionsAcknowledge",
+      "tag": "performance",
+      "summary": "确认确认",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/reviews/{reviewId}/actions/submit",
+      "operationId": "postPerformanceReviewsActionsSubmit",
+      "tag": "performance",
+      "summary": "提交提交",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/reviews/{reviewId}/goals",
+      "operationId": "postPerformanceReviewsGoals",
+      "tag": "performance",
+      "summary": "创建目标",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/performance/templates",
+      "operationId": "getPerformanceTemplates",
+      "tag": "performance",
+      "summary": "查询模板",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/templates",
+      "operationId": "postPerformanceTemplates",
+      "tag": "performance",
+      "summary": "创建模板",
+      "source": "prose",
+      "domain": "其他",
       "idempotency": true,
       "ifMatch": false,
       "successStatuses": [

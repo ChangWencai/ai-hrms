@@ -16,6 +16,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
 	"example.com/aihr/hrms/internal/hr/payroll"
+	"example.com/aihr/hrms/internal/hr/performance"
 	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/notification"
@@ -80,6 +81,8 @@ type App struct {
 	RecruitmentHandlers  *recruitment.Handlers
 	Payroll              *payroll.Service
 	PayrollHandlers      *payroll.Handlers
+	Performance          *performance.Service
+	PerformanceHandlers  *performance.Handlers
 	DevMailer            *iam.DevMailer
 	consumersReady       bool
 	log                  *slog.Logger
@@ -424,6 +427,27 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.PayrollHandlers = payrollHandlers
 
+	performanceStore, err := performance.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, errors.New("could not initialize the performance store")
+	}
+	performanceService, err := performance.NewService(performance.Options{
+		Store:      performanceStore,
+		Cipher:     cipher,
+		Audit:      auditStore,
+		Employment: employeeService,
+		Log:        log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	application.Performance = performanceService
+	performanceHandlers, err := performance.NewHandlers(performanceService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.PerformanceHandlers = performanceHandlers
+
 	employeeHandlers, err := employee.NewHandlers(employeeService, iamService)
 	if err != nil {
 		return nil, err
@@ -472,6 +496,7 @@ func models() []any {
 	result = append(result, notification.Models()...)
 	result = append(result, recruitment.Models()...)
 	result = append(result, payroll.Models()...)
+	result = append(result, performance.Models()...)
 	result = append(result, audit.Models()...)
 	result = append(result, outbox.Models()...)
 	result = append(result, inbox.Models()...)
@@ -675,6 +700,20 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-applications/:applicationId", a.AttendanceHandlers.GetApplication),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/withdraw", a.AttendanceHandlers.Withdraw),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-applications/:applicationId/actions/retry-workflow-start", a.AttendanceHandlers.RetryWorkflow),
+
+		// Performance: cycles, templates, reviews, goals and distribution.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/cycles", a.PerformanceHandlers.ListCycles),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/cycles", a.PerformanceHandlers.CreateCycle),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/cycles/:cycleId/actions/open", a.PerformanceHandlers.OpenCycle),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/cycles/:cycleId/distribution", a.PerformanceHandlers.Distribution),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/templates", a.PerformanceHandlers.ListTemplates),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/templates", a.PerformanceHandlers.CreateTemplate),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/reviews", a.PerformanceHandlers.ListReviews),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews", a.PerformanceHandlers.CreateReview),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/reviews/:reviewId", a.PerformanceHandlers.GetReview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/actions/submit", a.PerformanceHandlers.SubmitReview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/actions/acknowledge", a.PerformanceHandlers.AcknowledgeReview),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/goals", a.PerformanceHandlers.AddGoal),
 
 		// Payroll: structures, compensation, periods, runs and payslips.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/payroll/pay-structures", a.PayrollHandlers.ListStructures),
