@@ -89,3 +89,27 @@ cd apps/web && pnpm install && pnpm dev
 | `GET /attendance/records` | 确未实现：当前考勤仅覆盖规则、假期类型、额度与请假，无打卡/考勤记录表 |
 
 因此真实缺口只剩 `attendance/records`，它需要新增考勤记录表与迁移，属独立范围。脚本的路径参数名归一化待完善，完善前保持建议模式（不加 `--strict`）。
+
+
+## 7. 收尾更新（第 66–68 轮）
+
+### 已补齐
+- **考勤打卡记录**：`attendance_punches` 模型、`GET /v1/tenants/{tenantId}/attendance/records`（按用工关系、日期范围、条数过滤），含服务测试与 HTTP 冒烟覆盖。
+- **部门/岗位详情**：`GET /departments/{departmentId}`、`GET /positions/{positionId}`。
+- **手机验证码接口**纳入契约：`POST /v1/session/phone-verifications`（202，含完整的 4xx/5xx 响应声明）。
+
+### 校验能力增强
+| 检查 | 命令 | 状态 |
+| --- | --- | --- |
+| 路由实现与契约逐条比对 | `make db-check`（含 `check-routes.mjs --strict`） | 170 / 170 操作，零差异 |
+| 库结构与迁移静态校验 | `make db-check` | 111 张基线表、7 个迁移、10 个新增列 |
+
+路径参数命名差异（`:taskId` / `:id`、`:payslipId` / `:id`）已在校验脚本中归一化，不再产生误报；该脚本以严格模式接入检查链路，防止后续契约漂移。
+
+### 契约规模
+172 个操作 / 134 条路径 / 27 个领域 / 15 个事件 / 4 个 proto，`make contracts-check` 42 项全部通过。
+
+### 仍未覆盖
+1. 容器化生产验证（MySQL/Redis/NATS/Qdrant/S3 编排、生产 profile、迁移执行）——需容器环境。
+2. 真实模型端到端联调——需外部 API Key（网关与配置已就绪）。
+3. 生产部署约定：gRPC mTLS 终止与 sidecar 注入、事件消费者归属与分区策略。
