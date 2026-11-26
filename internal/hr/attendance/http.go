@@ -651,3 +651,92 @@ func (h *Handlers) GetAdjustment(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+type createShiftRequest struct {
+	Code           string `json:"code"`
+	Name           string `json:"name"`
+	StartLocalTime string `json:"startLocalTime"`
+	EndLocalTime   string `json:"endLocalTime"`
+	BreakMinutes   uint16 `json:"breakMinutes"`
+	Timezone       string `json:"timezone"`
+}
+
+// CreateShift handles POST /v1/tenants/{tenantId}/shifts.
+func (h *Handlers) CreateShift(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[createShiftRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.CreateShift(r.Context(), CreateShiftInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListShifts handles GET /v1/tenants/{tenantId}/shifts.
+func (h *Handlers) ListShifts(w http.ResponseWriter, r *http.Request) {
+	items, err := h.service.ListShifts(r.Context(), r.URL.Query().Get("status"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type assignSchedulesRequest struct {
+	ShiftID       string   `json:"shiftId"`
+	EmploymentIDs []string `json:"employmentIds"`
+	FromDate      string   `json:"fromDate"`
+	ToDate        string   `json:"toDate"`
+}
+
+// AssignSchedules handles POST /v1/tenants/{tenantId}/shift-schedules.
+func (h *Handlers) AssignSchedules(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeBody[assignSchedulesRequest](w, r)
+	if !ok {
+		return
+	}
+	shiftID, err := ids.Decode(ids.Shift, strings.TrimSpace(body.ShiftID))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("shiftId 格式不正确。"))
+		return
+	}
+	employmentIDs := make([]uint64, 0, len(body.EmploymentIDs))
+	for _, encoded := range body.EmploymentIDs {
+		decoded, decodeErr := ids.Decode(ids.Employment, strings.TrimSpace(encoded))
+		if decodeErr != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentIds 含格式不正确的标识。"))
+			return
+		}
+		employmentIDs = append(employmentIDs, decoded)
+	}
+	views, err := h.service.AssignSchedules(r.Context(), AssignSchedulesInput{
+		ShiftID: shiftID, EmploymentIDs: employmentIDs, FromDate: body.FromDate, ToDate: body.ToDate,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"items": views})
+}
+
+// ListSchedules handles GET /v1/tenants/{tenantId}/shift-schedules.
+func (h *Handlers) ListSchedules(w http.ResponseWriter, r *http.Request) {
+	employmentID := uint64(0)
+	if trimmed := strings.TrimSpace(r.URL.Query().Get("employmentId")); trimmed != "" {
+		decoded, err := ids.Decode(ids.Employment, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	items, err := h.service.ListSchedules(r.Context(), employmentID, r.URL.Query().Get("from"), r.URL.Query().Get("to"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}

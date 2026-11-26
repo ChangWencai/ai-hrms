@@ -50,6 +50,8 @@ const (
 	Overtime        = "ot_"
 	BusinessTrip    = "bt_"
 	Adjustment      = "adj_"
+	Shift           = "shf_"
+	ShiftSchedule   = "sch_"
 	Agent           = "agent_"
 	AgentVersion    = "agv_"
 	Tool            = "tool_"

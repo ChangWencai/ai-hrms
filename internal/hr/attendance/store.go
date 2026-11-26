@@ -668,3 +668,67 @@ func (s *Store) UpdateAdjustment(tx *gorm.DB, tenantID, id uint64, updates map[s
 func (s *Store) CreatePunch(tx *gorm.DB, record Punch) error {
 	return s.conn(tx).Create(&record).Error
 }
+
+// CreateShift inserts a shift definition.
+func (s *Store) CreateShift(tx *gorm.DB, record Shift) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// ShiftByID loads one shift.
+func (s *Store) ShiftByID(ctx context.Context, tenantID, id uint64) (Shift, error) {
+	var record Shift
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Shift{}, apperr.NotFound
+	}
+	if err != nil {
+		return Shift{}, errors.New("could not read shift")
+	}
+	return record, nil
+}
+
+// Shifts lists shift definitions filtered by status.
+func (s *Store) Shifts(ctx context.Context, tenantID uint64, status string, limit int) ([]Shift, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if strings.TrimSpace(status) != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []Shift
+	if err := query.Order("code ASC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list shifts")
+	}
+	return records, nil
+}
+
+// UpsertSchedule inserts a schedule row, replacing the shift for an existing slot.
+func (s *Store) UpsertSchedule(tx *gorm.DB, record ShiftSchedule) error {
+	conn := s.conn(tx)
+	var existing ShiftSchedule
+	err := conn.Where("tenant_id = ? AND employment_id = ? AND work_date = ? AND schedule_slot = ?",
+		record.TenantID, record.EmploymentID, record.WorkDate, record.ScheduleSlot).First(&existing).Error
+	if err == nil {
+		return conn.Model(&ShiftSchedule{}).Where("tenant_id = ? AND id = ?", existing.TenantID, existing.ID).
+			Updates(map[string]any{"shift_id": record.ShiftID, "status": record.Status,
+				"assigned_by_membership_id": record.AssignedByMembershipID}).Error
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return errors.New("could not read shift schedule")
+	}
+	return conn.Create(&record).Error
+}
+
+// Schedules lists schedule rows for a date range.
+func (s *Store) Schedules(ctx context.Context, tenantID, employmentID uint64, fromDate, toExclusive time.Time) ([]ShiftSchedule, error) {
+	query := s.db.WithContext(ctx).Where("tenant_id = ? AND work_date >= ? AND work_date < ?", tenantID, fromDate, toExclusive)
+	if employmentID != 0 {
+		query = query.Where("employment_id = ?", employmentID)
+	}
+	var records []ShiftSchedule
+	if err := query.Order("work_date ASC").Limit(2000).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list shift schedules")
+	}
+	return records, nil
+}

@@ -5190,6 +5190,256 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/shifts": {
+      "get": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "查询班次",
+        "operationId": "listShifts",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "创建班次",
+        "operationId": "createShift",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Shift"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftCreateRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenantId}/shift-schedules": {
+      "get": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "查询排班",
+        "operationId": "listShiftSchedules",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/employmentId"
+          },
+          {
+            "$ref": "#/components/parameters/from"
+          },
+          {
+            "$ref": "#/components/parameters/to"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "attendance"
+        ],
+        "summary": "为员工批量排班",
+        "operationId": "assignShiftSchedules",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "已创建",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/ShiftSchedule"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShiftScheduleAssignRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/attendance-adjustments": {
       "get": {
         "tags": [
@@ -15895,6 +16145,167 @@
           "expectedBalanceVersion",
           "expectedPolicyVersion"
         ]
+      },
+      "Shift": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "shiftId": {
+            "type": "string",
+            "description": "班次标识",
+            "minLength": 1
+          },
+          "code": {
+            "type": "string",
+            "description": "班次代码"
+          },
+          "name": {
+            "type": "string",
+            "description": "班次名称"
+          },
+          "startLocalTime": {
+            "type": "string",
+            "description": "上班时间(HH:MM)"
+          },
+          "endLocalTime": {
+            "type": "string",
+            "description": "下班时间(HH:MM)"
+          },
+          "crossesMidnight": {
+            "type": "boolean",
+            "description": "是否跨天"
+          },
+          "breakMinutes": {
+            "type": "integer",
+            "description": "休息分钟数"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "班次时区"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ],
+            "description": "状态"
+          },
+          "workMinutes": {
+            "type": "integer",
+            "description": "扣除休息后的工作时长(分钟)"
+          }
+        }
+      },
+      "ShiftCreateRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "code",
+          "name",
+          "startLocalTime",
+          "endLocalTime"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "班次代码(租户内唯一)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "班次名称"
+          },
+          "startLocalTime": {
+            "type": "string",
+            "description": "上班时间(HH:MM,可带秒)"
+          },
+          "endLocalTime": {
+            "type": "string",
+            "description": "下班时间(HH:MM,可带秒)"
+          },
+          "breakMinutes": {
+            "type": "integer",
+            "description": "休息分钟数"
+          },
+          "timezone": {
+            "type": "string",
+            "description": "班次时区"
+          }
+        }
+      },
+      "ShiftSchedule": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "scheduleId": {
+            "type": "string",
+            "description": "排班标识",
+            "minLength": 1
+          },
+          "employmentId": {
+            "type": "string",
+            "description": "用工关系标识",
+            "minLength": 1
+          },
+          "shiftId": {
+            "type": "string",
+            "description": "班次标识",
+            "minLength": 1
+          },
+          "workDate": {
+            "type": "string",
+            "format": "date",
+            "description": "工作日期"
+          },
+          "slot": {
+            "type": "string",
+            "description": "排班时段"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "scheduled",
+              "cancelled"
+            ],
+            "description": "排班状态"
+          }
+        }
+      },
+      "ShiftScheduleAssignRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "shiftId",
+          "employmentIds",
+          "fromDate",
+          "toDate"
+        ],
+        "properties": {
+          "shiftId": {
+            "type": "string",
+            "description": "班次标识"
+          },
+          "employmentIds": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "string"
+            },
+            "description": "员工用工关系标识列表"
+          },
+          "fromDate": {
+            "type": "string",
+            "format": "date",
+            "description": "开始日期"
+          },
+          "toDate": {
+            "type": "string",
+            "format": "date",
+            "description": "结束日期(区间不超过 92 天)"
+          }
+        }
       },
       "AttendanceAdjustment": {
         "type": "object",
