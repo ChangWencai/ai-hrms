@@ -10,6 +10,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/blob"
+	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/secrets"
@@ -104,12 +105,17 @@ func newTestService(t *testing.T) (*Service, *Store, context.Context, *gorm.DB) 
 		memberships: map[uint64]struct{}{testMembershipID: {}, testOtherMember: {}},
 		roleSet:     map[uint64]struct{}{testRoleID: {}},
 	}
+	embeddingProvider, err := embedding.NewHashProvider(64, "local-hash")
+	if err != nil {
+		t.Fatalf("embedding: %v", err)
+	}
 	service, err := NewService(Options{
 		Store:      store,
 		Cipher:     cipher,
 		Blob:       blobStore,
 		Outbox:     outboxWriter,
 		Identity:   identity,
+		Embedding:  embeddingProvider,
 		Employment: stubEmployment{departmentID: testDepartmentID},
 		Org:        stubOrg{},
 	})

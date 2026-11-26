@@ -28,6 +28,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/auth"
 	"example.com/aihr/hrms/internal/platform/blob"
 	"example.com/aihr/hrms/internal/platform/config"
+	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/guard"
 	"example.com/aihr/hrms/internal/platform/httpx"
 	"example.com/aihr/hrms/internal/platform/idempotency"
@@ -302,6 +303,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, err
 	}
+	embeddingProvider, embedErr := embedding.NewHashProvider(cfg.Model.EmbeddingDim, cfg.Model.EmbeddingModel)
+	if embedErr != nil {
+		return nil, errors.New("could not initialise the embedding provider")
+	}
 	knowledgeStore, err := knowledge.NewStore(connections.DB, identifier.Next)
 	if err != nil {
 		return nil, errors.New("could not initialize the knowledge store")
@@ -313,6 +318,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Outbox:         outboxWriter,
 		Audit:          auditStore,
 		Identity:       iamService,
+		Embedding:      embeddingProvider,
 		Employment:     employeeService,
 		Org:            orgService,
 		UploadTTL:      cfg.ObjectStore.UploadTTL,

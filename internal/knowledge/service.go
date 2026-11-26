@@ -11,6 +11,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/blob"
+	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/secrets"
@@ -49,6 +50,7 @@ type Options struct {
 	Outbox         *outbox.Writer
 	Audit          *audit.Store
 	Identity       Identity
+	Embedding      embedding.Provider
 	Employment     EmploymentDirectory
 	Org            OrgDirectory
 	UploadTTL      time.Duration
@@ -64,6 +66,7 @@ type Service struct {
 	outbox         *outbox.Writer
 	audit          *audit.Store
 	identity       Identity
+	embedding      embedding.Provider
 	employment     EmploymentDirectory
 	org            OrgDirectory
 	uploadTTL      time.Duration
@@ -103,6 +106,7 @@ func NewService(options Options) (*Service, error) {
 		outbox:         options.Outbox,
 		audit:          options.Audit,
 		identity:       options.Identity,
+		embedding:      options.Embedding,
 		employment:     options.Employment,
 		org:            options.Org,
 		uploadTTL:      uploadTTL,

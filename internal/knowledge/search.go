@@ -9,6 +9,7 @@ import (
 	"unicode"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 )
 
@@ -261,6 +262,12 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse
 		text  string
 		score float64
 	}
+	var queryVector []float32
+	if s.embedding != nil {
+		if vector, embedErr := s.embedding.Embed(ctx, query); embedErr == nil {
+			queryVector = vector
+		}
+	}
 	ranked := make([]scored, 0, len(chunks))
 	for _, chunk := range chunks {
 		text, decryptErr := s.cipher.DecryptString(chunk.ChunkTextCiphertext)
@@ -268,6 +275,11 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse
 			continue
 		}
 		score := scoreChunk(text, terms)
+		if score > 0 && queryVector != nil && s.embedding != nil {
+			if chunkVector, embedErr := s.embedding.Embed(ctx, text); embedErr == nil {
+				score += 0.5 * embedding.Cosine(queryVector, chunkVector)
+			}
+		}
 		if score <= 0 {
 			continue
 		}
