@@ -448,3 +448,26 @@ func TestListGuardrailEventsDecryptsSummary(t *testing.T) {
 		t.Fatal("run id must be present")
 	}
 }
+func TestRecordEvaluationComputesMetrics(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	view, err := env.service.RecordEvaluation(env.ctx, "hr-faq", "v1", "mock-planner-v1", map[string]EvaluationCaseScore{
+		"case-1": {Matched: true, Score: 1},
+		"case-2": {Matched: false, Score: 0},
+	})
+	if err != nil {
+		t.Fatalf("record: %v", err)
+	}
+	if view.Status != "completed" || view.Metrics["caseCount"] != 2 {
+		t.Fatalf("view = %+v", view)
+	}
+	if view.Metrics["passRate"] != 0.5 {
+		t.Fatalf("pass rate = %v", view.Metrics["passRate"])
+	}
+	var cases int64
+	if err := env.db.Model(&EvaluationCase{}).Where("tenant_id = ?", testTenantID).Count(&cases).Error; err != nil || cases != 2 {
+		t.Fatalf("cases = %d, %v", cases, err)
+	}
+	if _, err := env.service.RecordEvaluation(env.ctx, "hr-faq", "v1", "m", nil); err == nil {
+		t.Fatal("empty cases must be rejected")
+	}
+}
