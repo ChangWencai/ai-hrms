@@ -1,0 +1,153 @@
+package ai
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// OpenAIGatewayConfig configures an OpenAI-compatible chat completion gateway.
+type OpenAIGatewayConfig struct {
+	BaseURL    string
+	APIKey     string
+	Model      string
+	Timeout    time.Duration
+	HTTPClient *http.Client
+}
+
+// OpenAIGateway plans tool calls through a chat completion model. The model must
+// answer with a JSON object `{"toolCalls":[{"code":"...","arguments":{}}],"notes":"..."}`
+// and unknown tool codes are dropped so the runtime only executes registered
+// tools; the runtime still enforces permissions.
+type OpenAIGateway struct {
+	baseURL string
+	apiKey  string
+	model   string
+	timeout time.Duration
+	client  *http.Client
+}
+
+// NewOpenAIGateway builds the chat completion gateway.
+func NewOpenAIGateway(config OpenAIGatewayConfig) (*OpenAIGateway, error) {
+	baseURL := strings.TrimRight(strings.TrimSpace(config.BaseURL), "/")
+	model := strings.TrimSpace(config.Model)
+	if baseURL == "" || model == "" {
+		return nil, errors.New("model base URL and name are required")
+	}
+	timeout := config.Timeout
+	if timeout <= 0 {
+		timeout = 30 * time.Second
+	}
+	client := config.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: timeout}
+	}
+	return &OpenAIGateway{baseURL: baseURL, apiKey: config.APIKey, model: model, timeout: timeout, client: client}, nil
+}
+
+// Plan asks the model for tool calls and answer notes.
+func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResponse, error) {
+	callCtx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
+	payload, err := json.Marshal(map[string]any{
+		"model": g.model,
+		"messages": []map[string]string{
+			{"role": "system", "content": systemPrompt(request.Tools)},
+			{"role": "user", "content": userPrompt(request)},
+		},
+		"temperature":     0,
+		"response_format": map[string]string{"type": "json_object"},
+	})
+	if err != nil {
+		return PlanResponse{}, err
+	}
+	httpRequest, err := http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+"/chat/completions", bytes.NewReader(payload))
+	if err != nil {
+		return PlanResponse{}, err
+	}
+	httpRequest.Header.Set("Content-Type", "application/json")
+	if g.apiKey != "" {
+		httpRequest.Header.Set("Authorization", "Bearer "+g.apiKey)
+	}
+	response, err := g.client.Do(httpRequest)
+	if err != nil {
+		return PlanResponse{}, errors.New("model gateway is unavailable")
+	}
+	defer func() { _ = response.Body.Close() }()
+	body, _ := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+	if response.StatusCode < 200 || response.StatusCode > 299 {
+		return PlanResponse{}, errors.New("model gateway rejected the request")
+	}
+	var completion struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(body, &completion); err != nil || len(completion.Choices) == 0 {
+		return PlanResponse{}, errors.New("model gateway returned an invalid payload")
+	}
+	return parsePlan(completion.Choices[0].Message.Content, request.Tools)
+}
+
+// parsePlan decodes the model JSON and keeps only registered tool codes.
+func parsePlan(content string, tools []ToolSpec) (PlanResponse, error) {
+	var decoded struct {
+		ToolCalls []struct {
+			Code      string         `json:"code"`
+			Arguments map[string]any `json:"arguments"`
+		} `json:"toolCalls"`
+		Notes string `json:"notes"`
+	}
+	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(content), "```"), "```"))
+	if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil {
+		return PlanResponse{}, errors.New("model returned non-JSON plan")
+	}
+	allowed := make(map[string]struct{}, len(tools))
+	for _, tool := range tools {
+		allowed[tool.Code] = struct{}{}
+	}
+	plan := PlanResponse{Notes: strings.TrimSpace(decoded.Notes)}
+	for _, call := range decoded.ToolCalls {
+		code := strings.TrimSpace(call.Code)
+		if _, ok := allowed[code]; !ok {
+			continue
+		}
+		if call.Arguments == nil {
+			call.Arguments = map[string]any{}
+		}
+		plan.ToolCalls = append(plan.ToolCalls, ToolCall{Code: code, Arguments: call.Arguments})
+	}
+	return plan, nil
+}
+
+func systemPrompt(tools []ToolSpec) string {
+	codes := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		codes = append(codes, tool.Code)
+	}
+	return "你是企业 HR 助手。只依据工具结果回答，不得编造制度或数字。" +
+		"可用工具：" + strings.Join(codes, ", ") +
+		"。请仅输出 JSON：{\"toolCalls\":[{\"code\":\"工具码\",\"arguments\":{}}],\"notes\":\"给用户的简要说明\"}。"
+}
+
+func userPrompt(request PlanRequest) string {
+	var builder strings.Builder
+	builder.WriteString("用户问题：")
+	builder.WriteString(request.Query)
+	if len(request.Memories) > 0 {
+		builder.WriteString("\n已知偏好：")
+		builder.WriteString(strings.Join(request.Memories, "；"))
+	}
+	if len(request.Evidence) > 0 {
+		builder.WriteString("\n可引用证据：")
+		builder.WriteString(strings.Join(request.Evidence, "；"))
+	}
+	return builder.String()
+}
