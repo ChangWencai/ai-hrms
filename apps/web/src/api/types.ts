@@ -1025,3 +1025,37 @@ export interface AttendancePolicy {
   versions: AttendancePolicyVersion[]
 }
 
+
+/** 薪资结构 */
+export interface PayStructure {
+  structureId: string
+  code: string
+  name: string
+  versionNo: number
+  status: string
+  effectiveFrom?: string
+  effectiveTo?: string
+  createdAt: string
+}
+
+/** 薪酬构成项 */
+export interface CompensationComponent {
+  code: string
+  name: string
+  type: string
+  amount: string
+}
+
+/** 员工薪酬档案 */
+export interface CompensationRecord {
+  compensationId: string
+  employmentId: string
+  structureId: string
+  components: CompensationComponent[]
+  currency: string
+  validFrom: string
+  validTo?: string
+  status: string
+  createdAt: string
+}
+

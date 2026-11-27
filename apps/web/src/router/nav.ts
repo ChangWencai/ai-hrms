@@ -47,6 +47,10 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       to: base + '/payroll',
       capability: 'payroll.record.read',
       icon: 'wallet',
+      children: [
+        { label: '工资单', to: base + '/payroll', capability: 'payroll.record.read' },
+        { label: '薪酬配置', to: base + '/payroll/config', capability: 'payroll.manage' },
+      ],
     },
     {
       label: '绩效',

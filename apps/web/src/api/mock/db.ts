@@ -168,6 +168,8 @@ export interface TenantDataset {
   legalEntities?: { id: string; code: string; name: string; countryCode: string; status: string }[]
   jobLevels?: { id: string; code: string; name: string; rankOrder: number; status: string }[]
   leaveTypeConfigs?: { leaveTypeId: string; code: string; name: string; unitCode: string; paid: boolean; status: string; createdAt: string; updatedAt: string }[]
+  payStructures?: { structureId: string; code: string; name: string; versionNo: number; status: string; effectiveFrom?: string; createdAt: string }[]
+  compensationRecords?: { compensationId: string; employmentId: string; structureId: string; components: unknown[]; currency: string; validFrom: string; status: string; createdAt: string }[]
   attendancePolicies?: { policyId: string; code: string; name: string; status: string; currentVersion?: Record<string, unknown>; versions?: Record<string, unknown>[] }[]
   aiToolInvocations?: { invocationId: string; toolCode: string; permissionCode: string; permissionDecision: string; riskLevel: string; status: string; errorCode?: string; createdAt: string }[]
   aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]

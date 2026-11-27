@@ -1,6 +1,6 @@
 import { apiGet, apiPost, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
-import type { PayrollPeriod, PayrollRun, Payslip } from './types'
+import type { PayrollPeriod, PayrollRun, Payslip, CompensationComponent, CompensationRecord, PayStructure } from './types'
 
 export function listPayrollPeriods(tenantId: string): Promise<{ items: PayrollPeriod[] }> {
   return apiGet<{ items: PayrollPeriod[] }>(tenantPath(tenantId, '/payroll/periods'))
@@ -33,3 +33,48 @@ export function approvePayrollRun(tenantId: string, runId: string): Promise<Payr
 export function listPayslips(tenantId: string): Promise<{ items: Payslip[] }> {
   return apiGet<{ items: Payslip[] }>(tenantPath(tenantId, '/payroll/payslips'))
 }
+
+/** 薪资结构列表 */
+export function listPayStructures(tenantId: string): Promise<{ items: PayStructure[] }> {
+  return apiGet<{ items: PayStructure[] }>(tenantPath(tenantId, '/payroll/pay-structures'))
+}
+
+/** 新建薪资结构(草稿) */
+export function createPayStructure(
+  tenantId: string,
+  body: { code: string; name: string; effectiveFrom: string },
+): Promise<PayStructure> {
+  return apiPost<PayStructure>(tenantPath(tenantId, '/payroll/pay-structures'), body)
+}
+
+/** 启用薪资结构 */
+export function activatePayStructure(tenantId: string, structureId: string): Promise<PayStructure> {
+  return apiPost<PayStructure>(
+    tenantPath(tenantId, '/payroll/pay-structures/' + encodeURIComponent(structureId) + '/actions/activate'),
+  )
+}
+
+/** 薪酬档案列表 */
+export function listCompensationRecords(
+  tenantId: string,
+  employmentId?: string,
+): Promise<{ items: CompensationRecord[] }> {
+  const query = employmentId ? '?employmentId=' + encodeURIComponent(employmentId) : ''
+  return apiGet<{ items: CompensationRecord[] }>(tenantPath(tenantId, '/payroll/compensation-records') + query)
+}
+
+/** 新建薪酬档案 */
+export function createCompensationRecord(
+  tenantId: string,
+  body: {
+    employmentId: string
+    structureId: string
+    components: CompensationComponent[]
+    currency: string
+    validFrom: string
+    changeReason?: string
+  },
+): Promise<CompensationRecord> {
+  return apiPost<CompensationRecord>(tenantPath(tenantId, '/payroll/compensation-records'), body)
+}
+

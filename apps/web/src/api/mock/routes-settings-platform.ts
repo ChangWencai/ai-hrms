@@ -370,3 +370,61 @@ define('POST', '/v1/tenants/:tenantId/attendance/policies/:policyId/versions', (
   return created(policy)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/payroll/pay-structures', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  return ok({ items: tenant.dataset.payStructures ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/payroll/pay-structures', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  const body = (ctx.body ?? {}) as { code?: string; name?: string; effectiveFrom?: string }
+  const record = {
+    structureId: createEntityId('ps'),
+    code: String(body.code ?? ''),
+    name: String(body.name ?? ''),
+    versionNo: 1,
+    status: 'draft',
+    effectiveFrom: body.effectiveFrom ? String(body.effectiveFrom) : undefined,
+    createdAt: new Date().toISOString(),
+  }
+  tenant.dataset.payStructures = [...(tenant.dataset.payStructures ?? []), record]
+  return created(record)
+})
+
+define('POST', '/v1/tenants/:tenantId/payroll/pay-structures/:structureId/actions/activate', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  const list = tenant.dataset.payStructures ?? []
+  const target = list.find((item) => item.structureId === ctx.params.structureId)
+  if (!target) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '薪资结构不存在。')
+  target.status = 'active'
+  return ok(target)
+})
+
+define('GET', '/v1/tenants/:tenantId/payroll/compensation-records', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  return ok({ items: tenant.dataset.compensationRecords ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/payroll/compensation-records', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const record = {
+    compensationId: createEntityId('comp'),
+    employmentId: String(body.employmentId ?? ''),
+    structureId: String(body.structureId ?? ''),
+    components: (body.components as unknown[]) ?? [],
+    currency: String(body.currency ?? 'CNY'),
+    validFrom: String(body.validFrom ?? new Date().toISOString().slice(0, 10)),
+    status: 'active',
+    createdAt: new Date().toISOString(),
+  }
+  tenant.dataset.compensationRecords = [...(tenant.dataset.compensationRecords ?? []), record]
+  return created(record)
+})
+
