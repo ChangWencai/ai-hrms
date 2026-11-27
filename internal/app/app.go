@@ -1134,6 +1134,8 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/instances/:instanceId/actions", a.WorkflowHandlers.ListInstanceActions),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/tasks/:taskId/actions/act", a.WorkflowHandlers.ActOnTask),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/templates", a.WorkflowHandlers.ListTemplates),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/templates/:templateCode", a.WorkflowHandlers.GetTemplate),
+		tenant(http.MethodPut, "/v1/tenants/:tenantId/workflows/templates/:templateCode", a.WorkflowHandlers.ConfigureTemplate),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/instances/actions/retry-start", a.WorkflowHandlers.RetryStart),
 
 		// Platform operations.

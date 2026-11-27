@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -432,4 +434,152 @@ func actionLabel(code string) string {
 	default:
 		return code
 	}
+}
+
+// WorkflowTemplateView exposes one tenant's approval template.
+type WorkflowTemplateView struct {
+	TemplateCode   string           `json:"templateCode"`
+	Name           string           `json:"name"`
+	VersionNo      uint32           `json:"versionNo"`
+	Nodes          []NodeDefinition `json:"nodes"`
+	AllowedActions []string         `json:"allowedActions"`
+}
+
+// ConfigureTemplateNodeInput describes one configured node.
+type ConfigureTemplateNodeInput struct {
+	Code           string
+	Name           string
+	AssigneeType   string
+	PermissionCode string
+	MembershipID   string
+	DueInHours     uint32
+}
+
+// WorkflowTemplateDetail loads a tenant's active template with its nodes.
+func (s *Service) WorkflowTemplateDetail(ctx context.Context, templateCode string) (WorkflowTemplateView, error) {
+	actor, err := tenant.FromContext(ctx)
+	if err != nil {
+		return WorkflowTemplateView{}, err
+	}
+	code := strings.TrimSpace(templateCode)
+	if code == "" {
+		return WorkflowTemplateView{}, apperr.Validation(apperr.FieldError{Field: "templateCode", Code: "REQUIRED", Message: "模板编码不能为空。"})
+	}
+	definition, err := s.store.DefinitionByCode(ctx, actor.TenantID, code)
+	if err != nil {
+		return WorkflowTemplateView{}, apperr.From(err)
+	}
+	version, err := s.store.LatestPublishedVersion(ctx, actor.TenantID, definition.ID)
+	if err != nil {
+		return WorkflowTemplateView{}, apperr.From(err)
+	}
+	var template TemplateDefinition
+	if unmarshalErr := json.Unmarshal(version.DefinitionJSON, &template); unmarshalErr != nil {
+		return WorkflowTemplateView{}, apperr.Internal
+	}
+	return WorkflowTemplateView{
+		TemplateCode:   definition.Code,
+		Name:           definition.Name,
+		VersionNo:      version.VersionNo,
+		Nodes:          template.Nodes,
+		AllowedActions: []string{"configure"},
+	}, nil
+}
+
+// ConfigureWorkflowTemplate publishes a new template version with the given
+// node assignees and approval order (PRD 首版要求:管理员配置节点负责人和审批顺序).
+//
+// 已发布版本不可变,因此配置以「新增版本」的方式生效:运行中的实例继续使用
+// 旧版本,新发起的审批才使用新配置。
+func (s *Service) ConfigureWorkflowTemplate(ctx context.Context, templateCode string, nodes []ConfigureTemplateNodeInput) (WorkflowTemplateView, error) {
+	actor, err := tenant.FromContext(ctx)
+	if err != nil {
+		return WorkflowTemplateView{}, err
+	}
+	code := strings.TrimSpace(templateCode)
+	if code == "" {
+		return WorkflowTemplateView{}, apperr.Validation(apperr.FieldError{Field: "templateCode", Code: "REQUIRED", Message: "模板编码不能为空。"})
+	}
+	if len(nodes) == 0 {
+		return WorkflowTemplateView{}, apperr.Validation(apperr.FieldError{Field: "nodes", Code: "REQUIRED", Message: "审批节点不能为空。"})
+	}
+	definition, err := s.store.DefinitionByCode(ctx, actor.TenantID, code)
+	if err != nil {
+		return WorkflowTemplateView{}, apperr.From(err)
+	}
+	configured := make([]NodeDefinition, 0, len(nodes))
+	for index, node := range nodes {
+		configured = append(configured, builtinNodeFromInput(node, index))
+	}
+	template := TemplateDefinition{Type: "sequential", Nodes: configured}
+	if validateErr := template.Validate(); validateErr != nil {
+		return WorkflowTemplateView{}, apperr.Validation(apperr.FieldError{Field: "nodes", Code: "INVALID_NODES", Message: "审批节点配置不合法:" + validateErr.Error()})
+	}
+	payload, marshalErr := json.Marshal(template)
+	if marshalErr != nil {
+		return WorkflowTemplateView{}, apperr.Internal
+	}
+	now := s.now().UTC()
+	err = s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		versionNo, maxErr := s.store.MaxVersionNo(tx, actor.TenantID, definition.ID)
+		if maxErr != nil {
+			return maxErr
+		}
+		versionID, idErr := s.store.NewID()
+		if idErr != nil {
+			return idErr
+		}
+		if createErr := s.store.CreateVersion(tx, Version{
+			TenantID:              actor.TenantID,
+			ID:                    versionID,
+			WorkflowDefinitionID:  definition.ID,
+			VersionNo:             versionNo + 1,
+			DefinitionJSON:        payload,
+			PublishedAt:           &now,
+			CreatedByMembershipID: actor.MembershipID,
+		}); createErr != nil {
+			return createErr
+		}
+		return s.recordTemplateAudit(ctx, tx, definition.ID)
+	})
+	if err != nil {
+		return WorkflowTemplateView{}, apperr.From(err)
+	}
+	return s.WorkflowTemplateDetail(ctx, code)
+}
+
+// builtinNodeFromInput converts one configured node, keeping caller order.
+func builtinNodeFromInput(node ConfigureTemplateNodeInput, index int) NodeDefinition {
+	code := strings.TrimSpace(node.Code)
+	if code == "" {
+		code = "node_" + strconv.Itoa(index+1)
+	}
+	name := strings.TrimSpace(node.Name)
+	if name == "" {
+		name = "审批节点 " + strconv.Itoa(index+1)
+	}
+	assigneeType := strings.TrimSpace(node.AssigneeType)
+	if assigneeType == "" {
+		assigneeType = AssigneeDirectManager
+	}
+	dueInHours := node.DueInHours
+	if dueInHours == 0 {
+		dueInHours = 48
+	}
+	return NodeDefinition{
+		Code: code, Name: name, AssigneeType: assigneeType,
+		PermissionCode: strings.TrimSpace(node.PermissionCode),
+		MembershipID:   strings.TrimSpace(node.MembershipID),
+		DueInHours:     int(dueInHours),
+	}
+}
+
+// recordTemplateAudit records a template configuration change inside the tx.
+func (s *Service) recordTemplateAudit(ctx context.Context, tx *gorm.DB, definitionID uint64) error {
+	if s.audit == nil {
+		return nil
+	}
+	return s.audit.Record(ctx, tx, audit.Event{
+		ActionCode: "workflow.template.configure", ResourceType: "workflow_definition", ResourceID: definitionID,
+	})
 }

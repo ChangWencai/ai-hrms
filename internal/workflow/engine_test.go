@@ -284,3 +284,67 @@ func tenantContext(tenantID, userID, membershipID uint64) context.Context {
 }
 
 var _ = errors.Is
+
+// TestConfigureWorkflowTemplatePublishesNewVersion 验证管理员配置节点负责人
+// 与审批顺序会发布新版本(PRD 首版要求),且旧版本保持不变。
+func TestConfigureWorkflowTemplatePublishesNewVersion(t *testing.T) {
+	env := newWorkflowEnv(t)
+	ctx := tenant.WithContext(context.Background(), tenant.Context{TenantID: 7, UserID: 1, MembershipID: 1})
+
+	before, err := env.service.WorkflowTemplateDetail(ctx, "leave_application")
+	if err != nil {
+		t.Fatalf("detail: %v", err)
+	}
+	if before.VersionNo != 1 || len(before.Nodes) != 2 {
+		t.Fatalf("before = %+v", before)
+	}
+	if before.Nodes[0].Code != "manager" {
+		t.Fatalf("original order = %+v", before.Nodes)
+	}
+
+	// 调整:顺序改为「人事审批 → 直属上级」,并把人事节点改为指派到具体成员。
+	configured, err := env.service.ConfigureWorkflowTemplate(ctx, "leave_application", []ConfigureTemplateNodeInput{
+		{Code: "hr", Name: "人事审批", AssigneeType: AssigneeMembership, MembershipID: "mem_9", DueInHours: 12},
+		{Code: "manager", Name: "直属上级审批", AssigneeType: AssigneeDirectManager, DueInHours: 12},
+	})
+	if err != nil {
+		t.Fatalf("configure: %v", err)
+	}
+	if configured.VersionNo != 2 {
+		t.Fatalf("version = %d, want 2(发布新版本)", configured.VersionNo)
+	}
+	if len(configured.Nodes) != 2 || configured.Nodes[0].Code != "hr" {
+		t.Fatalf("configured order = %+v", configured.Nodes)
+	}
+	if configured.Nodes[0].AssigneeType != AssigneeMembership || configured.Nodes[0].MembershipID != "mem_9" {
+		t.Fatalf("assignee not applied: %+v", configured.Nodes[0])
+	}
+	if configured.Nodes[0].DueInHours != 12 {
+		t.Fatalf("dueInHours = %d", configured.Nodes[0].DueInHours)
+	}
+
+	// 模板解析应使用最新版本。
+	template, err := env.service.TemplateForSubject(ctx, 7, "leave_application")
+	if err != nil {
+		t.Fatalf("template: %v", err)
+	}
+	if template.Nodes[0].Code != "hr" {
+		t.Fatalf("resolved template order = %+v", template.Nodes)
+	}
+}
+
+// TestConfigureWorkflowTemplateRejectsInvalidNodes 验证非法节点配置被拒绝。
+func TestConfigureWorkflowTemplateRejectsInvalidNodes(t *testing.T) {
+	env := newWorkflowEnv(t)
+	ctx := tenant.WithContext(context.Background(), tenant.Context{TenantID: 7, UserID: 1, MembershipID: 1})
+	// 权限节点缺少权限码。
+	if _, err := env.service.ConfigureWorkflowTemplate(ctx, "leave_application", []ConfigureTemplateNodeInput{
+		{Code: "hr", Name: "人事审批", AssigneeType: AssigneePermission},
+	}); !apperr.Is(err, "VALIDATION_FAILED") {
+		t.Fatalf("error = %v, want VALIDATION_FAILED", err)
+	}
+	// 空节点列表。
+	if _, err := env.service.ConfigureWorkflowTemplate(ctx, "leave_application", nil); !apperr.Is(err, "VALIDATION_FAILED") {
+		t.Fatalf("empty nodes error = %v", err)
+	}
+}

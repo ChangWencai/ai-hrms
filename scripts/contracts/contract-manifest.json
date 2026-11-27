@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 230,
+    "routesTotal": 232,
     "routesFromTable": 129,
-    "routesFromProse": 101,
+    "routesFromProse": 103,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -2635,6 +2635,34 @@
       "summary": "查询流程模板",
       "source": "prose",
       "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/workflows/templates/{templateCode}",
+      "operationId": "getWorkflowTemplate",
+      "tag": "workflow",
+      "summary": "查看审批模板配置",
+      "source": "prose",
+      "domain": "工作流",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/tenants/{tenantId}/workflows/templates/{templateCode}",
+      "operationId": "configureWorkflowTemplate",
+      "tag": "workflow",
+      "summary": "配置审批节点负责人与顺序",
+      "source": "prose",
+      "domain": "工作流",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

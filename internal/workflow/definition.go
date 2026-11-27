@@ -37,7 +37,10 @@ type NodeDefinition struct {
 	Name           string `json:"name"`
 	AssigneeType   string `json:"assigneeType"`
 	PermissionCode string `json:"permissionCode,omitempty"`
-	DueInHours     int    `json:"dueInHours,omitempty"`
+	// MembershipID 用于指派到具体成员(AssigneeMembership);
+	// PermissionCode 用于按权限指派(AssigneePermission)。
+	MembershipID string `json:"membershipId,omitempty"`
+	DueInHours   int    `json:"dueInHours,omitempty"`
 }
 
 // TemplateDefinition is the published definition document.
@@ -65,6 +68,10 @@ func (d TemplateDefinition) Validate() error {
 		case AssigneePermission:
 			if node.PermissionCode == "" {
 				return errors.New("permission node needs a permission code")
+			}
+		case AssigneeMembership:
+			if node.MembershipID == "" {
+				return errors.New("membership node needs a membership identifier")
 			}
 		default:
 			return fmt.Errorf("unsupported assignee type %q", node.AssigneeType)

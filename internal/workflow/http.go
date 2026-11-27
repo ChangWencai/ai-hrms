@@ -199,3 +199,53 @@ func (h *Handlers) ListInstanceActions(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
 }
+
+type configureTemplateNodeRequest struct {
+	Code           string `json:"code"`
+	Name           string `json:"name"`
+	AssigneeType   string `json:"assigneeType"`
+	PermissionCode string `json:"permissionCode"`
+	MembershipID   string `json:"membershipId"`
+	DueInHours     uint32 `json:"dueInHours"`
+}
+
+type configureTemplateRequest struct {
+	Nodes []configureTemplateNodeRequest `json:"nodes"`
+}
+
+// GetTemplate handles GET /v1/tenants/{tenantId}/workflows/templates/{templateCode}.
+func (h *Handlers) GetTemplate(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "workflow.template.read") {
+		return
+	}
+	view, err := h.service.WorkflowTemplateDetail(r.Context(), httpx.PathParam(r, "templateCode"))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// ConfigureTemplate handles
+// PUT /v1/tenants/{tenantId}/workflows/templates/{templateCode}
+// by publishing a new template version with the configured node assignees and order.
+func (h *Handlers) ConfigureTemplate(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "workflow.template.write") {
+		return
+	}
+	var body configureTemplateRequest
+	if decodeErr := httpx.DecodeJSON(r, &body); decodeErr != nil {
+		httpx.WriteError(w, r, decodeErr)
+		return
+	}
+	nodes := make([]ConfigureTemplateNodeInput, 0, len(body.Nodes))
+	for _, node := range body.Nodes {
+		nodes = append(nodes, ConfigureTemplateNodeInput(node))
+	}
+	view, err := h.service.ConfigureWorkflowTemplate(r.Context(), httpx.PathParam(r, "templateCode"), nodes)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
