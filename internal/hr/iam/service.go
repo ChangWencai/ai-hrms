@@ -874,7 +874,12 @@ func (s *Service) recordAudit(ctx context.Context, tenantID, userID, membershipI
 	}
 	actor := tenant.Context{TenantID: tenantID, UserID: userID, MembershipID: membershipID, PolicyVersion: "1"}
 	auditCtx := tenant.WithContext(context.WithoutCancel(ctx), actor)
-	_ = s.audit.Execute(auditCtx, audit.Event{ActionCode: actionCode, ResourceType: resourceType, ResourceID: resourceID}, func(*gorm.DB) error {
+	if err := s.audit.Execute(auditCtx, audit.Event{ActionCode: actionCode, ResourceType: resourceType, ResourceID: resourceID}, func(*gorm.DB) error {
 		return nil
-	})
+	}); err != nil {
+		// 业务已完成,不能因审计失败回滚;但必须留下痕迹,便于运维补录与告警。
+		s.log.Warn("could not record audit event",
+			"actionCode", actionCode, "resourceType", resourceType,
+			"tenantId", tenantID, "resourceId", resourceID, "error", err.Error())
+	}
 }

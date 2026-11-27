@@ -337,9 +337,13 @@ func (s *Service) RecordRecoveryAudit(ctx context.Context, tenantID uint64, acto
 	}
 	actor := tenant.Context{TenantID: tenantID, UserID: 0, MembershipID: actorMembershipID, PolicyVersion: ""}
 	auditCtx := tenant.WithContext(context.WithoutCancel(ctx), actor)
-	_ = s.audit.Execute(auditCtx, audit.Event{ActionCode: "workflow.start.recover", ResourceType: subjectType, ResourceID: subjectID}, func(*gorm.DB) error {
+	if err := s.audit.Execute(auditCtx, audit.Event{ActionCode: "workflow.start.recover", ResourceType: subjectType, ResourceID: subjectID}, func(*gorm.DB) error {
 		return nil
-	})
+	}); err != nil {
+		// 恢复动作本身已完成,审计失败只告警,避免掩盖已生效的业务修复。
+		s.log.Warn("could not record recovery audit",
+			"subjectType", subjectType, "subjectId", subjectID, "error", err.Error())
+	}
 }
 
 // ActionView is one append-only workflow action, exposed for traceability.
