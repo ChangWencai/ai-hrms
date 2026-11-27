@@ -788,3 +788,61 @@ PRD 将「多 Agent 协作」与「主动风险提醒」列入 P2,此前两项�
 - 外部系统集成、高级工作流:PRD P2 但需目标系统凭据与流程设计器投入
 - 真实模型网关、邮件/短信投递、OCR:需外部服务与凭据
 - 自治式多 Agent 协作、语义分类器:设计文档明确不在当前实现范围
+## 21. SaaS 套餐与订阅（第 6 轮）
+
+### 21.1 我上一轮的判断有误（已纠正）
+
+上一轮我断言「SaaS 套餐与订阅零代码」。核对数据库基线与 IAM 代码后确认这是**误判**：
+
+- 基线早已有 `saas_plans`、`tenant_subscriptions`、`tenant_usage_monthly` 三张表；
+- IAM 注册流程已为每个新租户创建 14 天 `trial` 订阅（`DefaultPlanCode = "trial"`）。
+
+真实缺口是**没有管理接口**：平台无法维护套餐、无法为租户设置订阅，企业也无法查看与续费。
+
+### 21.2 实现
+
+复用基线表，不新增表：
+
+| 表 | 用途 |
+| --- | --- |
+| `saas_plans` | code/name/status + limits_json/features_json 承载价格与额度 |
+| `tenant_subscriptions` | starts_at/ends_at/billing_period，状态兼容既有 trial |
+
+要点：
+- `limits_json` 键名沿用已预置的 `maxEmployees`/`aiRunsPerMonth`/`storageBytes`，不另造 schema
+- 换套餐时旧订阅期关闭为 `superseded`，历史保留
+- 当前订阅同时认 `active` 与 `trial`（trial 就是新租户的当期订阅）
+- 续费从「今天」与「原结束日」较晚者起算，1–36 个月
+
+接口：
+- 平台：`GET/POST /platform/plans`、`PATCH /platform/plans/{planId}`、`PUT /platform/tenants/{tenantId}/subscription`
+- 企业：`GET /subscription`、`GET /subscription/history`、`POST /subscription/actions/renew`
+- 新增权限：`platform.plan.read/manage`、`platform.subscription.manage`、`tenant.subscription.read/write`
+- 前端新增「订阅与套餐」页（设置分组）
+
+### 21.3 过程中修正的三个真实问题
+
+1. **误建表**：先写了 `CREATE TABLE billing_plans` 的迁移，执行报「table already exists」，暴露出基线已存在同类表。已删除该迁移、改为对接 `saas_plans`，并清理误建的表。
+2. **死锁**：事务内用连接池查当前订阅，单连接池下与事务争同一连接，测试挂起 600 秒。新增 `CurrentSubscriptionTx` 在事务内查询后恢复。
+3. **500 而非 404**：未开通订阅返回 500。根因是查询只认 `active`，而新租户是 `trial`。修正为 active/trial 并补断言。
+
+### 21.4 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| `go test ./...` | 通过（新增 6 项订阅测试） |
+| `make check` | 通过，lint 0 issues |
+| `make db-check` | 114 张基线表，未新增表 |
+| `make contracts-check` | 通过（路由 228） |
+| 前端 | vue-tsc 无错误、35 文件 105 项测试 |
+| 冒烟 | 7 / 7 通过 |
+| 端到端 | 注册新租户 → GET /subscription 返回 200（trial/试用版/14 天）→ 续费 200 → 历史 200 |
+
+### 21.5 PRD 缺口补齐现状
+
+P0–P2 中可落地的功能需求已全部实现。剩余项均为**非目标或需外部条件**：
+
+- 可视化流程设计器（PRD：P2，需产品决策与前端工作量）
+- 外部系统集成（需目标系统凭据）
+- 真实模型网关、邮件/短信投递、OCR（需外部服务与凭据）
+- 自治式多 Agent 协作与语义分类器（设计文档明确不在实现范围）
