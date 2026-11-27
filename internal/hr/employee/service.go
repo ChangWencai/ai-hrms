@@ -25,7 +25,6 @@ const (
 	EventProbationSubmitted   = "com.aihr.employee.probation_review.submitted.v1"
 	EventOffboardingSubmitted = "com.aihr.employee.offboarding_case.submitted.v1"
 	EventEmploymentStarted    = "com.aihr.employee.employment.started.v1"
-	EventEmploymentConfirmed  = "com.aihr.employee.employment.confirmed.v1"
 	EventEmploymentEnded      = "com.aihr.employee.employment.ended.v1"
 )
 

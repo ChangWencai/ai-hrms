@@ -150,6 +150,86 @@
       "producers": "Knowledge",
       "consumers": "AI Runtime、Search、Vector cleanup",
       "payload": "Document ID、版本、权限版本"
+    },
+    {
+      "type": "com.aihr.attendance.overtime_application.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "$defs": "overtimeApplicationSubmittedV1",
+      "schema": "com.aihr.attendance.overtime_application.submitted.v1.json",
+      "natsSubject": "hr.v1.attendance.overtime_application.submitted",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "payload": "加班申请提交：主体标识、申请人成员、用工关系、申请编号、申请分钟数与状态"
+    },
+    {
+      "type": "com.aihr.attendance.business_trip_application.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "$defs": "businessTripApplicationSubmittedV1",
+      "schema": "com.aihr.attendance.business_trip_application.submitted.v1.json",
+      "natsSubject": "hr.v1.attendance.business_trip_application.submitted",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "payload": "出差申请提交：主体标识、申请人成员、用工关系、申请编号与状态"
+    },
+    {
+      "type": "com.aihr.attendance.attendance_adjustment.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "$defs": "attendanceAdjustmentSubmittedV1",
+      "schema": "com.aihr.attendance.attendance_adjustment.submitted.v1.json",
+      "natsSubject": "hr.v1.attendance.attendance_adjustment.submitted",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "payload": "补卡申请提交：主体标识、申请人成员、用工关系、补卡类型与状态"
+    },
+    {
+      "type": "com.aihr.employee.onboarding_case.submitted.v1",
+      "source": "urn:aihr:employee",
+      "$defs": "onboardingCaseSubmittedV1",
+      "schema": "com.aihr.employee.onboarding_case.submitted.v1.json",
+      "natsSubject": "hr.v1.employee.onboarding_case.submitted",
+      "producers": "Employee",
+      "consumers": "Workflow、Notification",
+      "payload": "入职审批提交：主体标识、申请人成员与用工关系"
+    },
+    {
+      "type": "com.aihr.employee.probation_review.submitted.v1",
+      "source": "urn:aihr:employee",
+      "$defs": "probationReviewSubmittedV1",
+      "schema": "com.aihr.employee.probation_review.submitted.v1.json",
+      "natsSubject": "hr.v1.employee.probation_review.submitted",
+      "producers": "Employee",
+      "consumers": "Workflow、Notification",
+      "payload": "转正审批提交：主体标识、申请人成员与用工关系"
+    },
+    {
+      "type": "com.aihr.employee.offboarding_case.submitted.v1",
+      "source": "urn:aihr:employee",
+      "$defs": "offboardingCaseSubmittedV1",
+      "schema": "com.aihr.employee.offboarding_case.submitted.v1.json",
+      "natsSubject": "hr.v1.employee.offboarding_case.submitted",
+      "producers": "Employee",
+      "consumers": "Workflow、Notification",
+      "payload": "离职审批提交：主体标识、申请人成员与用工关系"
+    },
+    {
+      "type": "com.aihr.workflow.instance.blocked.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowInstanceBlockedV1",
+      "schema": "com.aihr.workflow.instance.blocked.v1.json",
+      "natsSubject": "hr.v1.workflow.instance.blocked",
+      "producers": "Workflow",
+      "consumers": "Notification、Attendance、Employee",
+      "payload": "流程实例因缺少合格审批人而阻塞，携带安全原因码"
+    },
+    {
+      "type": "com.aihr.workflow.instance.cancelled.v1",
+      "source": "urn:aihr:workflow",
+      "$defs": "workflowInstanceCancelledV1",
+      "schema": "com.aihr.workflow.instance.cancelled.v1.json",
+      "natsSubject": "hr.v1.workflow.instance.cancelled",
+      "producers": "Workflow",
+      "consumers": "Notification、Attendance、Employee",
+      "payload": "流程实例被撤销（例如申请撤回），携带撤销时间"
     }
   ]
 }

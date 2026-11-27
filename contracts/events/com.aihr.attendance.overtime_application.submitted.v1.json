@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.overtime_application.submitted.v1.schema.json",
+  "title": "com.aihr.attendance.overtime_application.submitted.v1",
+  "description": "CloudEvents 1.0 信封 + com.aihr.attendance.overtime_application.submitted.v1 的 data 载荷",
+  "allOf": [
+    {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/cloudEventV1"
+    }
+  ],
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "com.aihr.attendance.overtime_application.submitted.v1"
+    },
+    "source": {
+      "const": "urn:aihr:attendance"
+    },
+    "data": {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/overtimeApplicationSubmittedV1"
+    }
+  },
+  "required": [
+    "type",
+    "source",
+    "data"
+  ]
+}

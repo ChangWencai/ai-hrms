@@ -306,11 +306,37 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 				continue
 			}
 			s.log.Error("ai run failed", "runId", run.ID, "error", execErr.Error())
-			_ = s.store.UpdateRun(nil, run.TenantID, run.ID, map[string]any{
-				"status":       RunFailed,
-				"completed_at": s.now().UTC(),
-				"error_code":   "RUNTIME_ERROR",
-			})
+			failedAt := s.now().UTC()
+			if failErr := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{
+					"status":       RunFailed,
+					"completed_at": failedAt,
+					"error_code":   "RUNTIME_ERROR",
+				}); updateErr != nil {
+					return updateErr
+				}
+				if eventErr := s.appendEvents(ctx, tx, run.TenantID, run.ID, []eventSpec{
+					{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunFailed, "occurredAt": failedAt.Format(time.RFC3339)}},
+					{Type: "run.failed", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunFailed, "errorCode": "RUNTIME_ERROR"}},
+				}); eventErr != nil {
+					return eventErr
+				}
+				// Subscribers (notifications, analytics) need a terminal failure
+				// signal; without it a failed run is invisible outside the API.
+				if s.outbox != nil {
+					if _, outboxErr := s.outbox.Append(tx, run.TenantID, outboxEvent("ai_run", run.ID, "com.aihr.ai.run.failed.v1", map[string]any{
+						"runId":          ids.Encode(ids.Run, run.ID),
+						"conversationId": ids.Encode(ids.Conversation, run.ConversationID),
+						"status":         RunFailed,
+						"errorCode":      "RUNTIME_ERROR",
+					})); outboxErr != nil {
+						return outboxErr
+					}
+				}
+				return nil
+			}); failErr != nil {
+				s.log.Warn("could not record ai run failure", "runId", run.ID, "error", failErr.Error())
+			}
 			processed++
 			continue
 		}
@@ -580,7 +606,7 @@ func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint6
 		if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{"status": RunAwaitingConfirmation}); updateErr != nil {
 			return updateErr
 		}
-		return s.appendEvents(ctx, tx, run.TenantID, run.ID, []eventSpec{
+		if eventErr := s.appendEvents(ctx, tx, run.TenantID, run.ID, []eventSpec{
 			{Type: "tool.status", Data: map[string]any{"toolCode": spec.Code, "status": "awaiting_confirmation", "riskLevel": spec.RiskLevel}},
 			{Type: "confirmation.required", Data: map[string]any{
 				"requestId":         ids.Encode(ids.Approval, approvalID),
@@ -591,7 +617,24 @@ func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint6
 				"summary":           string(argumentsJSON),
 			}},
 			{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunAwaitingConfirmation}},
-		})
+		}); eventErr != nil {
+			return eventErr
+		}
+		if s.outbox != nil {
+			// Announce the pause so subscribers (notifications, analytics) can react
+			// without polling the run.
+			if _, outboxErr := s.outbox.Append(tx, run.TenantID, outboxEvent("ai_run", run.ID, "com.aihr.ai.run.awaiting_confirmation.v1", map[string]any{
+				"runId":          ids.Encode(ids.Run, run.ID),
+				"conversationId": ids.Encode(ids.Conversation, run.ConversationID),
+				"status":         RunAwaitingConfirmation,
+				"requestId":      ids.Encode(ids.Approval, approvalID),
+				"toolCode":       spec.Code,
+				"expiresAt":      expiresAt.Format(time.RFC3339),
+			})); outboxErr != nil {
+				return outboxErr
+			}
+		}
+		return nil
 	})
 	return err
 }

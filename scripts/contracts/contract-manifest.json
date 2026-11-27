@@ -17,7 +17,7 @@
     "routesTotal": 210,
     "routesFromTable": 125,
     "routesFromProse": 85,
-    "events": 15,
+    "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
     "protoMessages": 23
@@ -3114,6 +3114,86 @@
       "schema": "com.aihr.knowledge.document.access_revoked.v1.json",
       "$id": "https://schemas.aihr.example/events/knowledge/com.aihr.knowledge.document.access_revoked.v1.schema.json",
       "natsSubject": "hr.v1.knowledge.document.access_revoked"
+    },
+    {
+      "type": "com.aihr.attendance.overtime_application.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "$defs": "overtimeApplicationSubmittedV1",
+      "schema": "com.aihr.attendance.overtime_application.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.overtime_application.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.attendance.overtime_application.submitted"
+    },
+    {
+      "type": "com.aihr.attendance.business_trip_application.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "$defs": "businessTripApplicationSubmittedV1",
+      "schema": "com.aihr.attendance.business_trip_application.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.business_trip_application.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.attendance.business_trip_application.submitted"
+    },
+    {
+      "type": "com.aihr.attendance.attendance_adjustment.submitted.v1",
+      "source": "urn:aihr:attendance",
+      "producers": "Attendance",
+      "consumers": "Workflow、Notification",
+      "$defs": "attendanceAdjustmentSubmittedV1",
+      "schema": "com.aihr.attendance.attendance_adjustment.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.attendance_adjustment.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.attendance.attendance_adjustment.submitted"
+    },
+    {
+      "type": "com.aihr.employee.onboarding_case.submitted.v1",
+      "source": "urn:aihr:employee",
+      "producers": "Employee",
+      "consumers": "Workflow、Notification",
+      "$defs": "onboardingCaseSubmittedV1",
+      "schema": "com.aihr.employee.onboarding_case.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/employee/com.aihr.employee.onboarding_case.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.employee.onboarding_case.submitted"
+    },
+    {
+      "type": "com.aihr.employee.probation_review.submitted.v1",
+      "source": "urn:aihr:employee",
+      "producers": "Employee",
+      "consumers": "Workflow、Notification",
+      "$defs": "probationReviewSubmittedV1",
+      "schema": "com.aihr.employee.probation_review.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/employee/com.aihr.employee.probation_review.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.employee.probation_review.submitted"
+    },
+    {
+      "type": "com.aihr.employee.offboarding_case.submitted.v1",
+      "source": "urn:aihr:employee",
+      "producers": "Employee",
+      "consumers": "Workflow、Notification",
+      "$defs": "offboardingCaseSubmittedV1",
+      "schema": "com.aihr.employee.offboarding_case.submitted.v1.json",
+      "$id": "https://schemas.aihr.example/events/employee/com.aihr.employee.offboarding_case.submitted.v1.schema.json",
+      "natsSubject": "hr.v1.employee.offboarding_case.submitted"
+    },
+    {
+      "type": "com.aihr.workflow.instance.blocked.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "Notification、Attendance、Employee",
+      "$defs": "workflowInstanceBlockedV1",
+      "schema": "com.aihr.workflow.instance.blocked.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.instance.blocked.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.instance.blocked"
+    },
+    {
+      "type": "com.aihr.workflow.instance.cancelled.v1",
+      "source": "urn:aihr:workflow",
+      "producers": "Workflow",
+      "consumers": "Notification、Attendance、Employee",
+      "$defs": "workflowInstanceCancelledV1",
+      "schema": "com.aihr.workflow.instance.cancelled.v1.json",
+      "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.instance.cancelled.v1.schema.json",
+      "natsSubject": "hr.v1.workflow.instance.cancelled"
     }
   ],
   "proto": {

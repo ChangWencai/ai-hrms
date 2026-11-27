@@ -714,6 +714,32 @@ if (eventIndex) {
       if (entry && entry.$defs !== base.$defs) fail('事件 ' + base.type + ' 的 $defs 与基线不一致');
     }
   }
+  // 代码中实际出现的 CloudEvents type 必须登记到基线清单，否则事件契约会静默漂移
+  // （消费者按 type 过滤，未登记的 type 意味着文档与实际投递的事件不一致）。
+  if (manifest) {
+    const producedTypes = new Set();
+    const walk = (dir) => {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === 'node_modules' || entry.name === 'testdata') continue;
+          walk(full);
+        } else if (entry.name.endsWith('.go') && !entry.name.endsWith('_test.go')) {
+          const source = fs.readFileSync(full, 'utf8');
+          for (const match of source.matchAll(/"(com\.aihr\.[a-z0-9_.]+\.v\d+)"/g)) producedTypes.add(match[1]);
+        }
+      }
+    };
+    walk(path.join(ROOT, 'internal'));
+    const documented = new Set(manifest.events.map((e) => e.type));
+    const undocumented = [...producedTypes].filter((type) => !documented.has(type));
+    expect(
+      undocumented.length === 0,
+      '代码生产的事件未登记到基线清单：\n    - ' + undocumented.join('\n    - '),
+    );
+    const unused = [...documented].filter((type) => !producedTypes.has(type));
+    expect(unused.length === 0, '基线清单中的事件未在代码中出现：\n    - ' + unused.join('\n    - '));
+  }
   if (manifest) {
     const eventFileErrors = [];
     for (const base of manifest.events) {

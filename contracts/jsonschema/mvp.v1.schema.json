@@ -483,6 +483,258 @@
           "format": "date-time"
         }
       }
+    },
+    "overtimeApplicationSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "subjectType",
+        "subjectId",
+        "requesterMembershipId",
+        "employmentId",
+        "overtimeApplicationId",
+        "requestedMinutes",
+        "status"
+      ],
+      "properties": {
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "requesterMembershipId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "businessTripApplicationSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "subjectType",
+        "subjectId",
+        "requesterMembershipId",
+        "employmentId",
+        "businessTripApplicationId",
+        "status"
+      ],
+      "properties": {
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "requesterMembershipId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "attendanceAdjustmentSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "subjectType",
+        "subjectId",
+        "requesterMembershipId",
+        "employmentId",
+        "attendanceAdjustmentId",
+        "requestedPunchType",
+        "status"
+      ],
+      "properties": {
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "requesterMembershipId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "onboardingCaseSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "subjectType",
+        "subjectId",
+        "requesterMembershipId",
+        "employmentId"
+      ],
+      "properties": {
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "requesterMembershipId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "probationReviewSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "subjectType",
+        "subjectId",
+        "requesterMembershipId",
+        "employmentId"
+      ],
+      "properties": {
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "requesterMembershipId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "offboardingCaseSubmittedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "subjectType",
+        "subjectId",
+        "requesterMembershipId",
+        "employmentId"
+      ],
+      "properties": {
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "requesterMembershipId": {
+          "type": "string"
+        },
+        "employmentId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "workflowInstanceBlockedV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "workflowInstanceId",
+        "subjectType",
+        "subjectId",
+        "status",
+        "reasonCode"
+      ],
+      "properties": {
+        "workflowInstanceId": {
+          "type": "string"
+        },
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "workflowInstanceCancelledV1": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": [
+        "workflowInstanceId",
+        "subjectType",
+        "subjectId",
+        "status",
+        "cancelledAt"
+      ],
+      "properties": {
+        "workflowInstanceId": {
+          "type": "string"
+        },
+        "subjectType": {
+          "type": "string"
+        },
+        "subjectId": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        },
+        "variables": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
     }
   }
 }

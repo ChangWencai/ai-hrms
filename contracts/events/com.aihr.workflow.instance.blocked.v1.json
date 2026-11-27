@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.aihr.example/events/workflow/com.aihr.workflow.instance.blocked.v1.schema.json",
+  "title": "com.aihr.workflow.instance.blocked.v1",
+  "description": "CloudEvents 1.0 信封 + com.aihr.workflow.instance.blocked.v1 的 data 载荷",
+  "allOf": [
+    {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/cloudEventV1"
+    }
+  ],
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "com.aihr.workflow.instance.blocked.v1"
+    },
+    "source": {
+      "const": "urn:aihr:workflow"
+    },
+    "data": {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/workflowInstanceBlockedV1"
+    }
+  },
+  "required": [
+    "type",
+    "source",
+    "data"
+  ]
+}

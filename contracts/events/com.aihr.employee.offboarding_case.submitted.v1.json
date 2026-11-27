@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schemas.aihr.example/events/employee/com.aihr.employee.offboarding_case.submitted.v1.schema.json",
+  "title": "com.aihr.employee.offboarding_case.submitted.v1",
+  "description": "CloudEvents 1.0 信封 + com.aihr.employee.offboarding_case.submitted.v1 的 data 载荷",
+  "allOf": [
+    {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/cloudEventV1"
+    }
+  ],
+  "type": "object",
+  "properties": {
+    "type": {
+      "const": "com.aihr.employee.offboarding_case.submitted.v1"
+    },
+    "source": {
+      "const": "urn:aihr:employee"
+    },
+    "data": {
+      "$ref": "https://schemas.aihr.example/events/mvp.v1.schema.json#/$defs/offboardingCaseSubmittedV1"
+    }
+  },
+  "required": [
+    "type",
+    "source",
+    "data"
+  ]
+}
