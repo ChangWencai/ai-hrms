@@ -1130,3 +1130,25 @@ export interface AttendanceDailyResult {
   calculatedAt: string
 }
 
+
+/** 绩效模板评分项 */
+export interface PerformanceSection {
+  sectionId: string
+  code: string
+  title: string
+  sectionType: string
+  weight?: number
+  sortOrder: number
+}
+
+/** 绩效模板 */
+export interface PerformanceTemplate {
+  templateId: string
+  code: string
+  name: string
+  versionNo: number
+  status: string
+  sections: PerformanceSection[]
+  createdAt: string
+}
+

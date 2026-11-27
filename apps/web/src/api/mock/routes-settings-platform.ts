@@ -524,3 +524,35 @@ define('GET', '/v1/tenants/:tenantId/attendance/records', (ctx) => {
   return ok({ items: items.slice(0, Number.isFinite(limit) ? limit : 50) })
 })
 
+
+define('GET', '/v1/tenants/:tenantId/performance/templates', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'performance.review.read')
+  return ok({ items: tenant.dataset.performanceTemplates ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/performance/templates', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'performance.review.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const sections = ((body.sections as Record<string, unknown>[]) ?? []).map((item, index) => ({
+    sectionId: createEntityId('sec'),
+    code: String(item.code ?? ''),
+    title: String(item.title ?? ''),
+    sectionType: String(item.sectionType ?? 'goals'),
+    weight: item.weight === undefined ? undefined : Number(item.weight),
+    sortOrder: index + 1,
+  }))
+  const record = {
+    templateId: createEntityId('ptpl'),
+    code: String(body.code ?? ''),
+    name: String(body.name ?? ''),
+    versionNo: 1,
+    status: 'active',
+    sections,
+    createdAt: new Date().toISOString(),
+  }
+  tenant.dataset.performanceTemplates = [...(tenant.dataset.performanceTemplates ?? []), record]
+  return created(record)
+})
+

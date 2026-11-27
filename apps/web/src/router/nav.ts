@@ -60,6 +60,10 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       to: base + '/performance',
       capability: 'performance.review.read',
       icon: 'chart',
+      children: [
+        { label: '绩效评估', to: base + '/performance', capability: 'performance.review.read' },
+        { label: '绩效模板', to: base + '/performance/templates', capability: 'performance.review.write' },
+      ],
     },
     {
       label: '培训',

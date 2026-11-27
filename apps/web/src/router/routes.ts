@@ -125,6 +125,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'payroll.record.read', title: '薪酬', group: '薪酬', layout: 'enterprise' },
   },
   {
+    path: 'performance/templates',
+    name: 'performance-templates',
+    component: () => import('@/views/performance/PerformanceTemplateView.vue'),
+    meta: { capability: 'performance.review.write', title: '绩效模板', group: '绩效', layout: 'enterprise' },
+  },
+  {
     path: 'performance',
     name: 'performance',
     component: () => import('@/views/performance/PerformanceView.vue'),
