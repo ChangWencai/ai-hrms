@@ -38,8 +38,6 @@ const (
 // expiring soon (PRD SAAS-003 到期提醒).
 const ExpiryReminderDays = 15
 
-const ()
-
 // Renewal modes are kept inside limits_json because the baseline table has no
 // dedicated column for them.
 const (
