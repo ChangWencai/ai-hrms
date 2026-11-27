@@ -101,6 +101,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'attendance.schedule.read', title: '排班', group: '假勤', layout: 'enterprise' },
   },
   {
+    path: 'payroll/statutory',
+    name: 'payroll-statutory',
+    component: () => import('@/views/payroll/StatutoryView.vue'),
+    meta: { capability: 'payroll.manage', title: '社保公积金', group: '薪酬', layout: 'enterprise' },
+  },
+  {
     path: 'payroll/config',
     name: 'payroll-config',
     component: () => import('@/views/payroll/PayrollConfigView.vue'),

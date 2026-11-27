@@ -1,6 +1,6 @@
 import { apiGet, apiPost, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
-import type { PayrollPeriod, PayrollRun, Payslip, CompensationComponent, CompensationRecord, PayStructure } from './types'
+import type { PayrollPeriod, PayrollRun, Payslip, CompensationComponent, CompensationRecord, PayStructure, ContributionParameters, RegionalContributionRule, StatutoryProfile } from './types'
 
 export function listPayrollPeriods(tenantId: string): Promise<{ items: PayrollPeriod[] }> {
   return apiGet<{ items: PayrollPeriod[] }>(tenantPath(tenantId, '/payroll/periods'))
@@ -76,5 +76,45 @@ export function createCompensationRecord(
   },
 ): Promise<CompensationRecord> {
   return apiPost<CompensationRecord>(tenantPath(tenantId, '/payroll/compensation-records'), body)
+}
+
+
+/** 地区社保规则列表 */
+export function listRegionalContributionRules(tenantId: string): Promise<{ items: RegionalContributionRule[] }> {
+  return apiGet<{ items: RegionalContributionRule[] }>(tenantPath(tenantId, '/payroll/contribution-rules'))
+}
+
+/** 新建地区社保规则 */
+export function createRegionalContributionRule(
+  tenantId: string,
+  body: { regionCode: string; ruleCode: string; parameters: ContributionParameters; effectiveFrom: string },
+): Promise<RegionalContributionRule> {
+  return apiPost<RegionalContributionRule>(tenantPath(tenantId, '/payroll/contribution-rules'), body)
+}
+
+/** 设置员工社保档案 */
+export function setStatutoryProfile(
+  tenantId: string,
+  body: {
+    employmentId: string
+    regionCode: string
+    baseAmount: string
+    housingFundBase: string
+    validFrom: string
+    validTo?: string
+  },
+): Promise<StatutoryProfile> {
+  return apiPost<StatutoryProfile>(tenantPath(tenantId, '/payroll/statutory-profiles'), body)
+}
+
+/** 查询员工当前生效社保档案 */
+export function getEffectiveStatutoryProfile(
+  tenantId: string,
+  employmentId: string,
+): Promise<StatutoryProfile> {
+  return apiGet<StatutoryProfile>(
+    tenantPath(tenantId, '/payroll/statutory-profiles:effective') +
+      '?employmentId=' + encodeURIComponent(employmentId),
+  )
 }
 

@@ -50,6 +50,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       children: [
         { label: '工资单', to: base + '/payroll', capability: 'payroll.record.read' },
         { label: '薪酬配置', to: base + '/payroll/config', capability: 'payroll.manage' },
+        { label: '社保公积金', to: base + '/payroll/statutory', capability: 'payroll.manage' },
       ],
     },
     {

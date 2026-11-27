@@ -1059,3 +1059,43 @@ export interface CompensationRecord {
   createdAt: string
 }
 
+
+/** 缴费比例 */
+export interface ContributionRate {
+  employeeRate: string
+  employerRate: string
+}
+
+/** 地区社保参数 */
+export interface ContributionParameters {
+  baseMin: string
+  baseMax: string
+  pension: ContributionRate
+  medical: ContributionRate
+  unemployment: ContributionRate
+  housingFund: ContributionRate
+}
+
+/** 地区社保规则 */
+export interface RegionalContributionRule {
+  ruleId: string
+  regionCode: string
+  ruleCode: string
+  versionNo: number
+  parameters: ContributionParameters
+  effectiveFrom: string
+  effectiveTo?: string
+  status: string
+}
+
+/** 员工社保档案 */
+export interface StatutoryProfile {
+  profileId: string
+  employmentId: string
+  regionCode: string
+  baseAmount: string
+  housingFundBase: string
+  validFrom: string
+  validTo?: string
+}
+

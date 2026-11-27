@@ -428,3 +428,52 @@ define('POST', '/v1/tenants/:tenantId/payroll/compensation-records', (ctx) => {
   return created(record)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/payroll/contribution-rules', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  return ok({ items: tenant.dataset.contributionRules ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/payroll/contribution-rules', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const record = {
+    ruleId: createEntityId('cr'),
+    regionCode: String(body.regionCode ?? ''),
+    ruleCode: String(body.ruleCode ?? ''),
+    versionNo: 1,
+    parameters: body.parameters ?? {},
+    effectiveFrom: String(body.effectiveFrom ?? new Date().toISOString().slice(0, 10)),
+    status: 'active',
+  }
+  tenant.dataset.contributionRules = [...(tenant.dataset.contributionRules ?? []), record]
+  return created(record)
+})
+
+define('POST', '/v1/tenants/:tenantId/payroll/statutory-profiles', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const record = {
+    profileId: createEntityId('sp'),
+    employmentId: String(body.employmentId ?? ''),
+    regionCode: String(body.regionCode ?? ''),
+    baseAmount: String(body.baseAmount ?? ''),
+    housingFundBase: String(body.housingFundBase ?? ''),
+    validFrom: String(body.validFrom ?? new Date().toISOString().slice(0, 10)),
+  }
+  tenant.dataset.statutoryProfiles = [...(tenant.dataset.statutoryProfiles ?? []), record]
+  return created(record)
+})
+
+define('GET', '/v1/tenants/:tenantId/payroll/statutory-profiles:effective', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'payroll.manage')
+  const employmentId = ctx.query.get('employmentId') ?? ''
+  const found = (tenant.dataset.statutoryProfiles ?? []).find((item) => item.employmentId === employmentId)
+  if (!found) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '该员工暂无生效社保档案。')
+  return ok(found)
+})
+
