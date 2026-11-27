@@ -12,6 +12,10 @@ import (
 	"gorm.io/gorm"
 )
 
+// maxReplayBodySize bounds how large a response may be before it is excluded from
+// idempotent replay. Request bodies are capped at 1 MiB as well.
+const maxReplayBodySize = 1 << 20
+
 // responseRecorder captures the handler response so it can be stored and
 // replayed for a retried request with the same idempotency key.
 type responseRecorder struct {
@@ -129,6 +133,14 @@ func Idempotent(store *idempotency.Store, db *gorm.DB, skipPaths []string) Middl
 				return
 			}
 			contentType := recorder.header.Get("Content-Type")
+			// Large payloads (exports, generated files) are not cached: storing them
+			// would bloat the idempotency table, and replaying them is not useful.
+			// The key is released so a retry is still allowed.
+			if recorder.body.Len() > maxReplayBodySize {
+				_ = releaseKey(r, store, db, actor.TenantID, reservation.RecordID)
+				copyResponse(w, recorder)
+				return
+			}
 			if storeErr := storeResponse(r, store, db, actor.TenantID, reservation.RecordID, recorder.status, contentType, recorder.body.Bytes()); storeErr != nil {
 				_ = releaseKey(r, store, db, actor.TenantID, reservation.RecordID)
 			}
