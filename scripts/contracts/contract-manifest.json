@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 211,
-    "routesFromTable": 126,
+    "routesTotal": 212,
+    "routesFromTable": 127,
     "routesFromProse": 85,
     "events": 23,
     "protoServices": 4,
@@ -2971,6 +2971,20 @@
       "summary": "查询流程实例的审批动作历史",
       "source": "table",
       "domain": "工作流",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/ai/tool-invocations",
+      "operationId": "listToolInvocations",
+      "tag": "ai",
+      "summary": "查询 AI 工具调用记录",
+      "source": "table",
+      "domain": "AI",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

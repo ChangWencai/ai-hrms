@@ -1748,6 +1748,51 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/ai/tool-invocations": {
+      "get": {
+        "tags": [
+          "ai"
+        ],
+        "summary": "查询 AI 工具调用记录",
+        "operationId": "listToolInvocations",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": false,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/status"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/ai/guardrails": {
       "get": {
         "tags": [

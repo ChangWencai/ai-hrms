@@ -632,3 +632,19 @@ func lockForUpdate(db *gorm.DB) clause.Locking {
 	}
 	return clause.Locking{Strength: "UPDATE"}
 }
+
+// ToolInvocations lists recent tool invocations for governance review.
+func (s *Store) ToolInvocations(ctx context.Context, tenantID uint64, status string, limit int) ([]ToolInvocation, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
+	if status != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []ToolInvocation
+	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list ai tool invocations")
+	}
+	return records, nil
+}

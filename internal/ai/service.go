@@ -488,3 +488,72 @@ func toolDisplayName(toolCode string) string {
 		return toolCode
 	}
 }
+
+// ToolInvocationView is the governance projection of one tool invocation. Tool
+// arguments and result summaries stay encrypted and are never returned here.
+type ToolInvocationView struct {
+	InvocationID       string     `json:"invocationId"`
+	ToolCode           string     `json:"toolCode"`
+	PermissionCode     string     `json:"permissionCode"`
+	PermissionDecision string     `json:"permissionDecision"`
+	RiskLevel          string     `json:"riskLevel"`
+	Status             string     `json:"status"`
+	BusinessRefType    *string    `json:"businessRefType,omitempty"`
+	BusinessRefID      *string    `json:"businessRefId,omitempty"`
+	ErrorCode          *string    `json:"errorCode,omitempty"`
+	StartedAt          *time.Time `json:"startedAt,omitempty"`
+	CompletedAt        *time.Time `json:"completedAt,omitempty"`
+	CreatedAt          time.Time  `json:"createdAt"`
+}
+
+// ListToolInvocations returns recent tool invocations for AI governance review.
+// The records were written for auditing but had no read API, so which tool ran
+// with which authorization decision could not be inspected.
+func (s *Service) ListToolInvocations(ctx context.Context, status string, limit int) ([]ToolInvocationView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.store.ToolInvocations(ctx, actor.TenantID, strings.TrimSpace(status), limit)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	toolCodes := make(map[uint64]string, len(records))
+	for _, record := range records {
+		toolCodes[record.ToolID] = ""
+	}
+	if len(toolCodes) > 0 {
+		ids := make([]uint64, 0, len(toolCodes))
+		for toolID := range toolCodes {
+			ids = append(ids, toolID)
+		}
+		var tools []Tool
+		if err := s.store.DB().WithContext(ctx).Where("tenant_id = ? AND id IN ?", actor.TenantID, ids).Find(&tools).Error; err == nil {
+			for _, tool := range tools {
+				toolCodes[tool.ID] = tool.ToolCode
+			}
+		}
+	}
+	views := make([]ToolInvocationView, 0, len(records))
+	for _, record := range records {
+		view := ToolInvocationView{
+			InvocationID:       ids.Encode(ids.ToolInvocation, record.ID),
+			ToolCode:           toolCodes[record.ToolID],
+			PermissionCode:     record.PermissionCode,
+			PermissionDecision: record.PermissionDecision,
+			RiskLevel:          record.RiskLevel,
+			Status:             record.Status,
+			BusinessRefType:    record.BusinessRefType,
+			ErrorCode:          record.ErrorCode,
+			StartedAt:          record.StartedAt,
+			CompletedAt:        record.CompletedAt,
+			CreatedAt:          record.CreatedAt,
+		}
+		if record.BusinessRefID != nil {
+			refID := ids.Encode(ids.Reference, *record.BusinessRefID)
+			view.BusinessRefID = &refID
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}

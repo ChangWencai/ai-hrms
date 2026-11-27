@@ -530,3 +530,22 @@ func (h *Handlers) RunEvaluation(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, view)
 }
+
+// ListToolInvocations handles GET /v1/tenants/{tenantId}/ai/tool-invocations.
+func (h *Handlers) ListToolInvocations(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "ai.audit.read") {
+		return
+	}
+	limit := 50
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if parsed, err := strconv.Atoi(raw); err == nil {
+			limit = parsed
+		}
+	}
+	items, err := h.service.ListToolInvocations(r.Context(), r.URL.Query().Get("status"), limit)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}

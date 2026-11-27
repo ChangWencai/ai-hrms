@@ -1005,6 +1005,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/runs/:runId/actions/cancel", a.AIHandlers.CancelRun),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/conversations/:conversationId/feedback", a.AIHandlers.SubmitFeedback),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/guardrails", a.AIHandlers.ListGuardrails),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/tool-invocations", a.AIHandlers.ListToolInvocations),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/ai/evaluations", a.AIHandlers.ListEvaluations),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/evaluations:run", a.AIHandlers.RunEvaluation),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/ai/evaluations", a.AIHandlers.RecordEvaluation),

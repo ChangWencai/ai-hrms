@@ -61,6 +61,7 @@ const (
 	RunStep                  = "step_"
 	RunEvent                 = "evt_"
 	Approval                 = "apr_"
+	ToolInvocation           = "tinv_"
 	Memory                   = "memo_"
 	Notification             = "ntf_"
 	Requisition              = "req_"
