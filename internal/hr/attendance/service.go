@@ -298,6 +298,7 @@ func (s *Service) CreateLeaveType(ctx context.Context, input CreateLeaveTypeInpu
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateLeaveType(tx, record); createErr != nil {
+			s.log.Warn("debug leave type create failed", "error", createErr.Error())
 			return createErr
 		}
 		return s.recordAudit(ctx, tx, "attendance.leave_type.create", "leave_type", id)

@@ -51,6 +51,11 @@ func lockForUpdate(db *gorm.DB) clause.Locking {
 // CreateLeaveType inserts a leave type.
 func (s *Store) CreateLeaveType(tx *gorm.DB, record LeaveType) error {
 	if err := s.conn(tx).Create(&record).Error; err != nil {
+		// A unique violation means another request created the same code
+		// concurrently; report a conflict instead of a server error.
+		if store.IsDuplicate(err) {
+			return apperr.New(409, "LEAVE_TYPE_CODE_EXISTS", "Leave type exists", "假种代码已存在。")
+		}
 		return errors.New("could not create leave type")
 	}
 	return nil
