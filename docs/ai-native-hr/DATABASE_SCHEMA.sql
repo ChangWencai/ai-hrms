@@ -2040,3 +2040,15 @@ CREATE TABLE certificate_requests (
     CONSTRAINT fk_certificate_requests_employment FOREIGN KEY (tenant_id, employment_id) REFERENCES employments (tenant_id, id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+-- 通知配置(迁移 0011 新建表,基线同步)。
+CREATE TABLE notification_settings (
+    tenant_id BIGINT UNSIGNED NOT NULL,
+    id BIGINT UNSIGNED NOT NULL,
+    category_code VARCHAR(48) NOT NULL,
+    enabled TINYINT(1) NOT NULL DEFAULT 1,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (tenant_id, id),
+    UNIQUE KEY uq_notification_settings_category (tenant_id, category_code),
+    CONSTRAINT fk_notification_settings_tenant FOREIGN KEY (tenant_id) REFERENCES tenants (id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;

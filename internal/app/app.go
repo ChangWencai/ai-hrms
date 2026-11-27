@@ -833,6 +833,8 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/settings", handlers.UpdateSettings),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/settings/ai", handlers.GetAISettings),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/settings/ai", handlers.UpdateAISettings),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/settings/notifications", a.NotificationHandlers.GetNotificationSettings),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/settings/notifications", a.NotificationHandlers.UpdateNotificationSettings),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/audit/events", handlers.ListAuditEvents),
 
 		// Organization structure.

@@ -48,4 +48,4 @@ func (Notification) TableName() string { return "notifications" }
 var _ = types.JSON{}
 
 // Models returns the notification models for the embedded development schema.
-func Models() []any { return []any{&Notification{}} }
+func Models() []any { return []any{&Notification{}, &NotificationSetting{}} }

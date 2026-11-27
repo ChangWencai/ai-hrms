@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 213,
-    "routesFromTable": 127,
+    "routesTotal": 215,
+    "routesFromTable": 129,
     "routesFromProse": 86,
     "events": 23,
     "protoServices": 4,
@@ -2999,6 +2999,34 @@
       "summary": "导出员工目录（CSV）",
       "source": "prose",
       "domain": "员工",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/settings/notifications",
+      "operationId": "getNotificationSettings",
+      "tag": "settings",
+      "summary": "查询通知配置",
+      "source": "table",
+      "domain": "设置",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/settings/notifications",
+      "operationId": "updateNotificationSettings",
+      "tag": "settings",
+      "summary": "修改通知配置",
+      "source": "table",
+      "domain": "设置",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

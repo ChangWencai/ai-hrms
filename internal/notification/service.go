@@ -85,6 +85,14 @@ func (s *Service) Notify(ctx context.Context, tx *gorm.DB, tenantID uint64, inpu
 	if input.RecipientMembershipID == 0 {
 		return nil
 	}
+	// 尊重租户的通知开关:被关闭的分类不再投递(缺失行视为启用)。
+	enabled, enabledErr := s.categoryEnabled(ctx, tx, tenantID, input.TemplateCode)
+	if enabledErr != nil {
+		return apperr.From(enabledErr)
+	}
+	if !enabled {
+		return nil
+	}
 	title := strings.TrimSpace(input.Title)
 	body := strings.TrimSpace(input.Body)
 	if title == "" {
