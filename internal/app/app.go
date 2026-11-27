@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -406,6 +407,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, errors.New("could not initialize the ai store")
 	}
+	modelGateway, err := buildModelGateway(cfg.Model, log)
+	if err != nil {
+		return nil, err
+	}
 	aiService, err := ai.NewService(ai.Options{
 		Store:      aiStore,
 		Cipher:     cipher,
@@ -417,6 +422,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Log:        log,
 		// Conversation retention drives the retention job; zero keeps data forever.
 		ConversationRetention: time.Duration(cfg.AIConversationRetentionDays) * 24 * time.Hour,
+		Gateway:               modelGateway,
 	})
 	if err != nil {
 		return nil, err
@@ -1229,4 +1235,37 @@ func (a *App) purgeExpiredData(ctx context.Context) {
 			"runEvents", stats.RunEvents, "memoryItems", stats.MemoryItems,
 			"messages", stats.Messages, "conversations", stats.Conversations)
 	}
+}
+
+// buildModelGateway selects the chat planning gateway from configuration.
+//
+// 未配置具体提供方时使用确定性本地规划器;一旦配置了提供方,就必须给出
+// base URL 与模型名,否则直接启动失败——避免"填了配置却静默走 mock"。
+func buildModelGateway(cfg config.ModelGateway, log *slog.Logger) (ai.ModelGateway, error) {
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	if provider == "" || provider == "mock" {
+		log.Info("model gateway configured", "mode", "local", "provider", provider)
+		return ai.NewMockGateway(), nil
+	}
+	baseURL := strings.TrimSpace(cfg.BaseURL)
+	name := strings.TrimSpace(cfg.Name)
+	if baseURL == "" || name == "" {
+		return nil, fmt.Errorf("HR_MODEL_BASE_URL 与 HR_MODEL_NAME 在 HR_MODEL_PROVIDER=%s 时必须配置", provider)
+	}
+	primary, err := ai.NewOpenAIGateway(ai.OpenAIGatewayConfig{
+		BaseURL: baseURL,
+		APIKey:  strings.TrimSpace(cfg.APIKey),
+		Model:   name,
+		Timeout: cfg.Timeout,
+	})
+	if err != nil {
+		return nil, err
+	}
+	// 提供方故障时降级到本地规划器,保证 Run 不因模型不可用而整体失败。
+	fallback, err := ai.NewFallbackGateway(primary, ai.NewMockGateway(), log)
+	if err != nil {
+		return nil, err
+	}
+	log.Info("model gateway configured", "mode", "remote", "provider", provider, "model", name)
+	return fallback, nil
 }

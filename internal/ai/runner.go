@@ -489,13 +489,13 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 			return eventErr
 		}
 	}
-	return s.finalizeRun(runCtx, run, answerParts, evidence, query)
+	return s.finalizeRun(runCtx, run, answerParts, evidence, query, plan.Notes)
 }
 
 // finalizeRun writes the assistant message, the result summary and completion
 // events, then marks the run succeeded.
-func (s *Service) finalizeRun(ctx context.Context, run Run, parts []string, citations []CitationView, query string) error {
-	answer := composeAnswer(query, parts, citations)
+func (s *Service) finalizeRun(ctx context.Context, run Run, parts []string, citations []CitationView, query, notes string) error {
+	answer := composeAnswer(query, notes, parts, citations)
 	now := s.now().UTC()
 	summary := map[string]any{"text": answer, "citations": citations}
 	summaryJSON, _ := json.Marshal(summary)
@@ -788,7 +788,8 @@ func (s *Service) DecideConfirmation(ctx context.Context, runID, requestID uint6
 	if strings.TrimSpace(resultText) != "" {
 		parts = append(parts, resultText)
 	}
-	if err := s.finalizeRun(runCtx, run, parts, citations, ""); err != nil {
+	// 确认后继续执行的路径不再调用模型,因此没有模型回答可引用。
+	if err := s.finalizeRun(runCtx, run, parts, citations, "", ""); err != nil {
 		return RunView{}, apperr.From(err)
 	}
 	updated, err := s.store.RunByID(ctx, actor.TenantID, runID)
@@ -1498,10 +1499,17 @@ func knowledgeSearchInput(query string, topK int) knowledge.SearchInput {
 }
 
 // composeAnswer builds the final localized answer from tool outputs.
-func composeAnswer(query string, parts []string, citations []CitationView) string {
+//
+// 优先级:工具产出 > 知识库引用 > 模型回答(notes) > 明确的"无数据"提示。
+// 模型回答放在工具产出之后,是因为工具结果来自企业真实数据,可信度更高;
+// 只有在没有任何业务数据可引用时才使用模型的自然语言回答。
+func composeAnswer(query, notes string, parts []string, citations []CitationView) string {
 	if len(parts) == 0 {
 		if len(citations) > 0 {
 			return "根据企业制度：" + citations[0].Snippet
+		}
+		if trimmed := strings.TrimSpace(notes); trimmed != "" {
+			return trimmed
 		}
 		return "未检索到可回答该问题的企业制度依据，也未查询到相关业务数据。请补充信息或联系 HR 确认。"
 	}
