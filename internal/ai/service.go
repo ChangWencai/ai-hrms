@@ -52,10 +52,13 @@ const (
 	ToolTrainingRecommend = "training.course.recommend"
 	ToolTrainingSummary   = "training.content.summarize"
 	// REC-005 人岗匹配:基于简历解析结果与岗位要求做辅助分析。
-	ToolCandidateMatch   = "recruitment.candidate_match"
-	DefaultAgentCode     = "hr_assistant"
-	TaskTypeGeneral      = "hr.assistant"
-	confirmationTokenTTL = 10 * time.Minute
+	ToolCandidateMatch = "recruitment.candidate_match"
+	// REC-006 面试管理:AI 辅助生成面试问题与整理面试记录。
+	ToolInterviewQuestions = "recruitment.interview.questions.generate"
+	ToolInterviewSummary   = "recruitment.interview.summary"
+	DefaultAgentCode       = "hr_assistant"
+	TaskTypeGeneral        = "hr.assistant"
+	confirmationTokenTTL   = 10 * time.Minute
 )
 
 // Identity is the IAM surface used by the runtime.
@@ -98,6 +101,7 @@ type RecruitmentGateway interface {
 	ListCandidateDocuments(ctx context.Context, candidateID uint64) ([]recruitment.CandidateDocumentView, error)
 	ListResumeParses(ctx context.Context, candidateDocumentID uint64) ([]recruitment.ResumeParseView, error)
 	GetRequisition(ctx context.Context, requisitionID uint64) (recruitment.RequisitionView, error)
+	GetInterview(ctx context.Context, interviewID uint64) (recruitment.InterviewView, error)
 }
 
 // TrainingGateway exposes the caller's training enrollments to AI tools.

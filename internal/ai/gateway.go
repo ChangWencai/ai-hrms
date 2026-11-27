@@ -109,6 +109,17 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{},
 		},
 		{
+			// REC-006:只读取面试与岗位信息生成问题草稿,不写入面试记录。
+			Code: ToolInterviewQuestions, DisplayName: "生成面试问题", Description: "依据岗位要求与面试轮次生成结构化面试问题草稿",
+			PermissionCode: "recruitment.candidate.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"interviewId": "string"},
+		},
+		{
+			Code: ToolInterviewSummary, DisplayName: "整理面试记录", Description: "汇总已有面试反馈，整理成面试记录草稿",
+			PermissionCode: "recruitment.candidate.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"interviewId": "string"},
+		},
+		{
 			// REC-005:只读候选人与岗位数据做匹配分析,不产生录用决定。
 			Code: ToolCandidateMatch, DisplayName: "人岗匹配分析", Description: "对比候选人简历解析结果与岗位要求，给出技能与经验匹配情况及证据",
 			PermissionCode: "recruitment.candidate.read", RiskLevel: RiskL2,

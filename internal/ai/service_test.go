@@ -104,6 +104,18 @@ func (s stubRecruitment) ListResumeParses(context.Context, uint64) ([]recruitmen
 	}}, nil
 }
 
+func (s stubRecruitment) GetInterview(context.Context, uint64) (recruitment.InterviewView, error) {
+	recommendation := "hire"
+	return recruitment.InterviewView{
+		InterviewID: "int_1", ApplicationID: "app_1", Round: 2, Type: "technical",
+		Status: "completed",
+		Feedback: []recruitment.FeedbackView{
+			{InterviewerMembershipID: "mem_1", Recommendation: &recommendation, Feedback: "技术基础扎实，能清晰说明设计取舍。"},
+			{InterviewerMembershipID: "mem_2", Feedback: "沟通顺畅，但对分布式一致性经验较少。"},
+		},
+	}, nil
+}
+
 func (s stubRecruitment) GetRequisition(context.Context, uint64) (recruitment.RequisitionView, error) {
 	return recruitment.RequisitionView{
 		RequisitionID: "req_1", RequisitionNo: "R-001", DepartmentName: "研发中心",
@@ -696,6 +708,35 @@ func TestPayrollAssistantTools(t *testing.T) {
 				t.Fatalf("tool spec %s not registered", tool)
 			}
 			text, _, err := env.service.executeTool(env.ctx, ToolCall{Code: tool, Arguments: map[string]any{}}, spec, env.service.toolIDs(env.ctx, testTenantID))
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			for _, want := range wantSubstrings {
+				if !strings.Contains(text, want) {
+					t.Fatalf("%s output missing %q: %s", tool, want, text)
+				}
+			}
+		})
+	}
+}
+
+// TestInterviewAssistantTools 验证 REC-006 的面试问题生成与记录整理工具
+// 基于真实面试与反馈数据输出,并说明结论边界。
+func TestInterviewAssistantTools(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	cases := map[string][]string{
+		ToolInterviewQuestions: {"面试问题草稿", "说明"},
+		ToolInterviewSummary:   {"面试记录草稿", "建议分布", "说明"},
+	}
+	for tool, wantSubstrings := range cases {
+		t.Run(tool, func(t *testing.T) {
+			spec, ok := findToolSpec(tool)
+			if !ok {
+				t.Fatalf("tool spec %s not registered", tool)
+			}
+			text, _, err := env.service.executeTool(env.ctx, ToolCall{
+				Code: tool, Arguments: map[string]any{"interviewId": "intv_1"},
+			}, spec, env.service.toolIDs(env.ctx, testTenantID))
 			if err != nil {
 				t.Fatalf("execute: %v", err)
 			}

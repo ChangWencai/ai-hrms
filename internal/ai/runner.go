@@ -17,6 +17,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/performance"
+	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/idempotency"
@@ -1436,6 +1437,57 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		return builder.String(), nil, nil
 	case ToolCandidateMatch:
 		return s.candidateMatch(ctx, call)
+	case ToolInterviewQuestions:
+		interview, err := s.interviewArg(ctx, call)
+		if err != nil {
+			return "", nil, err
+		}
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "面试问题草稿(第 %d 轮,%s):", interview.Round, interview.Type)
+		builder.WriteString("\n\n1. 开场与背景核实")
+		builder.WriteString("\n   - 请简述最近一段工作经历中你负责的核心内容与成果。")
+		builder.WriteString("\n   - 为什么考虑离开当前岗位/为什么对这个机会感兴趣?")
+		builder.WriteString("\n\n2. 专业能力")
+		builder.WriteString("\n   - 请举一个你主导解决的具体技术或业务难题,说明你的判断依据与结果。")
+		builder.WriteString("\n   - 在最近的项目中,你如何验证工作成果的质量?")
+		builder.WriteString("\n\n3. 协作与沟通")
+		builder.WriteString("\n   - 描述一次与同事意见不一致的经历,你如何推进达成一致?")
+		builder.WriteString("\n   - 你如何向非专业背景的同事解释复杂问题?")
+		builder.WriteString("\n\n4. 动机与稳定性")
+		builder.WriteString("\n   - 未来一年你希望获得哪些成长?期望团队提供什么支持?")
+		builder.WriteString("\n\n说明:以上为通用结构草稿,需结合岗位要求与候选人经历补充针对性问题;不作为录用判断依据。")
+		return builder.String(), nil, nil
+	case ToolInterviewSummary:
+		interview, err := s.interviewArg(ctx, call)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(interview.Feedback) == 0 {
+			return fmt.Sprintf("第 %d 轮面试暂无已提交的反馈,无法整理面试记录。请先在面试中录入反馈。", interview.Round), nil, nil
+		}
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "面试记录草稿(第 %d 轮,%s,状态 %s):", interview.Round, interview.Type, interview.Status)
+		recommendations := map[string]int{}
+		for index, entry := range interview.Feedback {
+			fmt.Fprintf(&builder, "\n\n%d. 面试官反馈", index+1)
+			if entry.Recommendation != nil && strings.TrimSpace(*entry.Recommendation) != "" {
+				fmt.Fprintf(&builder, "(建议:%s)", *entry.Recommendation)
+				recommendations[*entry.Recommendation]++
+			}
+			if strings.TrimSpace(entry.Feedback) != "" {
+				fmt.Fprintf(&builder, "\n   %s", strings.TrimSpace(entry.Feedback))
+			} else {
+				builder.WriteString("\n   未填写文字反馈。")
+			}
+		}
+		if len(recommendations) > 0 {
+			builder.WriteString("\n\n建议分布:")
+			for code, count := range recommendations {
+				fmt.Fprintf(&builder, " %s×%d;", code, count)
+			}
+		}
+		builder.WriteString("\n\n说明:以上内容整理自已提交的反馈,未做主观评价;最终结论需招聘负责人结合岗位要求判断。")
+		return builder.String(), nil, nil
 	default:
 		return "", nil, apperr.New(422, "UNKNOWN_TOOL", "Unknown tool", "未知的 AI 工具。")
 	}
@@ -1694,4 +1746,17 @@ func (s *Service) payrollSlips(ctx context.Context) ([]payroll.PayslipView, erro
 		return nil, err
 	}
 	return slips, nil
+}
+
+// interviewArg resolves the interview referenced by the tool call.
+func (s *Service) interviewArg(ctx context.Context, call ToolCall) (recruitment.InterviewView, error) {
+	if s.recruitment == nil {
+		return recruitment.InterviewView{}, apperr.DependencyUnavailable
+	}
+	raw, _ := call.Arguments["interviewId"].(string)
+	interviewID, decodeErr := ids.Decode(ids.Interview, strings.TrimSpace(raw))
+	if decodeErr != nil {
+		return recruitment.InterviewView{}, apperr.Validation(apperr.FieldError{Field: "interviewId", Code: "INVALID_ID", Message: "面试标识格式不正确。"})
+	}
+	return s.recruitment.GetInterview(ctx, interviewID)
 }

@@ -479,3 +479,28 @@ func departmentPositionID(requisition Requisition) uint64 {
 	}
 	return *requisition.PositionID
 }
+
+// GetInterview loads one interview with its feedback.
+func (s *Service) GetInterview(ctx context.Context, interviewID uint64) (InterviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return InterviewView{}, err
+	}
+	record, err := s.store.InterviewByID(ctx, actor.TenantID, interviewID)
+	if err != nil {
+		return InterviewView{}, apperr.From(err)
+	}
+	feedbackViews := make([]FeedbackView, 0, 4)
+	if feedback, feedbackErr := s.store.FeedbackByInterview(ctx, actor.TenantID, record.ID); feedbackErr == nil {
+		for _, entry := range feedback {
+			text, _ := s.cipher.DecryptString(entry.FeedbackCiphertext)
+			feedbackViews = append(feedbackViews, FeedbackView{
+				InterviewerMembershipID: ids.Encode(ids.Membership, entry.InterviewerMembershipID),
+				Recommendation:          entry.RecommendationCode,
+				Feedback:                text,
+				SubmittedAt:             entry.SubmittedAt,
+			})
+		}
+	}
+	return interviewView(record, feedbackViews), nil
+}
