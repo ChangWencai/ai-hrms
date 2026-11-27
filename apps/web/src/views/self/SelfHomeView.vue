@@ -7,6 +7,8 @@ import { useWorkflowStore } from '@/stores/workflow'
 import * as leaveApi from '@/api/leave'
 import { formatDate } from '@/utils/format'
 import { LEAVE_STATUS_META } from '@/utils/status'
+import { toApiError } from '@/utils/apiError'
+import { ElMessage } from 'element-plus'
 import StatusTag from '@/components/StatusTag.vue'
 import type { LeaveApplication } from '@/api/types'
 import { ref } from 'vue'
@@ -35,13 +37,18 @@ async function loadRecent(): Promise<void> {
   try {
     const page = await leaveApi.listLeaveApplications(tenantId.value, { pageSize: 3 })
     recent.value = page.items
-  } catch {
+  } catch (caught) {
+    // 加载失败与「确实没有申请」是两种情况,不能让界面都显示为空。
     recent.value = []
+    ElMessage.error(toApiError(caught).userMessage)
   }
 }
 
 onMounted(async () => {
-  if (session.can('workflow.task.read')) await workflow.loadPending(tenantId.value)
+  if (session.can('workflow.task.read')) {
+    // 待办加载失败不应阻塞下方内容,单独捕获避免未处理的 Promise 拒绝。
+    await workflow.loadPending(tenantId.value).catch(() => undefined)
+  }
   await loadRecent()
 })
 
