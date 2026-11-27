@@ -33,6 +33,8 @@ tags:
     description: 当前成员通知
   - name: platform
     description: 平台运营接口，仅接受平台身份
+  - name: integration
+    description: 外部系统集成
   - name: billing
     description: SaaS 套餐与订阅：企业查看订阅、续费
   - name: department
@@ -118,6 +120,115 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/InvitationAcceptRequest"
+  /v1/tenants/{tenantId}/webhook-subscriptions:
+    get:
+      tags: [integration]
+      summary: 查看外部集成订阅
+      operationId: listWebhookSubscriptions
+      x-doc-source: PRD P2 外部系统集成
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [integration]
+      summary: 创建外部集成订阅
+      operationId: createWebhookSubscription
+      description: 订阅指定事件类型，平台在事件发布后向回调地址投递，可用密钥对请求体做 HMAC-SHA256 签名。
+      x-doc-source: PRD P2 外部系统集成
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              required: [name, targetUrl, eventTypes]
+              properties:
+                name:
+                  type: string
+                targetUrl:
+                  type: string
+                  description: 必须是 http(s) 完整地址
+                secret:
+                  type: string
+                  description: 选填，用于生成 X-Webhook-Signature
+                eventTypes:
+                  type: array
+                  items:
+                    type: string
+                  description: 支持精确事件名、domain.* 前缀或 *
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/webhook-subscriptions/{subscriptionId}:
+    delete:
+      tags: [integration]
+      summary: 删除外部集成订阅
+      operationId: deleteWebhookSubscription
+      x-doc-source: PRD P2 外部系统集成
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: subscriptionId
+          in: path
+          required: true
+          schema:
+            type: string
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "204":
+          description: 已删除
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/invoices:
     get:
       tags: [billing]

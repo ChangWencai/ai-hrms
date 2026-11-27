@@ -31,6 +31,9 @@ const (
 	PlatformInvoiceRead   Code = "platform.invoice.read"
 	PlatformInvoiceManage Code = "platform.invoice.manage"
 	TenantInvoiceRead     Code = "tenant.invoice.read"
+	// 外部系统集成(PRD P2 外部系统集成):出站 Webhook 订阅。
+	IntegrationWebhookRead  Code = "integration.webhook.read"
+	IntegrationWebhookWrite Code = "integration.webhook.write"
 
 	OrgLegalEntityRead  Code = "org.legal_entity.read"
 	OrgLegalEntityWrite Code = "org.legal_entity.write"
@@ -147,6 +150,8 @@ var Catalog = []Definition{
 	{PlatformInvoiceRead, "platform.invoice", "read", "查看 SaaS 账单", true},
 	{PlatformInvoiceManage, "platform.invoice", "manage", "生成与维护 SaaS 账单", true},
 	{TenantInvoiceRead, "tenant.invoice", "read", "查看企业账单", true},
+	{IntegrationWebhookRead, "integration.webhook", "read", "查看外部集成订阅", true},
+	{IntegrationWebhookWrite, "integration.webhook", "write", "配置外部集成订阅", true},
 	{OrgLegalEntityRead, "org.legal_entity", "read", "查看法人主体", true},
 	{OrgLegalEntityWrite, "org.legal_entity", "write", "维护法人主体", true},
 	{OrgDepartmentRead, "org.department", "read", "查看组织部门", true},

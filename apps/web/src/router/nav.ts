@@ -110,6 +110,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       children: [
         { label: '组织基础配置', to: base + '/settings/org', capability: 'org.legal_entity.write' },
         { label: '订阅与套餐', to: base + '/settings/subscription', capability: 'tenant.subscription.read' },
+        { label: '外部集成', to: base + '/settings/integration', capability: 'integration.webhook.read' },
         { label: '成员', to: base + '/settings/members', capability: 'tenant.member.write' },
         { label: '角色与权限', to: base + '/settings/roles', capability: 'tenant.role.write' },
         { label: 'AI 配置', to: base + '/settings/ai', capability: 'tenant.ai_config.write' },

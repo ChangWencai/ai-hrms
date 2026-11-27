@@ -94,6 +94,7 @@ const (
 	Plan                     = "plan_"
 	Subscription             = "sub_"
 	Invoice                  = "inv_"
+	Webhook                  = "whk_"
 	AnalyticsQuery           = "aq_"
 	Reference                = "ref_"
 )

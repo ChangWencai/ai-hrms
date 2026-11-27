@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 235,
+    "routesTotal": 238,
     "routesFromTable": 129,
-    "routesFromProse": 106,
+    "routesFromProse": 109,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -119,6 +119,48 @@
       "ifMatch": false,
       "successStatuses": [
         200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/webhook-subscriptions",
+      "operationId": "listWebhookSubscriptions",
+      "tag": "integration",
+      "summary": "查看外部集成订阅",
+      "source": "prose",
+      "domain": "集成",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/webhook-subscriptions",
+      "operationId": "createWebhookSubscription",
+      "tag": "integration",
+      "summary": "创建外部集成订阅",
+      "source": "prose",
+      "domain": "集成",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/tenants/{tenantId}/webhook-subscriptions/{subscriptionId}",
+      "operationId": "deleteWebhookSubscription",
+      "tag": "integration",
+      "summary": "删除外部集成订阅",
+      "source": "prose",
+      "domain": "集成",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        204
       ]
     },
     {

@@ -190,6 +190,18 @@ export interface TenantDataset {
     absenceMinutes: number
     status: string
   }[]
+  webhookSubscriptions?: {
+    subscriptionId: string
+    name: string
+    targetUrl: string
+    eventTypes: string[]
+    status: string
+    lastStatus?: string
+    lastError?: string
+    lastDeliveredAt?: string
+    version: number
+    createdAt: string
+  }[]
   invoices?: {
     invoiceId: string
     tenantId: string
@@ -317,6 +329,8 @@ const HR_CAPABILITIES = [
   'analytics.risk.read',
   'workflow.template.read',
   'workflow.template.write',
+  'integration.webhook.read',
+  'integration.webhook.write',
   'tenant.invoice.read',
   'tenant.subscription.read',
   'tenant.subscription.write',

@@ -23,6 +23,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/performance"
 	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/hr/training"
+	"example.com/aihr/hrms/internal/integration"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/notification"
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -89,7 +90,9 @@ type App struct {
 	AnalyticsHandlers    *analytics.Handlers
 	RiskHandlers         *risk.Handlers
 	BillingHandlers      *billing.Handlers
+	IntegrationHandlers  *integration.Handlers
 	Billing              *billing.Service
+	Integration          *integration.Service
 	Recruitment          *recruitment.Service
 	RecruitmentHandlers  *recruitment.Handlers
 	Payroll              *payroll.Service
@@ -498,6 +501,22 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// 订阅到期提醒:平台侧扫描临期订阅并给租户 owner 发站内信(SAAS-003)。
 	billingService.SetReminderSources(iamService, notificationService)
 	application.BillingHandlers = billingHandlers
+	integrationStore, err := integration.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, err
+	}
+	integrationService, err := integration.NewService(integration.Options{
+		Store: integrationStore, Cipher: cipher, Audit: auditStore, Log: log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	integrationHandlers, err := integration.NewHandlers(integrationService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.Integration = integrationService
+	application.IntegrationHandlers = integrationHandlers
 
 	recruitmentStore, err := recruitment.NewStore(connections.DB, identifier.Next)
 	if err != nil {
@@ -1088,6 +1107,9 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/subscription", a.BillingHandlers.TenantSubscription),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/subscription/history", a.BillingHandlers.TenantSubscriptionHistory),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/invoices", a.BillingHandlers.ListTenantInvoices),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/webhook-subscriptions", a.IntegrationHandlers.List),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/webhook-subscriptions", a.IntegrationHandlers.Create),
+		tenant(http.MethodDelete, "/v1/tenants/:tenantId/webhook-subscriptions/:subscriptionId", a.IntegrationHandlers.Delete),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/subscription/actions/renew", a.BillingHandlers.RenewSubscription),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/analytics/catalog", a.AnalyticsHandlers.Catalog),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/analytics/queries", a.AnalyticsHandlers.Query),

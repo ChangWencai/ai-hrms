@@ -821,3 +821,44 @@ define('GET', '/v1/tenants/:tenantId/invoices', (ctx) => {
   return ok({ items: tenant.dataset.invoices ?? [] })
 })
 
+define('GET', '/v1/tenants/:tenantId/webhook-subscriptions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'integration.webhook.read')
+  return ok({ items: tenant.dataset.webhookSubscriptions ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/webhook-subscriptions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'integration.webhook.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const name = String(body.name ?? '').trim()
+  const targetUrl = String(body.targetUrl ?? '').trim()
+  const eventTypes = (body.eventTypes as string[]) ?? []
+  if (!name) throw new MockProblem(422, 'VALIDATION_FAILED', '订阅名称不能为空。')
+  if (!/^https?:\/\//.test(targetUrl)) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '回调地址必须是完整的 http(s) URL。')
+  }
+  if (eventTypes.length === 0) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '至少订阅一个事件类型。')
+  }
+  const record = {
+    subscriptionId: 'whk_mock_' + Date.now().toString(36),
+    name,
+    targetUrl,
+    eventTypes,
+    status: 'active',
+    version: 1,
+    createdAt: new Date().toISOString(),
+  }
+  tenant.dataset.webhookSubscriptions = [record, ...(tenant.dataset.webhookSubscriptions ?? [])]
+  return ok(record, 201)
+})
+
+define('DELETE', '/v1/tenants/:tenantId/webhook-subscriptions/:subscriptionId', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'integration.webhook.write')
+  tenant.dataset.webhookSubscriptions = (tenant.dataset.webhookSubscriptions ?? []).filter(
+    (item) => item.subscriptionId !== ctx.params.subscriptionId,
+  )
+  return ok(undefined, 204)
+})

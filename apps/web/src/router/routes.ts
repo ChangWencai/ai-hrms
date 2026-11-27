@@ -245,6 +245,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'attendance.policy.read', title: '考勤规则', group: '假勤', layout: 'enterprise' },
   },
   {
+    path: 'settings/integration',
+    name: 'settings-integration',
+    component: () => import('@/views/settings/IntegrationView.vue'),
+    meta: { capability: 'integration.webhook.read', title: '外部集成', group: '系统设置', layout: 'enterprise' },
+  },
+  {
     path: 'settings/subscription',
     name: 'settings-subscription',
     component: () => import('@/views/billing/SubscriptionView.vue'),
