@@ -221,40 +221,7 @@ func (s *Service) ProvisionTenant(ctx context.Context, tx *gorm.DB, bootstrap ia
 	if createErr := s.store.CreateAgentVersion(tx, version); createErr != nil {
 		return createErr
 	}
-	for _, spec := range builtinTools() {
-		toolID, idErr := s.store.NewID()
-		if idErr != nil {
-			return idErr
-		}
-		definition := []byte(spec.Code + ":" + spec.PermissionCode + ":" + spec.RiskLevel)
-		definitionHash := sha256.Sum256(definition)
-		schemaJSON, _ := json.Marshal(spec.InputSchema)
-		outputSchema, _ := json.Marshal(map[string]any{"type": "object"})
-		confirmationPolicy := "none"
-		if spec.RiskLevel == RiskL3 {
-			confirmationPolicy = "user_confirmation"
-		}
-		tool := Tool{
-			TenantID:           bootstrap.TenantID,
-			ID:                 toolID,
-			ToolCode:           spec.Code,
-			VersionNo:          1,
-			OwnerDomain:        "ai",
-			HandlerBuildRef:    spec.Code,
-			Description:        spec.Description,
-			InputSchemaJSON:    schemaJSON,
-			OutputSchemaJSON:   outputSchema,
-			PermissionCode:     spec.PermissionCode,
-			RiskLevel:          spec.RiskLevel,
-			ConfirmationPolicy: confirmationPolicy,
-			DefinitionHash:     definitionHash[:],
-			Status:             "active",
-		}
-		if createErr := s.store.CreateTool(tx, tool); createErr != nil {
-			return createErr
-		}
-	}
-	return nil
+	return s.ensureToolsTx(tx, bootstrap.TenantID)
 }
 
 // ---------------------------------------------------------------- conversations

@@ -91,6 +91,35 @@ func (s *Store) CreateTool(tx *gorm.DB, record Tool) error {
 	return nil
 }
 
+// ToolCodesForTenant returns the tool codes a tenant already has.
+func (s *Store) ToolCodesForTenant(ctx context.Context, tenantID uint64, codes []string) (map[string]struct{}, error) {
+	return s.toolCodes(ctx, s.db.WithContext(ctx), tenantID, codes)
+}
+
+// ToolCodesForTenantTx is the transaction-scoped variant used during provisioning.
+func (s *Store) ToolCodesForTenantTx(tx *gorm.DB, tenantID uint64, codes []string) (map[string]struct{}, error) {
+	return s.toolCodes(context.Background(), tx, tenantID, codes)
+}
+
+func (s *Store) toolCodes(ctx context.Context, db *gorm.DB, tenantID uint64, codes []string) (map[string]struct{}, error) {
+	result := map[string]struct{}{}
+	if len(codes) == 0 {
+		return result, nil
+	}
+	var rows []struct {
+		ToolCode string `gorm:"column:tool_code"`
+	}
+	if err := db.WithContext(ctx).Model(&Tool{}).
+		Where("tenant_id = ? AND tool_code IN ?", tenantID, codes).
+		Select("tool_code").Scan(&rows).Error; err != nil {
+		return nil, errors.New("could not read tool catalogue")
+	}
+	for _, row := range rows {
+		result[row.ToolCode] = struct{}{}
+	}
+	return result, nil
+}
+
 // ToolsByCodes loads active tools by code.
 func (s *Store) ToolsByCodes(ctx context.Context, tenantID uint64, codes []string) (map[string]Tool, error) {
 	result := map[string]Tool{}

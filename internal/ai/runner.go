@@ -760,9 +760,12 @@ func (s *Service) historyTexts(ctx context.Context, run Run) []string {
 }
 
 func (s *Service) toolIDs(ctx context.Context, tenantID uint64) map[string]uint64 {
-	codes := make([]string, 0, len(builtinTools()))
-	for _, spec := range builtinTools() {
-		codes = append(codes, spec.Code)
+	codes := builtinToolCodes()
+	// Reconcile the catalogue first: ai_tool_invocations.tool_id is a foreign key
+	// into ai_tools, so a tenant provisioned before a tool existed would lose its
+	// audit rows (or fail the call) instead of using the new tool.
+	if err := s.EnsureTools(ctx, tenantID); err != nil {
+		s.log.Warn("could not reconcile tool catalogue", "tenantId", tenantID, "error", err.Error())
 	}
 	tools, err := s.store.ToolsByCodes(ctx, tenantID, codes)
 	if err != nil {
