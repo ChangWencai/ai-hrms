@@ -149,7 +149,13 @@ expect('假期类型预置', status == 200 and len(leave_types['items']) == 6, f
 status, policies = call('GET', base + '/attendance/policies', token=token)
 expect('考勤规则预置', status == 200 and len(policies['items']) == 1, f'{status} {policies}')
 status, workflows = call('GET', base + '/workflows/templates', token=token)
-expect('审批模板预置', status == 200 and len(workflows['items']) == 4, f'{status} {len(workflows.get("items", []))}')
+templates = workflows.get('items', [])
+expected_subjects = {'leave_application', 'overtime_application', 'business_trip_application',
+                     'attendance_adjustment', 'onboarding_case', 'probation_review', 'offboarding_case'}
+actual_subjects = {item.get('code') for item in templates}
+# 审批模板随接入审批的域增加；断言关键主题齐备，而不是写死数量。
+expect('审批模板预置', status == 200 and expected_subjects.issubset(actual_subjects),
+       f'{status} missing={sorted(expected_subjects - actual_subjects)}')
 
 print()
 print('failures:', failures)
