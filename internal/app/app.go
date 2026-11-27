@@ -1046,6 +1046,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employment-documents", a.RecruitmentHandlers.ListEmploymentDocuments),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/employment-documents", a.RecruitmentHandlers.AttachEmploymentDocument),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employment-documents:expiring", a.RecruitmentHandlers.ListExpiringEmploymentDocuments),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/employment-documents/:documentId/actions/renew", a.RecruitmentHandlers.RenewEmploymentDocument),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/resume-parses", a.RecruitmentHandlers.ListResumeParses),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/resume-parses", a.RecruitmentHandlers.RecordResumeParse),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/resume-parses/:parseId/actions/review", a.RecruitmentHandlers.ReviewResumeParse),

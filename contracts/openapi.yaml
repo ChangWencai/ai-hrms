@@ -2218,6 +2218,67 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/employment-documents/{documentId}/actions/renew:
+    post:
+      tags: [employee]
+      summary: 合同续签
+      operationId: renewEmploymentDocument
+      description: 关闭当前合同并新建续签记录，新记录通过 renewedFrom 指向原合同。
+      x-doc-source: PRD ORG-007 合同管理
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: documentId
+          in: path
+          required: true
+          description: 合同文档标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                fileObjectId:
+                  type: integer
+                  format: int64
+                  description: 新合同附件；留空沿用原附件
+                documentNo:
+                  type: string
+                signedOn:
+                  type: string
+                validFrom:
+                  type: string
+                validTo:
+                  type: string
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/employment-documents:expiring:
     get:
       tags: [recruitment]

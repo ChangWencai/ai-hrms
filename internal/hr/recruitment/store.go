@@ -454,6 +454,32 @@ func (s *Store) EmploymentDocuments(ctx context.Context, tenantID, employmentID 
 }
 
 // ExpiringEmploymentDocuments lists active documents expiring before the deadline.
+// EmploymentDocumentByID loads one employment document.
+func (s *Store) EmploymentDocumentByID(ctx context.Context, tenantID, id uint64) (EmploymentDocument, error) {
+	var record EmploymentDocument
+	err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return EmploymentDocument{}, apperr.NotFound
+	}
+	if err != nil {
+		return EmploymentDocument{}, errors.New("could not load employment document")
+	}
+	return record, nil
+}
+
+// UpdateEmploymentDocument applies a partial update.
+func (s *Store) UpdateEmploymentDocument(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	if err := s.conn(tx).Model(&EmploymentDocument{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error; err != nil {
+		return errors.New("could not update employment document")
+	}
+	return nil
+}
+
 func (s *Store) ExpiringEmploymentDocuments(ctx context.Context, tenantID uint64, deadline time.Time) ([]EmploymentDocument, error) {
 	var records []EmploymentDocument
 	if err := s.db.WithContext(ctx).

@@ -681,3 +681,33 @@ func (h *Handlers) ReviewResumeParse(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+type renewEmploymentDocumentRequest struct {
+	FileObjectID uint64 `json:"fileObjectId"`
+	DocumentNo   string `json:"documentNo"`
+	SignedOn     string `json:"signedOn"`
+	ValidFrom    string `json:"validFrom"`
+	ValidTo      string `json:"validTo"`
+}
+
+// RenewEmploymentDocument handles
+// POST /v1/tenants/{tenantId}/employment-documents/{documentId}/actions/renew.
+func (h *Handlers) RenewEmploymentDocument(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.write") {
+		return
+	}
+	documentID, ok := pathID(w, r, "documentId", ids.EmploymentDocument)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[renewEmploymentDocumentRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.RenewEmploymentDocument(r.Context(), documentID, RenewEmploymentDocumentInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}

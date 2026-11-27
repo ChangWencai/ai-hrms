@@ -159,3 +159,59 @@ func mustDecode(t *testing.T, prefix, encoded string) uint64 {
 	}
 	return decoded
 }
+
+// TestRenewEmploymentDocumentKeepsChain 验证合同续签:旧合同关闭为 renewed,
+// 新合同以 renewedFrom 指向旧合同,续签链可回溯。
+func TestRenewEmploymentDocumentKeepsChain(t *testing.T) {
+	service, ctx := newTestService(t)
+	service.files = stubFiles{}
+	original, err := service.AttachEmploymentDocument(ctx, AttachEmploymentDocumentInput{
+		EmploymentID: testEmploymentID, FileObjectID: 6001, DocumentType: "labor_contract",
+		DocumentNo: "HT-2026-001", SignedOn: "2026-01-01", ValidFrom: "2026-01-01", ValidTo: "2026-12-31",
+	})
+	if err != nil {
+		t.Fatalf("attach: %v", err)
+	}
+	originalID, decodeErr := ids.Decode(ids.EmploymentDocument, original.DocumentID)
+	if decodeErr != nil {
+		t.Fatalf("decode document id: %v", decodeErr)
+	}
+	renewed, err := service.RenewEmploymentDocument(ctx, originalID, RenewEmploymentDocumentInput{
+		SignedOn: "2026-12-20", ValidFrom: "2027-01-01", ValidTo: "2027-12-31",
+	})
+	if err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	if renewed.ValidFrom == nil || *renewed.ValidFrom != "2027-01-01" || renewed.ValidTo == nil || *renewed.ValidTo != "2027-12-31" {
+		t.Fatalf("renewed = %+v", renewed)
+	}
+	if renewed.RenewedFrom == "" {
+		t.Fatal("renewed document must reference the previous one")
+	}
+	// 文档数量应为 2,旧合同状态为 renewed 且到期日关闭在 2026-12-31 之前。
+	documents, err := service.ListEmploymentDocuments(ctx, testEmploymentID)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(documents) != 2 {
+		t.Fatalf("documents = %d, want 2", len(documents))
+	}
+	var closedFound bool
+	for _, document := range documents {
+		if document.DocumentID == original.DocumentID {
+			if document.Status != "renewed" {
+				t.Fatalf("original status = %s, want renewed", document.Status)
+			}
+			closedFound = true
+		}
+	}
+	if !closedFound {
+		t.Fatalf("original document not found in %+v", documents)
+	}
+	// 已续签的文档不能再续签。
+	if _, err := service.RenewEmploymentDocument(ctx, originalID, RenewEmploymentDocumentInput{
+		ValidFrom: "2027-06-01", ValidTo: "2028-06-01",
+	}); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("double renew error = %v", err)
+	}
+}

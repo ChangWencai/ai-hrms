@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 228,
+    "routesTotal": 229,
     "routesFromTable": 129,
-    "routesFromProse": 99,
+    "routesFromProse": 100,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -2947,6 +2947,20 @@
       "ifMatch": false,
       "successStatuses": [
         200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/employment-documents/{documentId}/actions/renew",
+      "operationId": "renewEmploymentDocument",
+      "tag": "employee",
+      "summary": "合同续签",
+      "source": "prose",
+      "domain": "组织人事",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
       ]
     },
     {

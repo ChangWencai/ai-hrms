@@ -43,18 +43,19 @@ func (CandidateDocument) TableName() string { return "candidate_documents" }
 
 // EmploymentDocument links a stored file to an employment (contracts, certificates).
 type EmploymentDocument struct {
-	TenantID             uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
-	ID                   uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
-	EmploymentID         uint64     `gorm:"column:employment_id;not null"`
-	FileObjectID         uint64     `gorm:"column:file_object_id;not null"`
-	DocumentType         string     `gorm:"column:document_type;size:48;not null"`
-	DocumentNoCiphertext []byte     `gorm:"column:document_no_ciphertext;type:varbinary(512)"`
-	SignedOn             *time.Time `gorm:"column:signed_on;type:date"`
-	ValidFrom            *time.Time `gorm:"column:valid_from;type:date"`
-	ValidTo              *time.Time `gorm:"column:valid_to;type:date"`
-	Status               string     `gorm:"column:status;size:24;not null;default:active"`
-	CreatedAt            time.Time  `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt            time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+	TenantID              uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	ID                    uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	EmploymentID          uint64     `gorm:"column:employment_id;not null"`
+	FileObjectID          uint64     `gorm:"column:file_object_id;not null"`
+	DocumentType          string     `gorm:"column:document_type;size:48;not null"`
+	DocumentNoCiphertext  []byte     `gorm:"column:document_no_ciphertext;type:varbinary(512)"`
+	SignedOn              *time.Time `gorm:"column:signed_on;type:date"`
+	ValidFrom             *time.Time `gorm:"column:valid_from;type:date"`
+	ValidTo               *time.Time `gorm:"column:valid_to;type:date"`
+	Status                string     `gorm:"column:status;size:24;not null;default:active"`
+	RenewedFromDocumentID *uint64    `gorm:"column:renewed_from_document_id"`
+	CreatedAt             time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt             time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName binds the model to the baseline table.
@@ -102,6 +103,8 @@ type EmploymentDocumentView struct {
 	ValidTo      *string `json:"validTo,omitempty"`
 	Status       string  `json:"status"`
 	ExpiringSoon bool    `json:"expiringSoon"`
+	// RenewedFrom 指向被续签的前一份合同(仅续签产生的记录有值)。
+	RenewedFrom string `json:"renewedFrom,omitempty"`
 }
 
 // ResumeParseView is the API projection of one parse result.
@@ -427,6 +430,7 @@ func (s *Service) employmentDocumentView(record EmploymentDocument) EmploymentDo
 		EmploymentID: ids.Encode(ids.Employment, record.EmploymentID),
 		FileObjectID: ids.Encode(ids.FileObject, record.FileObjectID),
 		DocumentType: record.DocumentType, Status: record.Status,
+		RenewedFrom: renewedFromRef(record.RenewedFromDocumentID),
 	}
 	if len(record.DocumentNoCiphertext) > 0 {
 		if number, decryptErr := s.cipher.DecryptString(record.DocumentNoCiphertext); decryptErr == nil {
@@ -463,4 +467,116 @@ func (s *Service) resumeParseView(record ResumeParseResult) ResumeParseView {
 		}
 	}
 	return view
+}
+
+// RenewEmploymentDocumentInput 描述一次合同续签。
+type RenewEmploymentDocumentInput struct {
+	FileObjectID uint64
+	DocumentNo   string
+	SignedOn     string
+	ValidFrom    string
+	ValidTo      string
+}
+
+// RenewEmploymentDocument 为既有合同创建续签记录。
+//
+// 旧文档关闭(状态 renewed,到期日为新生效日前一天),新文档记录
+// renewed_from_document_id 指向旧文档,形成可回溯的续签链。
+func (s *Service) RenewEmploymentDocument(ctx context.Context, documentID uint64, input RenewEmploymentDocumentInput) (EmploymentDocumentView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return EmploymentDocumentView{}, err
+	}
+	previous, err := s.store.EmploymentDocumentByID(ctx, actor.TenantID, documentID)
+	if err != nil {
+		return EmploymentDocumentView{}, apperr.From(err)
+	}
+	if previous.Status != "active" {
+		return EmploymentDocumentView{}, apperr.InvalidState.WithDetail("只有生效中的文档可以续签。")
+	}
+	if documentID == 0 {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "documentId", Code: "REQUIRED", Message: "文档标识不能为空。"})
+	}
+	validFrom, dateErr := optionalDate(input.ValidFrom)
+	if dateErr != nil {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "validFrom", Code: "INVALID_DATE", Message: "生效日期格式应为 YYYY-MM-DD。"})
+	}
+	if validFrom == nil {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "validFrom", Code: "REQUIRED", Message: "续签必须填写新生效日期。"})
+	}
+	validTo, dateErr := optionalDate(input.ValidTo)
+	if dateErr != nil {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "validTo", Code: "INVALID_DATE", Message: "到期日期格式应为 YYYY-MM-DD。"})
+	}
+	if validTo == nil {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "validTo", Code: "REQUIRED", Message: "续签必须填写新到期日期。"})
+	}
+	if !validTo.After(*validFrom) {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "validTo", Code: "INVALID_PERIOD", Message: "到期日期必须晚于生效日期。"})
+	}
+	signedOn, dateErr := optionalDate(input.SignedOn)
+	if dateErr != nil {
+		return EmploymentDocumentView{}, apperr.Validation(apperr.FieldError{Field: "signedOn", Code: "INVALID_DATE", Message: "签署日期格式应为 YYYY-MM-DD。"})
+	}
+	fileObjectID := input.FileObjectID
+	if fileObjectID == 0 {
+		fileObjectID = previous.FileObjectID
+	}
+	if s.files != nil {
+		if checkErr := s.files.FileObjectExists(ctx, actor.TenantID, fileObjectID); checkErr != nil {
+			return EmploymentDocumentView{}, apperr.From(checkErr)
+		}
+	}
+	documentNo := strings.TrimSpace(input.DocumentNo)
+	if documentNo == "" && len(previous.DocumentNoCiphertext) > 0 {
+		if plain, decryptErr := s.cipher.DecryptString(previous.DocumentNoCiphertext); decryptErr == nil {
+			documentNo = plain + "-续签"
+		}
+	}
+	newID, err := s.store.NewID()
+	if err != nil {
+		return EmploymentDocumentView{}, apperr.Internal
+	}
+	var sealedNo []byte
+	if documentNo != "" {
+		sealedNo, err = s.cipher.EncryptString(documentNo)
+		if err != nil {
+			return EmploymentDocumentView{}, apperr.Internal
+		}
+	}
+	previousID := previous.ID
+	record := EmploymentDocument{
+		TenantID: actor.TenantID, ID: newID, EmploymentID: previous.EmploymentID,
+		FileObjectID: fileObjectID, DocumentType: previous.DocumentType,
+		DocumentNoCiphertext: sealedNo, SignedOn: signedOn,
+		ValidFrom: validFrom, ValidTo: validTo, Status: "active",
+		RenewedFromDocumentID: &previousID,
+	}
+	closedOn := validFrom.AddDate(0, 0, -1)
+	if previous.ValidFrom != nil && !closedOn.After(*previous.ValidFrom) {
+		closedOn = *previous.ValidFrom
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if closeErr := s.store.UpdateEmploymentDocument(tx, actor.TenantID, previous.ID, map[string]any{
+			"status": "renewed", "valid_to": closedOn,
+		}); closeErr != nil {
+			return closeErr
+		}
+		if createErr := s.store.CreateEmploymentDocument(tx, record); createErr != nil {
+			return createErr
+		}
+		return s.recordAudit(ctx, tx, "recruitment.employment_document.renew", "employment_document", newID)
+	})
+	if err != nil {
+		return EmploymentDocumentView{}, apperr.From(err)
+	}
+	return s.employmentDocumentView(record), nil
+}
+
+// renewedFromRef encodes the optional predecessor document reference.
+func renewedFromRef(value *uint64) string {
+	if value == nil {
+		return ""
+	}
+	return ids.Encode(ids.EmploymentDocument, *value)
 }
