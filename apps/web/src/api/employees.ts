@@ -1,4 +1,5 @@
-import { apiGet, apiPatch, downloadFile, getCursorPage, tenantPath } from './client'
+import { apiGet, apiPatch, apiPost, downloadFile, getCursorPage, tenantPath } from './client'
+import { createIdempotencyKey } from '@/utils/id'
 import type { CursorPage, EmployeeDirectoryItem, EmployeeProfile } from './types'
 
 export interface EmployeeDirectoryQuery {
@@ -58,3 +59,35 @@ export function updateEmployee(
 export function exportEmployees(tenantId: string): Promise<{ blob: Blob; filename: string }> {
   return downloadFile(tenantPath(tenantId, '/employees/export'))
 }
+
+/** 办理任职变动(调岗/调部门/晋升/汇报关系变更),旧任职自动关闭并保留历史 */
+export function changeAssignment(
+  tenantId: string,
+  employmentId: string,
+  body: {
+    departmentId?: string
+    positionId?: string
+    jobLevelId?: string
+    managerEmploymentId?: string
+    effectiveFrom?: string
+    changeReasonCode?: string
+    reason?: string
+  },
+): Promise<{
+  assignmentId: string
+  employmentId: string
+  departmentId: string
+  positionId: string
+  jobLevelId?: string
+  managerName?: string
+  effectiveFrom: string
+  previousClosedOn?: string
+  changeReasonCode?: string
+}> {
+  return apiPost(
+    tenantPath(tenantId, '/employments/' + encodeURIComponent(employmentId) + '/assignments'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+

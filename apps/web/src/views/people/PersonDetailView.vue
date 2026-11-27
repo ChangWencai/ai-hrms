@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as employeeApi from '@/api/employees'
+import * as orgApi from '@/api/org'
 import { useSessionStore } from '@/stores/session'
 import { toApiError, versionConflictMessage } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
@@ -29,6 +30,70 @@ const saving = ref(false)
 const conflictVisible = ref(false)
 const conflictMessage = ref('')
 const editForm = reactive({ displayName: '', phone: '', email: '', emergencyContact: '' })
+
+// 任职变动:调岗/调部门/晋升/汇报关系变更。变更不覆盖历史,旧任职自动关闭。
+const changeVisible = ref(false)
+const changeSaving = ref(false)
+const changeForm = reactive({
+  departmentId: '',
+  positionId: '',
+  jobLevelId: '',
+  effectiveFrom: '',
+  changeReasonCode: 'transfer',
+  reason: '',
+})
+const departments = ref<{ id: string; name: string }[]>([])
+const positions = ref<{ id: string; name: string }[]>([])
+
+async function openChangeDialog(): Promise<void> {
+  changeForm.departmentId = ''
+  changeForm.positionId = ''
+  changeForm.jobLevelId = ''
+  changeForm.changeReasonCode = 'transfer'
+  changeForm.reason = ''
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  changeForm.effectiveFrom = tomorrow.toISOString().slice(0, 10)
+  changeVisible.value = true
+  try {
+    const [deptResult, posResult] = await Promise.all([
+      orgApi.getDepartments(tenantId.value),
+      orgApi.getPositions(tenantId.value),
+    ])
+    departments.value = deptResult.items.map((item) => ({ id: item.departmentId, name: item.name }))
+    positions.value = posResult.items.map((item) => ({ id: item.positionId, name: item.name }))
+  } catch {
+    // 选项加载失败不阻塞弹窗,用户仍可只改职级或汇报关系。
+    departments.value = []
+    positions.value = []
+  }
+}
+
+async function submitChange(): Promise<void> {
+  if (!selectedEmploymentId.value) {
+    ElMessage.error('请先选择要办理异动的用工关系')
+    return
+  }
+  if (changeSaving.value) return
+  changeSaving.value = true
+  try {
+    const result = await employeeApi.changeAssignment(tenantId.value, selectedEmploymentId.value, {
+      departmentId: changeForm.departmentId || undefined,
+      positionId: changeForm.positionId || undefined,
+      jobLevelId: changeForm.jobLevelId || undefined,
+      effectiveFrom: changeForm.effectiveFrom || undefined,
+      changeReasonCode: changeForm.changeReasonCode,
+      reason: changeForm.reason || undefined,
+    })
+    ElMessage.success('异动已生效,原任职关闭于 ' + (result.previousClosedOn ?? '生效日前一天'))
+    changeVisible.value = false
+    await load()
+  } catch (caught) {
+    ElMessage.error(toApiError(caught).userMessage)
+  } finally {
+    changeSaving.value = false
+  }
+}
 
 const tenantId = computed(() => {
   const value = route.params.tenantId
@@ -196,7 +261,12 @@ onMounted(load)
       </section>
 
       <section class="card">
-        <div class="card-title">任职历史</div>
+        <div class="card-title">
+          <span>任职历史</span>
+          <el-button v-if="session.can('employee.lifecycle.manage')" size="small" type="primary" @click="openChangeDialog">
+            办理异动
+          </el-button>
+        </div>
         <div class="table-scroll">
           <el-table :data="profile.assignments" size="small">
             <el-table-column prop="departmentName" label="部门" min-width="120" />
@@ -216,6 +286,47 @@ onMounted(load)
     </div>
 
     <el-skeleton v-else-if="loading" :rows="6" animated />
+
+    <el-dialog v-model="changeVisible" title="办理任职变动" width="520px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="异动不会覆盖历史:原任职会在生效日前一天关闭,新任职从生效日开始。"
+      />
+      <el-form label-width="110px" class="change-form">
+        <el-form-item label="生效日期">
+          <el-input v-model="changeForm.effectiveFrom" placeholder="YYYY-MM-DD" />
+        </el-form-item>
+        <el-form-item label="变动原因">
+          <el-select v-model="changeForm.changeReasonCode" style="width: 100%">
+            <el-option label="调部门" value="transfer" />
+            <el-option label="晋升" value="promotion" />
+            <el-option label="降级" value="demotion" />
+            <el-option label="调岗" value="position" />
+            <el-option label="汇报关系变更" value="manager" />
+            <el-option label="组织调整" value="organization" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标部门">
+          <el-select v-model="changeForm.departmentId" clearable placeholder="留空表示不变" style="width: 100%">
+            <el-option v-for="item in departments" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="目标岗位">
+          <el-select v-model="changeForm.positionId" clearable placeholder="留空表示不变" style="width: 100%">
+            <el-option v-for="item in positions" :key="item.id" :label="item.name" :value="item.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="变动说明">
+          <el-input v-model="changeForm.reason" type="textarea" :rows="2" placeholder="记录变动依据,便于日后追溯" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="changeVisible = false">取消</el-button>
+        <el-button type="primary" :loading="changeSaving" @click="submitChange">提交异动</el-button>
+      </template>
+    </el-dialog>
 
     <el-dialog v-model="editVisible" title="编辑普通资料" width="480px">
       <el-form label-position="top">

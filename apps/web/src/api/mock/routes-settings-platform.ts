@@ -593,3 +593,37 @@ define('POST', '/v1/tenants/:tenantId/training/enrollments/:enrollmentId/actions
   return ok(record)
 })
 
+
+define('POST', '/v1/tenants/:tenantId/employments/:employmentId/assignments', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.lifecycle.manage')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const reason = String(body.changeReasonCode ?? 'transfer')
+  const allowed = ['transfer', 'promotion', 'demotion', 'position', 'manager', 'organization']
+  if (!allowed.includes(reason)) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '变动原因仅支持 transfer、promotion、demotion、position、manager 或 organization。')
+  }
+  const effectiveFrom = String(body.effectiveFrom ?? new Date().toISOString().slice(0, 10))
+  const closed = new Date(effectiveFrom)
+  closed.setDate(closed.getDate() - 1)
+  const previousClosedOn = closed.toISOString().slice(0, 10)
+  const assignment = {
+    assignmentId: createEntityId('ja'),
+    departmentName: '目标部门',
+    positionName: '目标岗位',
+    managerName: null,
+    effectiveFrom,
+    effectiveTo: null,
+  }
+  tenant.dataset.assignments = [...(tenant.dataset.assignments ?? []), assignment]
+  return created({
+    assignmentId: assignment.assignmentId,
+    employmentId: ctx.params.employmentId,
+    departmentId: 'dept_mock',
+    positionId: 'pos_mock',
+    effectiveFrom,
+    previousClosedOn,
+    changeReasonCode: reason,
+  })
+})
+
