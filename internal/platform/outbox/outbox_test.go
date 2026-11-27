@@ -133,6 +133,22 @@ func TestRelayKeepsEventPendingOnPublishFailure(t *testing.T) {
 	if row.PublishAttempts != 1 || row.LastErrorCode == nil {
 		t.Fatalf("failure accounting = attempts %d, code %v", row.PublishAttempts, row.LastErrorCode)
 	}
+	// 连续失败时计数持续累加且事件保持未发布状态:这是日志与告警判定
+	// 「持续失败」的依据,必须能被观察到。
+	publisher.failNext = true
+	if _, relayErr := relay.RunOnce(context.Background()); relayErr != nil {
+		t.Fatalf("second relay: %v", relayErr)
+	}
+	var again Event
+	if findErr := db.Where("id = ?", row.ID).First(&again).Error; findErr != nil {
+		t.Fatalf("reload: %v", findErr)
+	}
+	if again.PublishAttempts != 2 {
+		t.Fatalf("attempts = %d, want 2", again.PublishAttempts)
+	}
+	if again.PublishedAt != nil {
+		t.Fatal("failed event must stay unpublished")
+	}
 	// The next pass retries and succeeds.
 	if delivered, err := relay.RunOnce(context.Background()); err != nil || delivered != 1 {
 		t.Fatalf("retry RunOnce() = %d, %v", delivered, err)

@@ -190,8 +190,24 @@ func (r *Relay) markFailed(ctx context.Context, row Event, errorCode string) {
 		})
 	if result.Error != nil {
 		r.log.Warn("could not record outbox publish failure", "eventType", row.EventType)
+		return
 	}
+	// 发布失败会一直重试,没有死信队列。若不留下日志,投递持续失败的事件
+	// 只在数据库里累加计数,运维无从发现积压。这里按尝试次数分级:
+	// 首次失败记 info,多次失败升级为 warn,便于用日志告警捕获毒消息。
+	attempts := int(row.PublishAttempts) + 1
+	if attempts >= stuckAttemptThreshold {
+		r.log.Warn("outbox event keeps failing",
+			"eventType", row.EventType, "tenantId", row.TenantID,
+			"attempts", attempts, "errorCode", errorCode)
+		return
+	}
+	r.log.Info("outbox event publish failed",
+		"eventType", row.EventType, "attempts", attempts, "errorCode", errorCode)
 }
+
+// stuckAttemptThreshold 是判为「持续失败」的尝试次数,用于把日志级别升级为 warn。
+const stuckAttemptThreshold = 5
 
 // Run continuously publishes pending events until the context is cancelled.
 func (r *Relay) Run(ctx context.Context, interval time.Duration) error {
