@@ -2,11 +2,13 @@ package billing
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"example.com/aihr/hrms/internal/notification"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -262,5 +264,97 @@ func TestDistantSubscriptionIsNotExpiringSoon(t *testing.T) {
 	}
 	if current.ExpiringSoon {
 		t.Fatalf("distant subscription must not be expiring soon: %+v", current)
+	}
+}
+
+type stubOwners struct{ ids map[uint64][]uint64 }
+
+func (s stubOwners) OwnerMembershipIDs(_ context.Context, tenantID uint64) ([]uint64, error) {
+	return s.ids[tenantID], nil
+}
+
+type stubNotifier struct {
+	db   *gorm.DB
+	now  func() time.Time
+	sent []string
+}
+
+// Notify mimics the production notifier: it persists a notification row so the
+// per-day dedupe query has something to find.
+// nowValue mirrors the service clock so dedupe windows line up in tests.
+func (s *stubNotifier) nowValue() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Now().UTC()
+}
+
+func (s *stubNotifier) Notify(_ context.Context, tx *gorm.DB, tenantID uint64, input notification.NotifyInput) error {
+	s.sent = append(s.sent, fmt.Sprintf("%d:%d:%s", tenantID, input.RecipientMembershipID, input.TemplateCode))
+	template := input.TemplateCode
+	if s.db != nil {
+		record := map[string]any{
+			"tenant_id":               tenantID,
+			"id":                      tenantID*1000 + uint64(len(s.sent)),
+			"recipient_membership_id": input.RecipientMembershipID,
+			"channel_code":            "in_app",
+			"template_code":           template,
+			"status":                  "sent",
+			"created_at":              s.nowValue(),
+		}
+		if err := s.db.Table("notifications").Create(record).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TestRemindExpiringSubscriptionsSendsOncePerDay 验证临期订阅会给租户 owner
+// 推送站内信,且同一天重复扫描不会重复发送(去重)。
+func TestRemindExpiringSubscriptionsSendsOncePerDay(t *testing.T) {
+	service, ctx := newTestService(t)
+	if err := service.store.DB().AutoMigrate(notification.Models()...); err != nil {
+		t.Fatalf("migrate notifications: %v", err)
+	}
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{Code: "pro", Name: "专业版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	tenantID := uint64(9200)
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: planID, StartsOn: "2026-01-01", EndsOn: "2027-01-20",
+	}); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	notifier := &stubNotifier{db: service.store.DB(), now: func() time.Time { return time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC) }}
+	service.SetReminderSources(stubOwners{ids: map[uint64][]uint64{tenantID: {9301, 9302}}}, notifier)
+
+	sent, err := service.RemindExpiringSubscriptions(ctx, 15)
+	if err != nil {
+		t.Fatalf("remind: %v", err)
+	}
+	if sent != 2 || len(notifier.sent) != 2 {
+		t.Fatalf("sent = %d, notifier = %v", sent, notifier.sent)
+	}
+	// 同日再次扫描应被去重跳过。
+	again, err := service.RemindExpiringSubscriptions(ctx, 15)
+	if err != nil {
+		t.Fatalf("remind again: %v", err)
+	}
+	if again != 0 {
+		t.Fatalf("second scan sent = %d, want 0(同日去重)", again)
+	}
+}
+
+// TestRemindSkipsWhenSourcesMissing 验证未注入依赖时扫描不发通知也不报错。
+func TestRemindSkipsWhenSourcesMissing(t *testing.T) {
+	service, ctx := newTestService(t)
+	sent, err := service.RemindExpiringSubscriptions(ctx, 15)
+	if err != nil {
+		t.Fatalf("remind: %v", err)
+	}
+	if sent != 0 {
+		t.Fatalf("sent = %d, want 0", sent)
 	}
 }

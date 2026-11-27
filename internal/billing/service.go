@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
 
+	"example.com/aihr/hrms/internal/notification"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
@@ -24,9 +27,12 @@ type Options struct {
 
 // Service implements plan and subscription management.
 type Service struct {
-	store *Store
-	audit *audit.Store
-	now   func() time.Time
+	store    *Store
+	audit    *audit.Store
+	now      func() time.Time
+	owners   OwnerSource
+	notifier Notifier
+	logger   *slog.Logger
 }
 
 // NewService validates and builds the service.
@@ -533,4 +539,97 @@ func (s *Service) ExpiringSubscriptions(ctx context.Context, withinDays int) ([]
 		views = append(views, ExpiringSubscriptionView{SubscriptionView: s.subscriptionView(record, plan)})
 	}
 	return views, nil
+}
+
+// OwnerSource resolves the memberships that should receive a reminder.
+type OwnerSource interface {
+	OwnerMembershipIDs(ctx context.Context, tenantID uint64) ([]uint64, error)
+}
+
+// Notifier delivers in-app notifications.
+type Notifier interface {
+	Notify(ctx context.Context, tx *gorm.DB, tenantID uint64, input notification.NotifyInput) error
+}
+
+// ReminderTemplateCode is the notification template used for expiry reminders.
+const ReminderTemplateCode = "billing.subscription.expiring"
+
+// SetReminderSources wires the expiry-reminder dependencies. They are optional:
+// without them the scan still reports expiring subscriptions but sends nothing.
+func (s *Service) SetReminderSources(owners OwnerSource, notifier Notifier) {
+	s.owners = owners
+	s.notifier = notifier
+}
+
+// RemindExpiringSubscriptions sends in-app reminders to tenant owners for
+// subscriptions expiring inside the reminder window (PRD SAAS-003 到期提醒).
+//
+// Dedupe is per tenant per day: a tenant that already received today's reminder
+// is skipped, so running the scan more than once a day does not spam owners.
+func (s *Service) RemindExpiringSubscriptions(ctx context.Context, withinDays int) (int, error) {
+	if s.owners == nil || s.notifier == nil {
+		return 0, nil
+	}
+	expiring, err := s.ExpiringSubscriptions(ctx, withinDays)
+	if err != nil {
+		return 0, err
+	}
+	today := truncateDate(s.now().UTC())
+	sent := 0
+	for _, item := range expiring {
+		tenantID, parseErr := strconv.ParseUint(item.TenantID, 10, 64)
+		if parseErr != nil {
+			continue
+		}
+		already, checkErr := s.store.SubscriptionReminderSentToday(ctx, tenantID, ReminderTemplateCode, today)
+		if checkErr != nil {
+			s.loggerOrDefault().Warn("could not check subscription reminder", "tenantId", tenantID, "error", checkErr.Error())
+			continue
+		}
+		if already {
+			continue
+		}
+		ownerIDs, ownerErr := s.owners.OwnerMembershipIDs(ctx, tenantID)
+		if ownerErr != nil {
+			s.loggerOrDefault().Warn("could not resolve tenant owners", "tenantId", tenantID, "error", ownerErr.Error())
+			continue
+		}
+		endsOn := ""
+		if item.EndsOn != nil {
+			endsOn = *item.EndsOn
+		}
+		body := fmt.Sprintf("当前套餐「%s」将于 %s 到期，请及时续费以免影响使用。", displayPlanName(item), endsOn)
+		for _, membershipID := range ownerIDs {
+			if notifyErr := s.notifier.Notify(ctx, nil, tenantID, notification.NotifyInput{
+				RecipientMembershipID: membershipID,
+				TemplateCode:          ReminderTemplateCode,
+				Title:                 "订阅即将到期",
+				Body:                  body,
+				BusinessRefType:       "tenant_subscription",
+				DeepLink:              "/settings/subscription",
+			}); notifyErr != nil {
+				s.loggerOrDefault().Warn("could not send subscription reminder", "tenantId", tenantID, "membershipId", membershipID, "error", notifyErr.Error())
+				continue
+			}
+			sent++
+		}
+	}
+	return sent, nil
+}
+
+func displayPlanName(item ExpiringSubscriptionView) string {
+	if strings.TrimSpace(item.PlanName) != "" {
+		return item.PlanName
+	}
+	if strings.TrimSpace(item.PlanCode) != "" {
+		return item.PlanCode
+	}
+	return "当前套餐"
+}
+
+func (s *Service) loggerOrDefault() *slog.Logger {
+	if s.logger == nil {
+		return slog.Default()
+	}
+	return s.logger
 }

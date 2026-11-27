@@ -172,3 +172,15 @@ func (s *Store) ExpiringSubscriptions(ctx context.Context, from time.Time, withi
 	}
 	return records, nil
 }
+
+// SubscriptionReminderSentToday reports whether an in-app reminder with the
+// given template was already stored for the tenant today.
+func (s *Store) SubscriptionReminderSentToday(ctx context.Context, tenantID uint64, templateCode string, since time.Time) (bool, error) {
+	var count int64
+	if err := s.db.WithContext(ctx).Table("notifications").
+		Where("tenant_id = ? AND template_code = ? AND created_at >= ?", tenantID, templateCode, since).
+		Count(&count).Error; err != nil {
+		return false, errors.New("could not count subscription reminders")
+	}
+	return count > 0, nil
+}

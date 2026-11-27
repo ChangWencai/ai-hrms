@@ -1075,3 +1075,25 @@ func (s *Store) permissionByCode(tx *gorm.DB, code string) (Permission, error) {
 	}
 	return record, nil
 }
+
+// MembershipIDsForRoleCode lists active memberships holding the given role.
+func (s *Store) MembershipIDsForRoleCode(ctx context.Context, tenantID uint64, roleCode string) ([]uint64, error) {
+	role, err := s.RoleByCode(ctx, tenantID, roleCode)
+	if err != nil {
+		return nil, err
+	}
+	type row struct{ MembershipID uint64 }
+	var rows []row
+	if err := s.db.WithContext(ctx).Model(&MembershipRole{}).
+		Select("membership_roles.membership_id AS membership_id").
+		Joins("JOIN tenant_memberships m ON m.tenant_id = membership_roles.tenant_id AND m.id = membership_roles.membership_id").
+		Where("membership_roles.tenant_id = ? AND membership_roles.role_id = ? AND m.status = ?", tenantID, role.ID, StatusActive).
+		Find(&rows).Error; err != nil {
+		return nil, errors.New("could not list memberships for role")
+	}
+	ids := make([]uint64, 0, len(rows))
+	for _, item := range rows {
+		ids = append(ids, item.MembershipID)
+	}
+	return ids, nil
+}

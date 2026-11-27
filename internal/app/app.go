@@ -89,6 +89,7 @@ type App struct {
 	AnalyticsHandlers    *analytics.Handlers
 	RiskHandlers         *risk.Handlers
 	BillingHandlers      *billing.Handlers
+	Billing              *billing.Service
 	Recruitment          *recruitment.Service
 	RecruitmentHandlers  *recruitment.Handlers
 	Payroll              *payroll.Service
@@ -493,6 +494,9 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err != nil {
 		return nil, err
 	}
+	application.Billing = billingService
+	// 订阅到期提醒:平台侧扫描临期订阅并给租户 owner 发站内信(SAAS-003)。
+	billingService.SetReminderSources(iamService, notificationService)
 	application.BillingHandlers = billingHandlers
 
 	recruitmentStore, err := recruitment.NewStore(connections.DB, identifier.Next)
@@ -751,6 +755,29 @@ func (a *App) RunBackground(ctx context.Context) {
 			}
 		}
 	}()
+	// 订阅到期提醒:每 6 小时扫描一次临期订阅并向租户 owner 推送站内信
+	// (PRD SAAS-003 到期提醒)。按租户按天去重,重复运行不会重复打扰。
+	if a.Billing != nil {
+		go func() {
+			ticker := time.NewTicker(6 * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					sent, err := a.Billing.RemindExpiringSubscriptions(ctx, 15)
+					if err != nil {
+						a.log.Warn("could not send subscription expiry reminders", "error", err.Error())
+						continue
+					}
+					if sent > 0 {
+						a.log.Info("subscription expiry reminders sent", "count", sent)
+					}
+				}
+			}
+		}()
+	}
 	if a.AI != nil {
 		go func() {
 			ticker := time.NewTicker(time.Second)

@@ -924,3 +924,9 @@ func (s *Service) recordAudit(ctx context.Context, tenantID, userID, membershipI
 			"tenantId", tenantID, "resourceId", resourceID, "error", err.Error())
 	}
 }
+
+// OwnerMembershipIDs lists the tenant owners used for platform-initiated
+// notifications (for example subscription expiry reminders).
+func (s *Service) OwnerMembershipIDs(ctx context.Context, tenantID uint64) ([]uint64, error) {
+	return s.store.MembershipIDsForRoleCode(ctx, tenantID, "owner")
+}
