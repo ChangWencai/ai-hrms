@@ -52,6 +52,16 @@ for (const name of migrations) {
   }
 }
 
+// Every migration must be mounted into the mysql container, otherwise a fresh
+// install silently misses it and only the tables created directly by hand on an
+// existing database work.
+const compose = readFileSync('compose.yaml', 'utf8')
+for (const name of migrations) {
+  if (!compose.includes('migrations/' + name)) {
+    failures.push(`${name}: not mounted in compose.yaml`)
+  }
+}
+
 const ordered = migrations.map((name) => name.split('_')[0]).join(',')
 const sorted = [...migrations.map((name) => name.split('_')[0])].sort().join(',')
 if (ordered !== sorted) failures.push('migrations are not applied in ascending id order')

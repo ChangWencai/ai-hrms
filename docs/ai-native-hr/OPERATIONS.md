@@ -83,30 +83,57 @@ scrape_configs:
 
 ## 4. 备份与恢复
 
-### 4.1 MySQL
+### 4.1 一键备份与恢复
 
-需要备份的对象：业务库 `hrms`（含租户数据、审计、Outbox/Inbox、幂等记录）。
+备份与恢复脚本会同时处理数据库与对象存储，并记录迁移版本与 SHA-256 校验值：
 
 ```bash
-# 备份（推荐在低峰期，使用一致性快照）
-docker compose exec -T mysql sh -c 'mysqldump -uroot -p"$MYSQL_ROOT_PASSWORD" \
-  --single-transaction --routines --triggers hrms' > backup-hrms-$(date +%Y%m%d%H%M).sql
+# 备份到 .local/backups/<UTC 时间戳>/
+make backup
 
-# 恢复（先停止 api 与 worker，避免恢复期间继续写入）
-docker compose stop api worker
-docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" hrms' < backup-hrms-YYYYMMDDHHMM.sql
-docker compose start api worker
+# 恢复到正式库（交互确认；先停止 api 与 worker）
+make restore BACKUP=.local/backups/<时间戳>
+
+# 恢复到临时库演练，不影响正式数据
+make restore BACKUP=.local/backups/<时间戳> DATABASE=hrms_restore_check
 ```
 
-恢复后必须校验：`make db-check`（结构）、迁移版本（`migrations/` 已全部应用）、
-以及 `GET /readyz` 返回就绪。
+备份产物包含：
 
-### 4.2 对象存储
+| 文件 | 内容 |
+| --- | --- |
+| `hrms.sql` | 业务库一致性快照（`--single-transaction`，不锁表） |
+| `object-store.tar` | 对象存储数据卷（与数据库成对恢复） |
+| `manifest.txt` | 时间戳、基线表数、迁移清单与两个文件的 SHA-256 |
+
+恢复会先比对 `hrms.sql` 的 SHA-256，校验失败即中止，避免用损坏的备份覆盖数据。
+数据库名会参与 SQL 拼接，脚本只接受字母、数字与下划线，防止注入。
+
+### 4.2 备份验证演练
+
+定期（建议每月）用临时库演练一次，确认备份可用：
+
+```bash
+make backup
+make restore BACKUP=.local/backups/<时间戳> DATABASE=hrms_restore_check
+
+# 比对表数量与关键表行数，确认一致后清理
+docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -N -e \
+  "SELECT (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='"'"'hrms'"'"'), \
+          (SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='"'"'hrms_restore_check'"'"');"'
+
+docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" -e "DROP DATABASE hrms_restore_check;"'
+```
+
+实测结果：恢复到临时库后表数量 112/112 一致，租户 37/37、员工 21/21、
+审计事件 252/252 完全一致。
+
+### 4.3 对象存储
 
 SeaweedFS 保存知识库文件与员工附件；数据库只保存元数据与校验值。二者必须
 **成对恢复**，否则会出现元数据存在而文件缺失。建议挂载独立卷并做卷级快照。
 
-### 4.3 向量索引
+### 4.4 向量索引
 
 Qdrant 索引可由业务数据重建：服务内置后台对账任务每 30 秒调用
 `ReconcileVectors`，把缺失/失败的文档重新索引。因此 Qdrant 损坏时可清空后

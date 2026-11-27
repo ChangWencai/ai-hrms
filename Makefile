@@ -52,6 +52,16 @@ smoke-idempotency:
 	set -a; . ./.env; set +a; python3 scripts/smoke/idempotency.py
 
 # Remove the embedded SQLite database created by make run-api-dev.
+# Backups: MySQL consistent snapshot plus the object-store volume.
+backup:
+	scripts/ops/backup.sh
+
+# Restore: pass a backup directory, optionally a target database for rehearsals.
+# make restore BACKUP=.local/backups/<stamp> [DATABASE=hrms_restore_check]
+restore:
+	@test -n "$(BACKUP)" || (echo "用法: make restore BACKUP=<备份目录> [DATABASE=<库名>]" && exit 1)
+	scripts/ops/restore.sh "$(BACKUP)" $(if $(DATABASE),--database $(DATABASE),) --yes
+
 dev-reset:
 	rm -f .local/hrms.db .local/hrms.db-shm .local/hrms.db-wal
 
