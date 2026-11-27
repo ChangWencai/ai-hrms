@@ -165,6 +165,11 @@ func (s *Store) Complete(ctx context.Context, tx *gorm.DB, tenantID, recordID ui
 	return nil
 }
 
+// HashesEqual compares two request digests.
+func HashesEqual(left, right []byte) bool {
+	return equalHash(left, right)
+}
+
 func equalHash(left, right []byte) bool {
 	if len(left) != len(right) {
 		return false
@@ -198,6 +203,9 @@ type CompletedResponse struct {
 	Status      int
 	ContentType string
 	Body        []byte
+	// RequestHash is the digest of the request that produced this response. A
+	// reused key carrying different content must be rejected, not replayed.
+	RequestHash []byte
 	Found       bool
 }
 
@@ -223,6 +231,7 @@ func (s *Store) LookupCompleted(ctx context.Context, db *gorm.DB, tenantID uint6
 		Status:      int(*record.ResponseStatus),
 		ContentType: derefString(record.ResponseContentType),
 		Body:        record.ResponseBody,
+		RequestHash: record.RequestHash,
 		Found:       true,
 	}, nil
 }

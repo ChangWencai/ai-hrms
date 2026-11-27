@@ -90,6 +90,12 @@ func Idempotent(store *idempotency.Store, db *gorm.DB, skipPaths []string) Middl
 				return
 			}
 			if completed.Found {
+				if !idempotency.HashesEqual(completed.RequestHash, requestHash) {
+					// The key was reused with a different request. Replaying the old
+					// response would let the client believe the new request succeeded.
+					WriteError(w, r, apperr.New(409, "IDEMPOTENCY_KEY_REUSED", "Key reused", "相同幂等键已用于不同的请求内容，请使用新的幂等键。"))
+					return
+				}
 				writeReplay(w, completed)
 				return
 			}

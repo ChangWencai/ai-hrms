@@ -143,3 +143,50 @@ func TestReleaseAllowsRetryAfterFailure(t *testing.T) {
 		t.Fatalf("re-reserve: %v", err)
 	}
 }
+
+// TestLookupCompletedReturnsRequestHash guards the replay guard: the middleware
+// compares the stored digest with the incoming request so a reused key with
+// different content is rejected instead of replaying an unrelated response.
+func TestLookupCompletedReturnsRequestHash(t *testing.T) {
+	store, db := newTestStore(t)
+	ctx := context.Background()
+	const tenantID = uint64(9103)
+	const operation = "http:POST:/v1/tenants/:tenantId/knowledge/bases"
+	const key = "hash-key-1"
+	originalHash := HashRequest([]byte("POST kb alpha"))
+
+	var reservation Reservation
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		reserved, reserveErr := store.Reserve(ctx, tx, Request{
+			TenantID: tenantID, ActorMembershipID: 1,
+			OperationCode: operation, Key: key, RequestHash: originalHash,
+		})
+		if reserveErr != nil {
+			return reserveErr
+		}
+		reservation = reserved
+		return nil
+	}); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return store.StoreResponse(ctx, tx, tenantID, reservation.RecordID, 201, "application/json", []byte("{}"))
+	}); err != nil {
+		t.Fatalf("store response: %v", err)
+	}
+
+	completed, err := store.LookupCompleted(ctx, db, tenantID, operation, key)
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if !completed.Found {
+		t.Fatal("response should be replayable")
+	}
+	if !HashesEqual(completed.RequestHash, originalHash) {
+		t.Fatalf("stored hash does not match the original request")
+	}
+	// A different request body must not be considered equal.
+	if HashesEqual(completed.RequestHash, HashRequest([]byte("POST kb beta"))) {
+		t.Fatal("different request content must not match the stored hash")
+	}
+}
