@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | 格式化 / 静态检查 / 单元与集成测试 / lint | `make check` | 通过，lint 0 issues |
 | 二进制构建 | `make build` | `bin/gateway-api`、`bin/event-worker` 构建成功 |
-| 库结构与迁移静态校验 | `make db-check` | 通过：111 张基线表、7 个有序迁移、10 个新增列 |
-| 契约一致性 | `make contracts-check` | 42 项检查通过；171 个操作 / 133 条路径 / 15 个事件 / 4 个 proto |
-| 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 14 个测试文件 60 项测试通过 |
+| 库结构与迁移静态校验 | `make db-check` | 通过：112 张基线表、8 个有序迁移、10 个新增列；路由严格对齐 210 条；191 个处理器全部校验权限；前端 API 覆盖 85 条路径 |
+| 契约一致性 | `make contracts-check` | 42 项检查通过；210 条路由 / 161 条路径 / 27 个领域 / 15 个事件 / 4 个 proto |
+| 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 17 个测试文件 68 项测试通过 |
 | 前端构建 | `cd apps/web && npx vite build` | 构建成功 |
 | 真实后端端到端 | 启动网关 + 冒烟脚本 | 26 项检查全部通过 |
 
@@ -213,3 +213,91 @@ cd apps/web && pnpm install && pnpm dev
 | `make smoke-security` | 知识库 ACL / 引用回查 / AI 确认 |
 | `make smoke-concurrency` | 乐观锁并发、并发幂等 |
 | `make smoke-idempotency` | 幂等重放、键复用 |
+| `make smoke-approval` | 假勤三类申请端点可达、权限与自助语义正确、管理端列表可访问 |
+---
+
+## 8. 容器化与真实环境验证（第 9–39 轮）
+
+前序验收以本地 SQLite 与 HTTP 冒烟为主。此阶段改为在 Docker 生产栈
+（MySQL 8.4 + NATS JetStream + Redis + Qdrant + SeaweedFS）上跑完整链路，
+并以「PRD 功能点逐项核对 + 端到端行为验证」为主线，共修复 33 个缺陷。
+
+### 8.1 部署与集成缺陷（7）
+
+| 缺陷 | 现象 | 修复 |
+| --- | --- | --- |
+| 迁移未挂载 | 0006–0008 在容器内未执行，列缺失 | compose 挂载 migrations 目录 |
+| MySQL 授权过窄 | 无法读取权限目录 | 补齐租户账号授权 |
+| JetStream durable 名含点 | nats: invalid consumer name | durable 名规范化 |
+| SeaweedFS Admin 权限缺失 | 上传 500 | 开启 Admin 并限制卷大小 |
+| SeaweedFS 卷不足 | No writable volumes | 设置 -volume.max=64 |
+| worker readyz 早于消费者注册 | 就绪检查始终失败 | 消费者注册完成后再置就绪 |
+| API 与 worker 双订阅 | 事件被消费两次 | 引入 HR_CONSUMER_ROLE 分流 |
+
+### 8.2 并发与幂等缺陷（7）
+
+幂等从未生效（构造器丢弃 store、Reserve/Complete 未被调用）；部门/岗位/员工
+乐观锁竞态（版本号改为 UPDATE 条件，0 行返回 412）；培训重复报名 500、
+容量超卖（SELECT ... FOR UPDATE）；薪酬周期/部门/知识库并发重复创建。
+
+### 8.3 平台机制注册遗漏（5）
+
+新业务接入既有平台机制时漏掉注册点，是本阶段最隐蔽的一类缺陷：
+
+| 缺陷 | 现象 | 修复 |
+| --- | --- | --- |
+| 新增权限码未定义 | 补卡/班次/排班端点对所有人 403 | 补齐 7 个权限码定义 |
+| 新权限码未分配给角色 | 新增业务全部不可用 | 补齐角色模板授权 |
+| 假勤事务无审批人解析 | 审批实例创建即 blocked | 假勤域提供事务到用工关系映射 |
+| 提交事件映射缺失 | 加班/出差/补卡不触发审批 | 补齐事件到事务类型映射 |
+| 模板名显示原始代码 | 模板列表显示 overtime_application | 补齐中文模板名 |
+
+这类缺陷单元测试无法发现（测试使用 nil authorizer 与 fake resolver），
+只有端到端跑真实链路才暴露。已用三重校验的权限目录一致性测试、
+提交事件覆盖测试、模板名测试固化。
+
+### 8.4 数据与计算正确性（4）
+
+薪酬核算缺少规则集导致 500（补 RuleSet 模型与租户初始化）；
+COALESCE(MAX(correction_no), -1) 扫描进无符号类型导致日考勤全 500；
+DATE 列扫描进 string（SQLite 返回 RFC3339，MySQL 失败）；
+三费率被按分解析截断（改 ParseFloat）。
+
+### 8.5 跨层一致性与前端可达性（6）
+
+权限守卫从 0 覆盖补齐到 191 个处理器全校验（白名单 16 个为认证前置端点）；
+新增 check-web-api.mjs 比对前端调用与 OpenAPI（85 条路径全部匹配）；
+修复前端死调用（/members 改 /memberships、知识库 retry 路径）；
+补齐导航入口与 navCoverage 测试。
+
+### 8.6 文档与实现不一致（4）
+
+| 功能点 | 文档要求 | 原实现 | 修复 |
+| --- | --- | --- | --- |
+| TRAIN-003/004 | 管理员分配与学习记录 | 仅本人可报名/完成/查询 | 新增 AllowOthers 与运营者视图 |
+| ATT-007 | 查询个人考勤、分析异常 | 仅有假期余额工具 | 新增两个只读 AI 工具 |
+| PERF-005 | 历史归档 | 周期只能开启不能关闭 | 新增 CloseCycle |
+| ESS-004 | 证明申请 | 完全未实现 | 迁移 0009 + 完整服务/API/前端 |
+
+### 8.7 端到端闭环已验证
+
+| 闭环 | 覆盖方式 |
+| --- | --- |
+| 假勤提交→双节点审批→状态回写→日结果→月度汇总 | TestHTTPAttendanceApprovalClosedLoop |
+| 培训建课→发布→单座场次→报名→重放→容量拒绝→完成→记录 | TestHTTPTrainingEnrollmentClosedLoop |
+| 证明申请→HR 开具/驳回→员工可见 | TestHTTPCertificateRequestFlow |
+| 在职员工自助请假（邀请→邮箱验证→接受→提交→撤回） | TestHTTPEmployeeSelfServiceLeave |
+
+### 8.8 PRD 功能点覆盖
+
+PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有对应实现。
+其中 4 个功能点在本阶段由「文档要求与实现不一致」查出并补齐，见 8.6。
+
+### 8.9 仍未覆盖
+
+| 项 | 原因 | 现状 |
+| --- | --- | --- |
+| 真实模型网关调用 | 需外部 API Key | Mock 网关 + httptest 覆盖协议 |
+| 邮件/短信通道 | 未接入外部服务 | 开发信箱（DevMailer）覆盖流程 |
+| 监控告警与看板 | 需外部部署 | 已暴露 Prometheus 指标与 OTel 追踪 |
+| gRPC mTLS 注入约定 | 依赖基础设施 | 接口与鉴权已实现，注入方式待部署时确定 |
