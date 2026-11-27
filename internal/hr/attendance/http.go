@@ -452,11 +452,10 @@ func (h *Handlers) ListRecords(w http.ResponseWriter, r *http.Request) {
 		}
 		employmentID = decoded
 	}
-	limit := 50
-	if raw := query.Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
-		}
+	limit, limitErr := httpx.QueryLimit(r, 50)
+	if limitErr != nil {
+		httpx.WriteError(w, r, limitErr)
+		return
 	}
 	items, err := h.service.ListPunches(r.Context(), employmentID, query.Get("from"), query.Get("to"), limit)
 	if err != nil {

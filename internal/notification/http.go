@@ -3,7 +3,6 @@ package notification
 import (
 	"encoding/json"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -44,11 +43,12 @@ func (h *Handlers) List(w http.ResponseWriter, r *http.Request) {
 		UnreadOnly: query.Get("unreadOnly") == "true" || query.Get("unreadOnly") == "1",
 		Status:     strings.TrimSpace(query.Get("status")),
 	}
-	if raw := strings.TrimSpace(query.Get("limit")); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			input.Limit = parsed
-		}
+	limit, limitErr := httpx.QueryLimit(r, input.Limit)
+	if limitErr != nil {
+		httpx.WriteError(w, r, limitErr)
+		return
 	}
+	input.Limit = limit
 	result, err := h.service.List(r.Context(), input)
 	if err != nil {
 		httpx.WriteError(w, r, err)

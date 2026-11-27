@@ -439,11 +439,10 @@ func (h *Handlers) ListGuardrails(w http.ResponseWriter, r *http.Request) {
 	if !h.require(w, r, "ai.audit.read") {
 		return
 	}
-	limit := 50
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
-		}
+	limit, limitErr := httpx.QueryLimit(r, 50)
+	if limitErr != nil {
+		httpx.WriteError(w, r, limitErr)
+		return
 	}
 	events, err := h.service.ListGuardrailEvents(r.Context(), limit)
 	if err != nil {
@@ -483,11 +482,10 @@ func (h *Handlers) ListEvaluations(w http.ResponseWriter, r *http.Request) {
 	if !h.require(w, r, "ai.audit.read") {
 		return
 	}
-	limit := 50
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
-		}
+	limit, limitErr := httpx.QueryLimit(r, 50)
+	if limitErr != nil {
+		httpx.WriteError(w, r, limitErr)
+		return
 	}
 	items, err := h.service.ListEvaluations(r.Context(), limit)
 	if err != nil {
@@ -536,11 +534,10 @@ func (h *Handlers) ListToolInvocations(w http.ResponseWriter, r *http.Request) {
 	if !h.require(w, r, "ai.audit.read") {
 		return
 	}
-	limit := 50
-	if raw := r.URL.Query().Get("limit"); raw != "" {
-		if parsed, err := strconv.Atoi(raw); err == nil {
-			limit = parsed
-		}
+	limit, limitErr := httpx.QueryLimit(r, 50)
+	if limitErr != nil {
+		httpx.WriteError(w, r, limitErr)
+		return
 	}
 	items, err := h.service.ListToolInvocations(r.Context(), r.URL.Query().Get("status"), limit)
 	if err != nil {

@@ -315,6 +315,29 @@ func PageParams(r *http.Request) (pageSize int, cursor string, err error) {
 	return pageSize, strings.TrimSpace(r.URL.Query().Get("cursor")), nil
 }
 
+// maxListLimit 是列表接口 limit 参数允许的最大值。
+const maxListLimit = 200
+
+// QueryLimit 解析并校验列表接口的 limit 查询参数。
+//
+// 未提供时返回 fallback；提供时必须落在 1..200 之间，否则返回错误。
+// 之所以必须校验上界与下界：limit 会直接进入 SQL LIMIT 子句，
+// 而 GORM 对负数 limit 会移除 LIMIT 条件，等于导出整张表。
+func QueryLimit(r *http.Request, fallback int) (int, error) {
+	raw := strings.TrimSpace(r.URL.Query().Get("limit"))
+	if raw == "" {
+		if fallback < 1 || fallback > maxListLimit {
+			fallback = defaultPageSize
+		}
+		return fallback, nil
+	}
+	parsed, parseErr := strconv.Atoi(raw)
+	if parseErr != nil || parsed < 1 || parsed > maxListLimit {
+		return 0, apperr.BadRequest.WithDetail("limit 必须在 1 到 200 之间。")
+	}
+	return parsed, nil
+}
+
 // RandomID returns a random URL-safe identifier with the given prefix.
 func RandomID(prefix string) string {
 	buffer := make([]byte, 16)
