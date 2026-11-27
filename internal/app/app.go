@@ -41,6 +41,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/store"
 	"example.com/aihr/hrms/internal/platform/vectorstore"
+	"example.com/aihr/hrms/internal/risk"
 	"example.com/aihr/hrms/internal/workflow"
 	"github.com/nats-io/nats.go"
 	"github.com/zeromicro/go-zero/rest"
@@ -85,6 +86,7 @@ type App struct {
 	NotificationHandlers *notification.Handlers
 	Analytics            *analytics.Service
 	AnalyticsHandlers    *analytics.Handlers
+	RiskHandlers         *risk.Handlers
 	Recruitment          *recruitment.Service
 	RecruitmentHandlers  *recruitment.Handlers
 	Payroll              *payroll.Service
@@ -459,6 +461,21 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.AnalyticsHandlers = analyticsHandlers
+
+	riskService, err := risk.NewService(risk.Options{
+		Workforce:  employeeService,
+		Attendance: attendanceService,
+		Directory:  orgService,
+		Now:        func() time.Time { return time.Now().UTC() },
+	})
+	if err != nil {
+		return nil, err
+	}
+	riskHandlers, err := risk.NewHandlers(riskService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.RiskHandlers = riskHandlers
 
 	recruitmentStore, err := recruitment.NewStore(connections.DB, identifier.Next)
 	if err != nil {
@@ -1018,6 +1035,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/respond", a.RecruitmentHandlers.RespondOffer),
 
 		// Analytics catalog and metric queries.
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/risk/insights", a.RiskHandlers.List),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/analytics/catalog", a.AnalyticsHandlers.Catalog),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/analytics/queries", a.AnalyticsHandlers.Query),
 

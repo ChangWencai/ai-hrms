@@ -506,3 +506,31 @@ func sleepWithJitter(ctx context.Context, attempt int) {
 	case <-timer.C:
 	}
 }
+
+// ListExceptionResults 返回租户在区间内的全部考勤日结果。
+//
+// 与 ListDailyResults 的区别是不按用工关系过滤:主动风险提醒需要看全租户
+// 的异常分布,由调用方(风险汇总)按用工关系聚合后只输出聚合结论。
+func (s *Service) ListExceptionResults(ctx context.Context, fromDate, toDate string) ([]DailyResultView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	from, err := parseDate(fromDate)
+	if err != nil {
+		return nil, apperr.Validation(apperr.FieldError{Field: "from", Code: "INVALID_DATE", Message: "开始日期需为 YYYY-MM-DD。"})
+	}
+	to, err := parseDate(toDate)
+	if err != nil {
+		return nil, apperr.Validation(apperr.FieldError{Field: "to", Code: "INVALID_DATE", Message: "结束日期需为 YYYY-MM-DD。"})
+	}
+	records, err := s.store.DailyResults(ctx, actor.TenantID, 0, from, to.AddDate(0, 0, 1))
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]DailyResultView, 0, len(records))
+	for _, record := range records {
+		views = append(views, dailyResultView(record))
+	}
+	return views, nil
+}

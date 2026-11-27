@@ -161,6 +161,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'ai.use', title: 'AI 治理', group: '智能', layout: 'enterprise' },
   },
   {
+    path: 'analytics/risks',
+    name: 'analytics-risks',
+    component: () => import('@/views/analytics/RiskInsightsView.vue'),
+    meta: { capability: 'analytics.risk.read', title: '主动风险提醒', group: '数据', layout: 'enterprise' },
+  },
+  {
     path: 'analytics',
     name: 'analytics',
     component: () => import('@/views/analytics/AnalyticsView.vue'),

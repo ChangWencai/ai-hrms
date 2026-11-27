@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 220,
+    "routesTotal": 221,
     "routesFromTable": 129,
-    "routesFromProse": 91,
+    "routesFromProse": 92,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -478,6 +478,20 @@
       "tag": "analytics",
       "summary": "执行授权范围聚合查询",
       "source": "table",
+      "domain": "分析",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/risk/insights",
+      "operationId": "listRiskInsights",
+      "tag": "analytics",
+      "summary": "主动风险提醒扫描",
+      "source": "prose",
       "domain": "分析",
       "idempotency": false,
       "ifMatch": false,

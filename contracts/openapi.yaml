@@ -1253,6 +1253,46 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/risk/insights:
+    get:
+      tags: [analytics]
+      summary: 主动风险提醒扫描
+      operationId: listRiskInsights
+      description: 汇总有数据支撑的风险信号，每项都返回证据与不确定性说明，只提示排查方向。
+      x-doc-source: PRD 4.2 P2 主动风险提醒
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: from
+          in: query
+          required: false
+          description: 观察期开始日期 YYYY-MM-DD，默认结束日前 30 天
+          schema:
+            type: string
+        - name: to
+          in: query
+          required: false
+          description: 观察期结束日期 YYYY-MM-DD，默认今天
+          schema:
+            type: string
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/analytics/catalog:
     get:
       tags: [analytics]

@@ -84,6 +84,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       icon: 'chart',
       children: [
         { label: '分析看板', to: base + '/analytics', capability: 'analytics.metric.read' },
+        { label: '主动风险提醒', to: base + '/analytics/risks', capability: 'analytics.risk.read' },
         { label: '通知', to: base + '/notifications', capability: 'notification.read' },
       ],
     },

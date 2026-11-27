@@ -248,6 +248,7 @@ const HR_CAPABILITIES = [
   'ai.audit.read',
   'ai.evaluation.manage',
   'analytics.metric.read',
+  'analytics.risk.read',
   // 通知配置:后端 hr_admin 具备 settings.read,写权限属企业管理员;
   // mock 用同一能力集演示设置页,故一并授予读写。
   'tenant.settings.read',

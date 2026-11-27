@@ -102,3 +102,33 @@ define('POST', '/v1/tenants/:tenantId/analytics/queries', (ctx) => {
   }
   return ok({ from: body.fromDate ?? '', to: body.toDate ?? '', results })
 })
+
+define('GET', '/v1/tenants/:tenantId/risk/insights', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'analytics.risk.read')
+  return ok({
+    from: '2026-11-01',
+    to: '2026-11-30',
+    notes: '风险项只覆盖有数据支撑的两类信号;统计结果用于提示排查方向,不构成对个人的绩效或能力结论。',
+    items: [
+      {
+        riskId: 'department_exit_rate:dep_102',
+        code: 'department_exit_rate',
+        severity: 'high',
+        title: '研发中心 观察期内离职人数相对在编偏高',
+        subjectType: 'department',
+        subjectId: 'dep_102',
+        subjectName: '研发中心',
+        evidence: [
+          { label: '观察期', value: '2026-11-01 至 2026-11-30' },
+          { label: '部门在编', value: '10 人' },
+          { label: '观察期离职', value: '3 人' },
+          { label: '离职占比', value: '30.0%' },
+        ],
+        suggestion: '先核对离职与在编口径是否统计到部门,再结合岗位分布判断是否需要补充招聘或调整编制。',
+        uncertainty: '统计只反映人数比例,不区分主动与被动离职,也不代表该部门管理质量有问题;小样本时比例波动很大。',
+      },
+    ],
+  })
+})
+

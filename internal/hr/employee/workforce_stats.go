@@ -13,6 +13,9 @@ type WorkforceStats struct {
 	HeadcountByDepartment map[uint64]int
 	HiresByMonth          map[string]int
 	ExitsByMonth          map[string]int
+	// ExitsByDepartment 按部门统计观察期内的离职人数,供风险提醒判断部门
+	// 离职比例;没有任职记录的离职计入 0 键(未分配部门)。
+	ExitsByDepartment map[uint64]int
 }
 
 // WorkforceStats aggregates headcount, hires and exits for a tenant. Analytics
@@ -30,8 +33,10 @@ func (s *Service) WorkforceStats(ctx context.Context, from, to time.Time) (Workf
 		HeadcountByDepartment: map[uint64]int{},
 		HiresByMonth:          map[string]int{},
 		ExitsByMonth:          map[string]int{},
+		ExitsByDepartment:     map[uint64]int{},
 	}
 	activeIDs := make([]uint64, 0, len(employments))
+	exitedIDs := make([]uint64, 0, 8)
 	now := s.now().UTC()
 	for _, employment := range employments {
 		if employment.HiredOn.After(now) {
@@ -45,6 +50,7 @@ func (s *Service) WorkforceStats(ctx context.Context, from, to time.Time) (Workf
 		if employment.TerminatedOn != nil {
 			if !from.IsZero() && !to.IsZero() && !employment.TerminatedOn.Before(from) && !employment.TerminatedOn.After(to) {
 				stats.ExitsByMonth[monthKey(*employment.TerminatedOn)]++
+				exitedIDs = append(exitedIDs, employment.ID)
 			}
 			if !employment.TerminatedOn.After(now) {
 				continue
@@ -55,6 +61,20 @@ func (s *Service) WorkforceStats(ctx context.Context, from, to time.Time) (Workf
 		}
 		stats.TotalHeadcount++
 		activeIDs = append(activeIDs, employment.ID)
+	}
+	if len(exitedIDs) > 0 {
+		exitAssignments, exitErr := s.store.AssignmentsForEmployments(ctx, actor.TenantID, exitedIDs)
+		if exitErr != nil {
+			return WorkforceStats{}, exitErr
+		}
+		for _, employmentID := range exitedIDs {
+			departmentID := uint64(0)
+			for _, assignment := range exitAssignments[employmentID] {
+				departmentID = assignment.DepartmentID
+				break
+			}
+			stats.ExitsByDepartment[departmentID]++
+		}
 	}
 	if len(activeIDs) > 0 {
 		assignments, assignErr := s.store.AssignmentsForEmployments(ctx, actor.TenantID, activeIDs)

@@ -153,6 +153,8 @@ flowchart LR
 | 知识库 | `GET/POST /knowledge/bases`、`GET /knowledge/documents`、`POST /knowledge/documents:upload`、`POST /knowledge/documents/{documentId}/actions/finalize`、`POST /knowledge/documents/{documentId}/actions/retry`、`GET /knowledge/documents/{documentId}`、`PUT /knowledge/documents/{documentId}/acl`、`POST /knowledge/search`、`GET /knowledge/citations/{citationId}`、`PUT /files/{fileObjectId}/content` | 知识库、上传与定稿、ACL、生效与权限内检索 |
 | AI | `GET/POST /ai/conversations`、`GET /ai/conversations/{conversationId}/messages`、`POST /ai/conversations/{conversationId}/runs`、`GET /ai/runs`、`GET /ai/runs/{runId}`、`GET /ai/runs/{runId}/events`、`POST /ai/runs/{runId}/actions/cancel`、`POST /ai/runs/{runId}/confirmations/{requestId}/actions/decide`、`GET/POST /ai/memory`、`PATCH/DELETE /ai/memory/{memoryId}`、`GET /ai/guardrails`、`GET /ai/tool-invocations`、`POST /ai/conversations/{conversationId}/feedback`、`GET/POST /ai/evaluations`、`POST /ai/evaluations:run` | 会话、异步 Run、可续传事件流、确认与用户偏好记忆；护栏事件与工具调用审计；回答反馈与评测记录 |
 | 分析 | `GET /analytics/catalog`、`POST /analytics/queries` | 固定指标目录及授权范围聚合；查询返回 `from`/`to`、每个指标的 `total`、`points`（维度键与标签）、`caliber` 口径说明 |
+| 风险提醒 | `GET /risk/insights` | 主动风险提醒：离职率异常与考勤异常集中，每项附证据与不确定性说明 |
+
 
 除本人自助 API 外，含员工、候选人和薪酬资源的接口都执行对象级与字段级权限校验。列表接口不能通过任意员工 ID 参数绕过服务端数据范围。
 

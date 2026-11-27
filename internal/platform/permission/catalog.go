@@ -91,6 +91,8 @@ const (
 	AIMemorySelf       Code = "ai.memory.manage"
 
 	AnalyticsMetricRead Code = "analytics.metric.read"
+	// AnalyticsRiskRead 允许查看主动风险提醒(只读,聚合数据)。
+	AnalyticsRiskRead Code = "analytics.risk.read"
 
 	PayrollRecordRead  Code = "payroll.record.read"
 	PayrollPayslipSelf Code = "payroll.payslip.read_self"
@@ -189,6 +191,7 @@ var Catalog = []Definition{
 	{AIEvaluationManage, "ai.evaluation", "manage", "运行与登记 AI 评测", true},
 	{AIMemorySelf, "ai.memory", "manage", "管理本人偏好记忆", false},
 	{AnalyticsMetricRead, "analytics.metric", "read", "查询授权指标", true},
+	{AnalyticsRiskRead, "analytics.risk", "read", "查看主动风险提醒", true},
 	{PayrollRecordRead, "payroll.record", "read", "查看薪酬档案与核算", true},
 	{PayrollPayslipSelf, "payroll.payslip", "read_self", "查看本人工资单", false},
 	{PayrollManage, "payroll", "manage", "维护薪酬与核算", true},
