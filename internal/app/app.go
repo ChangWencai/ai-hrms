@@ -300,6 +300,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Attendance = attendanceService
+	// Attendance approvals resolve approvers through the employee lifecycle resolver.
+	employeeService.SetAttendanceSubjects(attendanceService)
 	iamService.AddProvisioner(attendanceService)
 
 	var blobStore blob.Store

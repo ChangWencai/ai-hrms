@@ -66,6 +66,18 @@ func (s *Service) employmentForSubject(ctx context.Context, tenantID uint64, sub
 		}
 		return caseRecord.EmploymentID, nil
 	default:
+		// Attendance approvals (leave, overtime, business trip, punch correction)
+		// also need an eligible approver; the attendance domain maps its subjects
+		// to the requesting employment so the same resolver logic applies.
+		if s.attendanceSubjects != nil {
+			employmentID, handled, err := s.attendanceSubjects.EmploymentForWorkflowSubject(ctx, tenantID, subjectType, subjectID)
+			if err != nil {
+				return 0, err
+			}
+			if handled {
+				return employmentID, nil
+			}
+		}
 		return 0, nil
 	}
 }

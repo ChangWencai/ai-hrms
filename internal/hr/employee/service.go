@@ -84,8 +84,23 @@ type Service struct {
 	org      OrgDirectory
 	identity Identity
 	workflow WorkflowGateway
-	log      *slog.Logger
-	now      func() time.Time
+	// attendanceSubjects maps attendance approval subjects to their employment so
+	// the workflow assignee resolver can find approvers for those approvals.
+	attendanceSubjects AttendanceSubjectDirectory
+	log                *slog.Logger
+	now                func() time.Time
+}
+
+// AttendanceSubjectDirectory resolves the employment of an attendance approval
+// subject. The attendance domain implements it.
+type AttendanceSubjectDirectory interface {
+	EmploymentForWorkflowSubject(ctx context.Context, tenantID uint64, subjectType string, subjectID uint64) (uint64, bool, error)
+}
+
+// SetAttendanceSubjects wires the attendance subject directory after both
+// domains are constructed.
+func (s *Service) SetAttendanceSubjects(directory AttendanceSubjectDirectory) {
+	s.attendanceSubjects = directory
 }
 
 // NewService builds the employee service.
