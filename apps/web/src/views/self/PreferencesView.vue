@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import * as aiApi from '@/api/ai'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
@@ -84,6 +84,16 @@ async function save(): Promise<void> {
 }
 
 async function remove(memory: AiMemory): Promise<void> {
+  // 删除的是 AI 记忆原文,不可恢复,先确认。
+  try {
+    await ElMessageBox.confirm('删除后该条记忆不再参与 AI 回复,且无法恢复。确认删除?', '删除记忆', {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消',
+    })
+  } catch {
+    return
+  }
   try {
     await aiApi.deleteMemory(tenantId.value, memory.memoryId)
     memories.value = memories.value.filter((item) => item.memoryId !== memory.memoryId)

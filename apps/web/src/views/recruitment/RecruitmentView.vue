@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import * as recruitmentApi from '@/api/recruitment'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
@@ -167,6 +167,18 @@ async function issueOffer(offer: JobOffer): Promise<void> {
 }
 
 async function respondOffer(offer: JobOffer, accepted: boolean): Promise<void> {
+  // 拒绝 Offer 会终止该候选人的招聘流程且不可撤回,先确认。
+  if (!accepted) {
+    try {
+      await ElMessageBox.confirm('拒绝后该候选人的招聘流程将终止,且不可撤回。确认拒绝?', '拒绝 Offer', {
+        type: 'warning',
+        confirmButtonText: '拒绝',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  }
   try {
     const updated = await recruitmentApi.respondOffer(tenantId.value, offer.offerId, accepted)
     offers.value = offers.value.map((item) => (item.offerId === updated.offerId ? updated : item))

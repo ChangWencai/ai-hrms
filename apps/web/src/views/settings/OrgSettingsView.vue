@@ -56,6 +56,16 @@ async function addEntity(): Promise<void> {
 }
 
 async function disableEntity(entity: LegalEntity): Promise<void> {
+  // 停用法人主体会影响挂靠其上的用工关系,属于不可轻触的业务操作,先确认。
+  try {
+    await ElMessageBox.confirm(
+      `停用后「${entity.name}」将不能再用于新建用工关系,已有关系不受影响。确认停用?`,
+      '停用法人主体',
+      { type: 'warning', confirmButtonText: '停用', cancelButtonText: '取消' },
+    )
+  } catch {
+    return
+  }
   try {
     await orgApi.updateLegalEntity(tenantId.value, entity.id, { status: 'inactive' })
     ElMessage.success('已停用')
