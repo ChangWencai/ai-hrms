@@ -283,7 +283,13 @@ const selfChildren: RouteRecordRaw[] = [
     component: () => import('@/views/self/ProfileView.vue'),
     meta: { capability: 'employee.self.read', title: '我的档案', layout: 'self' },
   },
+      path: 'payslips',
+    name: 'self-payslips',
+    component: () => import('@/views/self/SelfPayslipView.vue'),
+    meta: { capability: 'payroll.payslip.read_self', title: '我的工资单', layout: 'self' },
+  },
   {
+
     path: 'preferences',
     name: 'self-preferences',
     component: () => import('@/views/self/PreferencesView.vue'),

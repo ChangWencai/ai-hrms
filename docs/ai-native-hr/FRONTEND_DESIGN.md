@@ -29,12 +29,12 @@ P0、P1、P2 对应 PRD 的首版、试点迭代和完整产品。以下是页�
 | P0 | 工作流 `/workflow/tasks`、`/workflow/instances/:id` | 待我处理、已处理与只读流程时间线。经理经 H5 待办进入同一任务。初期覆盖请假、入职和转正 |
 | P0 | 企业知识库 `/knowledge`、`/knowledge/documents/:id` | HR 选择知识库、上传版本、设可见范围和生效日、看处理状态。员工按授权检索和打开引用 |
 | P0 | 个人中心 `/self`、`/self/profile`、`/self/preferences` | 展示本人的档案、办理入口和低敏 AI 偏好。用户可查看、修改和删除已同意记忆的偏好 |
-| P0 | 企业设置与审计 `/settings/members`、`/settings/roles`、`/settings/ai`、`/audit/ai` | 维护成员和授权、配置 AI 可用能力；按时间、动作、结果查询已脱敏审计摘要 |
+| P0 | 企业设置与审计 `/settings/members`、`/settings/roles`、`/settings/ai`、`/settings/org`、`/settings/notifications`、`/audit/ai` | 维护成员和授权、配置 AI 可用能力；按时间、动作、结果查询已脱敏审计摘要 |
 | P0 基础 / 后续运营 | 平台租户 `/platform/tenants`、套餐用量 `/platform/usage` | 首版支持租户状态和基础用量，订阅、账单及运营报表扩展在平台空间 |
-| P1 | 招聘 `/recruitment`、考勤 `/attendance` | 招聘需求、JD 草稿、候选人及面试；考勤规则、排班、异常、加班、补卡、月结。复用任务中心承接招聘需求和加班审批 |
-| P1 | 薪酬 `/payroll`、本人工资单 `/self/payslips`、分析 `/analytics` | 期间、核算预览、差异复核、工资单；查看授权聚合指标并注明时间和口径 |
-| 扩展 | 合同与异动 `/people/contracts`、`/people/changes`；自助证明 `/self/certificates` | 合同到期、续签、任职变动和证明申请。按租户已开通能力展示 |
-| P2 | 绩效 `/performance`、培训 `/learning`、流程模板 `/workflow/templates` | 目标与评价、课程与报名、版本化流程编排。高级分析、集成配置随对应领域开放 |
+| P1 | 招聘 `/recruitment`、考勤 `/attendance`、考勤规则 `/attendance/policy`、考勤记录 `/attendance/records` | 招聘需求、JD 草稿、候选人及面试；考勤规则、排班、异常、加班、补卡、月结。复用任务中心承接招聘需求和加班审批 |
+| P1 | 薪酬 `/payroll`、薪酬配置 `/payroll/config`、社保公积金 `/payroll/statutory`、本人工资单 `/self/payslips`、分析 `/analytics` | 期间、核算预览、差异复核、工资单；查看授权聚合指标并注明时间和口径 |
+| 扩展 | 员工材料 `/people/documents`；自助证明 `/self/certificates` | 合同到期、续签、任职变动和证明申请。按租户已开通能力展示 |
+| P2 | 绩效 `/performance`、绩效模板 `/performance/templates`、培训 `/training`、流程模板 `/workflow/templates` | 目标与评价、课程与报名、版本化流程编排。高级分析、集成配置随对应领域开放 |
 
 ## 2. 重点页面怎样排布
 

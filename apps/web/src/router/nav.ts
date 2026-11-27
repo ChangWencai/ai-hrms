@@ -121,4 +121,5 @@ export const selfNav: NavItem[] = [
   { label: '办事', to: '/self/requests', icon: 'document' },
   { label: '待办', to: '/self/todo', icon: 'checklist' },
   { label: '我的', to: '/self/profile', icon: 'user' },
+  { label: '我的工资单', to: '/self/payslips', icon: 'wallet' },
 ]

@@ -251,6 +251,7 @@ const HR_CAPABILITIES = [
   'recruitment.requisition.write',
   'recruitment.candidate.read',
   'recruitment.candidate.write',
+  'payroll.payslip.read_self',
   'payroll.record.read',
   'payroll.manage',
   'performance.review.read',
