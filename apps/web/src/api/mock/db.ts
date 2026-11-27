@@ -194,6 +194,7 @@ const SELF_CAPABILITIES = [
   'ai.use',
   'ai.memory.manage',
   'workflow.task.read',
+  'workflow.task.act',
   'knowledge.document.read',
   'notification.read',
 ]

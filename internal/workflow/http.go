@@ -91,7 +91,9 @@ type actRequest struct {
 
 // ActOnTask handles POST /v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act.
 func (h *Handlers) ActOnTask(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "workflow.task.read") {
+	// Acting on a task changes business state (approve/reject) and therefore needs
+	// its own permission; reading the inbox must not imply the ability to approve.
+	if !h.require(w, r, "workflow.task.act") {
 		return
 	}
 	actor, err := tenant.FromContext(r.Context())

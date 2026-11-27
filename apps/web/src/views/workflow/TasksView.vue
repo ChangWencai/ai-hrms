@@ -6,6 +6,7 @@ import * as workflowApi from '@/api/workflow'
 import { useCursorList } from '@/composables/useCursorList'
 import { formatDateTime } from '@/utils/format'
 import { TASK_STATUS_META } from '@/utils/status'
+import { useSessionStore } from '@/stores/session'
 import StatusTag from '@/components/StatusTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
@@ -13,6 +14,9 @@ import CursorPager from '@/components/CursorPager.vue'
 import type { ActOnTaskRequest, WorkflowTask } from '@/api/types'
 
 const route = useRoute()
+const session = useSessionStore()
+// 处理待办(同意/驳回)需要独立权限,查看待办不等同于有权审批
+const canAct = computed(() => session.can('workflow.task.act'))
 const router = useRouter()
 const activeTab = ref<'pending' | 'processed'>('pending')
 const acting = ref(false)
@@ -138,8 +142,8 @@ onMounted(reload)
           <el-table-column label="操作" width="230" fixed="right">
             <template #default="{ row }">
               <template v-if="activeTab === 'pending' && row.allowedActions.includes('approve')">
-                <el-button type="primary" size="small" @click="openDecision(row, 'approve')">同意</el-button>
-                <el-button size="small" @click="openDecision(row, 'reject')">驳回</el-button>
+                <el-button v-if="canAct" type="primary" size="small" @click="openDecision(row, 'approve')">同意</el-button>
+                <el-button v-if="canAct" size="small" @click="openDecision(row, 'reject')">驳回</el-button>
               </template>
               <el-button text type="primary" size="small" @click="openInstance(row)">流程详情</el-button>
             </template>

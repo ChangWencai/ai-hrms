@@ -1003,3 +1003,75 @@ func (s *Store) LatestUsage(ctx context.Context, tenantID uint64) (*TenantUsageM
 	}
 	return &usage, nil
 }
+
+// ReconcileRolePermissions backfills newly introduced permissions onto existing
+// tenant roles according to permission.ReconciliationGrants. It is idempotent and
+// runs at startup after Bootstrap has inserted the catalog rows.
+func (s *Store) ReconcileRolePermissions(ctx context.Context) (int64, error) {
+	var granted int64
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, rule := range permission.ReconciliationGrants {
+			source, sourceErr := s.permissionByCode(tx, string(rule.Source))
+			if sourceErr != nil {
+				// Source permission missing means the catalog is not provisioned yet.
+				continue
+			}
+			target, targetErr := s.permissionByCode(tx, string(rule.Granted))
+			if targetErr != nil {
+				continue
+			}
+			var roleIDs []uint64
+			if err := tx.Model(&RolePermission{}).
+				Where("permission_id = ?", source.ID).
+				Distinct().Pluck("role_id", &roleIDs).Error; err != nil {
+				return errors.New("could not read roles for reconciliation")
+			}
+			if len(roleIDs) == 0 {
+				continue
+			}
+			var existing []uint64
+			if err := tx.Model(&RolePermission{}).
+				Where("permission_id = ? AND role_id IN ?", target.ID, roleIDs).
+				Distinct().Pluck("role_id", &existing).Error; err != nil {
+				return errors.New("could not read reconciled roles")
+			}
+			holds := make(map[uint64]struct{}, len(existing))
+			for _, roleID := range existing {
+				holds[roleID] = struct{}{}
+			}
+			for _, roleID := range roleIDs {
+				if _, ok := holds[roleID]; ok {
+					continue
+				}
+				var tenantID uint64
+				if err := tx.Model(&RolePermission{}).
+					Where("permission_id = ? AND role_id = ?", source.ID, roleID).
+					Limit(1).Pluck("tenant_id", &tenantID).Error; err != nil {
+					return errors.New("could not read role tenant")
+				}
+				if tenantID == 0 {
+					continue
+				}
+				row := RolePermission{TenantID: tenantID, RoleID: roleID, PermissionID: target.ID}
+				if err := tx.Create(&row).Error; err != nil {
+					if store.IsDuplicate(err) {
+						continue
+					}
+					return errors.New("could not backfill permission grant")
+				}
+				granted++
+			}
+		}
+		return nil
+	})
+	return granted, err
+}
+
+// permissionByCode loads one catalog permission row.
+func (s *Store) permissionByCode(tx *gorm.DB, code string) (Permission, error) {
+	var record Permission
+	if err := tx.Where("code = ?", code).First(&record).Error; err != nil {
+		return Permission{}, err
+	}
+	return record, nil
+}

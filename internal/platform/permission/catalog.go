@@ -76,6 +76,7 @@ const (
 	WorkflowTemplateWrite Code = "workflow.template.write"
 	WorkflowInstanceRead  Code = "workflow.instance.read"
 	WorkflowTaskRead      Code = "workflow.task.read"
+	WorkflowTaskAct       Code = "workflow.task.act"
 	WorkflowStartRecover  Code = "workflow.start.recover"
 
 	KnowledgeBaseRead      Code = "knowledge.base.read"
@@ -174,6 +175,7 @@ var Catalog = []Definition{
 	{WorkflowTemplateWrite, "workflow.template", "write", "维护流程模板", true},
 	{WorkflowInstanceRead, "workflow.instance", "read", "查看流程实例", true},
 	{WorkflowTaskRead, "workflow.task", "read", "查看待办任务", true},
+	{WorkflowTaskAct, "workflow.task", "act", "处理待办任务（同意、驳回）", true},
 	{WorkflowStartRecover, "workflow.start", "recover", "重试流程启动", true},
 	{KnowledgeBaseRead, "knowledge.base", "read", "查看知识库", true},
 	{KnowledgeBaseWrite, "knowledge.base", "write", "维护知识库", true},
@@ -272,7 +274,7 @@ var RoleTemplates = []RoleTemplate{
 			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
 			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
 			AttendanceShiftRead, AttendanceShiftWrite, AttendanceScheduleRead, AttendanceScheduleWrite,
-			WorkflowTemplateRead, WorkflowTemplateWrite, WorkflowInstanceRead, WorkflowTaskRead,
+			WorkflowTemplateRead, WorkflowTemplateWrite, WorkflowInstanceRead, WorkflowTaskRead, WorkflowTaskAct,
 			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
 			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
 		},
@@ -293,7 +295,7 @@ var RoleTemplates = []RoleTemplate{
 			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
 			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
 			AttendanceShiftRead, AttendanceShiftWrite, AttendanceScheduleRead, AttendanceScheduleWrite,
-			WorkflowTemplateRead, WorkflowInstanceRead, WorkflowTaskRead, WorkflowStartRecover,
+			WorkflowTemplateRead, WorkflowInstanceRead, WorkflowTaskRead, WorkflowTaskAct, WorkflowStartRecover,
 			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
 			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
 		},
@@ -308,7 +310,7 @@ var RoleTemplates = []RoleTemplate{
 			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
 			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
 			AttendanceShiftRead, AttendanceScheduleRead, AttendanceScheduleWrite,
-			WorkflowInstanceRead, WorkflowTaskRead,
+			WorkflowInstanceRead, WorkflowTaskRead, WorkflowTaskAct,
 			KnowledgeDocumentRead, AIUse, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeDepartment},
@@ -318,7 +320,7 @@ var RoleTemplates = []RoleTemplate{
 		Permissions: []Code{
 			OrgDepartmentRead, EmployeeProfileRead, EmployeePhoneRead,
 			AttendanceRecordRead, AttendanceLeaveRead, AttendanceLeaveApprove,
-			WorkflowInstanceRead, WorkflowTaskRead, KnowledgeDocumentRead,
+			WorkflowInstanceRead, WorkflowTaskRead, WorkflowTaskAct, KnowledgeDocumentRead,
 			AnalyticsMetricRead, AIUse, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeDepartment},
@@ -329,7 +331,7 @@ var RoleTemplates = []RoleTemplate{
 			EmployeeSelfRead, AttendanceLeaveReadSelf, AttendanceLeaveCreate, AttendanceLeaveRead,
 			AttendanceOvertimeCreate, AttendanceOvertimeRead, AttendanceTripCreate, AttendanceTripRead,
 			AttendanceAdjustmentCreate, AttendanceAdjustmentRead, AttendanceRecordRead,
-			PayrollPayslipSelf, KnowledgeDocumentRead, WorkflowTaskRead, AIMemorySelf, AIUse, NotificationRead,
+			PayrollPayslipSelf, KnowledgeDocumentRead, WorkflowTaskRead, WorkflowTaskAct, AIMemorySelf, AIUse, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeSelf},
 	},
@@ -343,4 +345,16 @@ func TemplateByCode(code string) (RoleTemplate, bool) {
 		}
 	}
 	return RoleTemplate{}, false
+}
+
+// ReconciliationGrants lists permissions that an existing tenant role receives
+// when it already holds the source permission. Role templates only apply when a
+// tenant is created, so a newly introduced catalog code must be backfilled for
+// tenants that already exist; otherwise a stricter requirement would break
+// approvals for every existing customer.
+var ReconciliationGrants = []struct {
+	Source  Code
+	Granted Code
+}{
+	{Source: WorkflowTaskRead, Granted: WorkflowTaskAct},
 }

@@ -233,6 +233,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if err := iamStore.Bootstrap(ctx, ""); err != nil {
 		return nil, err
 	}
+	// Backfill newly introduced permissions onto roles of existing tenants; role
+	// templates only run at tenant creation.
+	if backfilled, reconcileErr := iamStore.ReconcileRolePermissions(ctx); reconcileErr != nil {
+		return nil, reconcileErr
+	} else if backfilled > 0 {
+		log.Info("backfilled permission grants", "count", backfilled)
+	}
 
 	var mailer iam.Mailer = iam.NewLogMailer(log)
 	if cfg.DevMailbox {
