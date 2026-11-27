@@ -52,6 +52,9 @@ smoke-concurrency:
 # Idempotency checks: replay, key reuse and concurrent duplicates.
 smoke-idempotency:
 	set -a; . ./.env; set +a; python3 scripts/smoke/idempotency.py
+smoke-ess:
+	set -a; . ./.env; set +a; HR_SMOKE_LOG=$${HR_SMOKE_LOG:-/tmp/api.log} python3 scripts/smoke/ess_flow.py
+
 
 # Remove the embedded SQLite database created by make run-api-dev.
 # Backups: MySQL consistent snapshot plus the object-store volume.
