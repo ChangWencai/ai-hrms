@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | 格式化 / 静态检查 / 单元与集成测试 / lint | `make check` | 通过，lint 0 issues |
 | 二进制构建 | `make build` | `bin/gateway-api`、`bin/event-worker` 构建成功 |
-| 库结构与迁移静态校验 | `make db-check` | 通过：112 张基线表、8 个有序迁移、10 个新增列；路由严格对齐 210 条；191 个处理器全部校验权限；前端 API 覆盖 85 条路径 |
-| 契约一致性 | `make contracts-check` | 42 项检查通过；210 条路由 / 161 条路径 / 27 个领域 / 15 个事件 / 4 个 proto |
-| 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 17 个测试文件 68 项测试通过 |
+| 库结构与迁移静态校验 | `make db-check` | 通过：112 张基线表、9 个有序迁移、10 个新增列；路由严格对齐 213 条；194 个处理器全部校验权限；前端 API 覆盖 86 条路径 |
+| 契约一致性 | `make contracts-check` | 48 项检查通过；213 条路由 / 164 条路径 / 27 个领域 / 23 个事件 / 4 个 proto |
+| 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 19 个测试文件 72 项测试通过 |
 | 前端构建 | `cd apps/web && npx vite build` | 构建成功 |
 | 真实后端端到端 | 启动网关 + 冒烟脚本 | 26 项检查全部通过 |
 
@@ -216,7 +216,7 @@ cd apps/web && pnpm install && pnpm dev
 | `make smoke-approval` | 假勤三类申请端点可达、权限与自助语义正确、管理端列表可访问 |
 ---
 
-## 8. 容器化与真实环境验证（第 9–39 轮）
+## 11. 容器化与真实环境验证（第 9–39 轮）
 
 前序验收以本地 SQLite 与 HTTP 冒烟为主。此阶段改为在 Docker 生产栈
 （MySQL 8.4 + NATS JetStream + Redis + Qdrant + SeaweedFS）上跑完整链路，
@@ -301,3 +301,45 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 | 邮件/短信通道 | 未接入外部服务 | 开发信箱（DevMailer）覆盖流程 |
 | 监控告警与看板 | 需外部 Prometheus/Grafana 部署 | 服务已暴露 `/metrics`（含路由级请求计数与延迟直方图）、`/healthz` 与 OTLP 追踪；告警表达式见[运维手册](OPERATIONS.md) |
 | gRPC mTLS 注入约定 | 依赖基础设施 | 接口与鉴权已实现，注入方式待部署时确定 |
+
+## 12. 第 70–147 轮补充验收
+
+本节记录第 70 轮之后通过「文档要求 vs 实现」「写入 vs 可读」「契约 vs 代码」
+三类交叉检查发现并补齐的内容。
+
+### 12.1 新增与补齐的能力
+
+| 能力 | 说明 |
+| --- | --- |
+| 通用 API 幂等 | 中间件按「方法+路径」区分操作码，响应体入库并可重放；同键不同请求体返回 409；4xx 可重放；响应体超过 1 MiB 不缓存并释放键 |
+| 数据到期清理 | worker 周期清理过期幂等记录、AI 运行事件、记忆条目与超过保留期的会话（先删消息）；保留期由 `HR_AI_CONVERSATION_RETENTION_DAYS` 控制 |
+| 审批动作历史 | `GET /workflows/instances/{instanceId}/actions`，可按实例查询同意/驳回/撤销记录 |
+| AI 治理 | `GET /ai/tool-invocations` 查询工具调用与授权决策；分析域新增 `ai.tokens` 指标（PRD SAAS-004）|
+| 员工数据导出 | `GET /employees/export` 输出 CSV，按数据范围过滤、手机号按权限脱敏、防公式注入、写审计 |
+| 权限粒度 | 新增 `workflow.task.act`、`employee.document.write`、`ai.evaluation.manage`，读权限不再隐含写能力 |
+
+### 12.2 自动化检查增强
+
+| 检查 | 作用 |
+| --- | --- |
+| 事件契约漂移 | 代码中生产的事件必须登记到基线清单，反之亦然（事件 15→23）|
+| 迁移挂载 | 每个 `migrations/*.sql` 必须挂载到 compose |
+| 后端权限码 | 处理器校验的码必须存在；目录中的码必须被引用（保留码白名单）|
+| 前端权限码 | 门控码必须存在于后端目录 |
+| 前端路由 | 视图必须被路由引用；导航必须指向真实路由 |
+
+`make contracts-check` 现为 48 项检查；`make db-check` 覆盖 213 条路由与
+194 个处理器。
+
+### 12.3 本轮查出的典型缺陷类型
+
+| 类型 | 例证 |
+| --- | --- |
+| 契约与代码漂移 | 8 个事件已生产未登记；2 个事件登记但从未发出 |
+| 写入但不可读 | 审批历史、工具调用记录、AI Token 用量均写入数据库却无查询入口 |
+| 机制存在但不生效 | 保留策略未写入 `retention_until`；导出审计因传 nil 事务从未落库 |
+| 权限码错配 | 前端 11 个门控码在后端不存在，导致页面对所有用户永久不可见 |
+| 检查盲区 | 迁移未挂载、事件漂移、前后端权限码不一致此前均无机器校验 |
+
+累计修复缺陷 59 项。所有结论均可用 `make check`、`make contracts-check`、
+`make db-check` 与各冒烟脚本复现。
