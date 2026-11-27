@@ -65,6 +65,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'employee.profile.read', title: '员工档案', group: '组织人事', layout: 'enterprise' },
   },
   {
+    path: 'workflow/templates',
+    name: 'workflow-templates',
+    component: () => import('@/views/workflow/TemplateConfigView.vue'),
+    meta: { capability: 'workflow.template.read', title: '审批流程配置', group: '工作流', layout: 'enterprise' },
+  },
+  {
     path: 'workflow/tasks',
     name: 'workflow-tasks',
     component: () => import('@/views/workflow/TasksView.vue'),

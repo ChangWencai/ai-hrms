@@ -23,6 +23,10 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       to: base + '/workflow/tasks',
       capability: 'workflow.task.read',
       icon: 'checklist',
+      children: [
+        { label: '我的待办', to: base + '/workflow/tasks', capability: 'workflow.task.read' },
+        { label: '审批流程配置', to: base + '/workflow/templates', capability: 'workflow.template.read' },
+      ],
     },
     {
       label: '招聘',

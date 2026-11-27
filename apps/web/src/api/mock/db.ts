@@ -172,6 +172,13 @@ export interface TenantDataset {
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
   trainingSessions?: { sessionId: string; courseId: string; courseTitle?: string; sessionCode: string; startsAt: string; endsAt: string; timezone: string; capacity?: number; enrolled: number; status: string; createdAt: string }[]
   performanceTemplates?: { templateId: string; code: string; name: string; versionNo: number; status: string; sections: unknown[]; createdAt: string }[]
+  workflowTemplates?: Record<string, {
+    templateCode: string
+    name: string
+    versionNo: number
+    nodes: { code: string; name: string; assigneeType: string; permissionCode?: string; membershipId?: string; dueInHours?: number }[]
+    allowedActions: string[]
+  }>
   billingSubscription?: {
     subscriptionId: string
     tenantId: string
@@ -279,6 +286,8 @@ const HR_CAPABILITIES = [
   'ai.evaluation.manage',
   'analytics.metric.read',
   'analytics.risk.read',
+  'workflow.template.read',
+  'workflow.template.write',
   'tenant.subscription.read',
   'tenant.subscription.write',
   // 通知配置:后端 hr_admin 具备 settings.read,写权限属企业管理员;
@@ -1888,6 +1897,18 @@ function seedXinghai(): TenantDataset {
       { goalId: 'pgoal_1', title: '交付招聘系统核心流程', status: 'draft' },
       { goalId: 'pgoal_2', title: '单元测试覆盖率提升到 70%', status: 'draft' },
     ],
+    workflowTemplates: {
+      leave_application: {
+        templateCode: 'leave_application',
+        name: '请假审批',
+        versionNo: 1,
+        nodes: [
+          { code: 'direct_manager', name: '直属上级审批', assigneeType: 'direct_manager', dueInHours: 48 },
+          { code: 'hr_approver', name: '人事审批', assigneeType: 'permission', permissionCode: 'attendance.leave.approve', dueInHours: 48 },
+        ],
+        allowedActions: ['configure'],
+      },
+    },
     billingSubscription: {
       subscriptionId: 'sub_seed_01',
       tenantId: 't_01',

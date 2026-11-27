@@ -770,3 +770,47 @@ define('POST', '/v1/tenants/:tenantId/subscription/actions/renew', (ctx) => {
   return ok(subscription)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/workflows/templates/:templateCode', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'workflow.template.read')
+  const config = (tenant.dataset.workflowTemplates ?? {})[ctx.params.templateCode]
+  if (!config) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '审批模板不存在。')
+  return ok(config)
+})
+
+define('PUT', '/v1/tenants/:tenantId/workflows/templates/:templateCode', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'workflow.template.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const nodes = (body.nodes as Record<string, unknown>[]) ?? []
+  if (nodes.length === 0) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '审批节点不能为空。')
+  }
+  for (const node of nodes) {
+    if (node.assigneeType === 'permission' && !node.permissionCode) {
+      throw new MockProblem(422, 'VALIDATION_FAILED', '按权限指派的节点必须填写权限码。')
+    }
+    if (node.assigneeType === 'membership' && !node.membershipId) {
+      throw new MockProblem(422, 'VALIDATION_FAILED', '指定成员的节点必须填写成员标识。')
+    }
+  }
+  const current = (tenant.dataset.workflowTemplates ?? {})[ctx.params.templateCode]
+  const next = {
+    templateCode: ctx.params.templateCode,
+    name: current?.name ?? '审批模板',
+    versionNo: (current?.versionNo ?? 0) + 1,
+    nodes: nodes.map((node, index) => ({
+      code: String(node.code ?? 'node_' + (index + 1)),
+      name: String(node.name ?? '审批节点 ' + (index + 1)),
+      assigneeType: String(node.assigneeType ?? 'direct_manager'),
+      permissionCode: node.permissionCode ? String(node.permissionCode) : undefined,
+      membershipId: node.membershipId ? String(node.membershipId) : undefined,
+      dueInHours: Number(node.dueInHours ?? 48),
+    })),
+    allowedActions: ['configure'],
+  }
+  tenant.dataset.workflowTemplates = { ...(tenant.dataset.workflowTemplates ?? {}), [ctx.params.templateCode]: next }
+  return ok(next)
+})
+
