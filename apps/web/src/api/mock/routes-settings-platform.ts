@@ -340,3 +340,33 @@ define('POST', '/v1/tenants/:tenantId/leave-types', (ctx) => {
   return created(record)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/attendance/policies', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.policy.read')
+  return ok({ items: tenant.dataset.attendancePolicies ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/attendance/policies/:policyId/versions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.policy.write')
+  const body = (ctx.body ?? {}) as { rules?: Record<string, unknown>; effectiveFrom?: string }
+  const list = tenant.dataset.attendancePolicies ?? []
+  const policy = list.find((item) => item.policyId === ctx.params.policyId)
+  if (!policy) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '考勤规则不存在。')
+  const version = {
+    versionId: createEntityId('apv'),
+    versionNo: (policy.versions?.length ?? 0) + 1,
+    rules: {
+      timezone: String(body.rules?.timezone ?? 'Asia/Shanghai'),
+      workdays: (body.rules?.workdays as number[]) ?? [1, 2, 3, 4, 5],
+      workStart: String(body.rules?.workStart ?? '09:00'),
+      workEnd: String(body.rules?.workEnd ?? '18:00'),
+    },
+    effectiveFrom: String(body.effectiveFrom ?? new Date().toISOString().slice(0, 10)),
+  }
+  policy.versions = [...(policy.versions ?? []), version]
+  policy.currentVersion = version
+  return created(policy)
+})
+

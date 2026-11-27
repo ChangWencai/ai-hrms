@@ -168,6 +168,7 @@ export interface TenantDataset {
   legalEntities?: { id: string; code: string; name: string; countryCode: string; status: string }[]
   jobLevels?: { id: string; code: string; name: string; rankOrder: number; status: string }[]
   leaveTypeConfigs?: { leaveTypeId: string; code: string; name: string; unitCode: string; paid: boolean; status: string; createdAt: string; updatedAt: string }[]
+  attendancePolicies?: { policyId: string; code: string; name: string; status: string; currentVersion?: Record<string, unknown>; versions?: Record<string, unknown>[] }[]
   aiToolInvocations?: { invocationId: string; toolCode: string; permissionCode: string; permissionDecision: string; riskLevel: string; status: string; errorCode?: string; createdAt: string }[]
   aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]
 }
@@ -220,6 +221,8 @@ const HR_CAPABILITIES = [
   'workflow.task.read',
   'workflow.instance.read',
   'attendance.leave.approve',
+  'attendance.policy.read',
+  'attendance.policy.write',
   'attendance.leave_type.read',
   'attendance.leave_type.write',
   'knowledge.document.write',
@@ -328,6 +331,29 @@ function balance(
     asOf: '2026-11-26T02:00:00Z',
   }
 }
+
+const ATTENDANCE_POLICIES = [
+  {
+    policyId: 'ap_01',
+    code: 'default',
+    name: '默认考勤规则',
+    status: 'active',
+    currentVersion: {
+      versionId: 'apv_01',
+      versionNo: 1,
+      rules: { timezone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5], workStart: '09:00', workEnd: '18:00' },
+      effectiveFrom: '2026-01-01',
+    },
+    versions: [
+      {
+        versionId: 'apv_01',
+        versionNo: 1,
+        rules: { timezone: 'Asia/Shanghai', workdays: [1, 2, 3, 4, 5], workStart: '09:00', workEnd: '18:00' },
+        effectiveFrom: '2026-01-01',
+      },
+    ],
+  },
+]
 
 export const LEAVE_TYPES: LeaveType[] = [
   { code: 'annual', name: '年假', unit: 'day' },
@@ -1690,6 +1716,7 @@ function seedXinghai(): TenantDataset {
     positions,
     employees,
     leaveTypes: LEAVE_TYPES,
+    attendancePolicies: ATTENDANCE_POLICIES,
     leaveBalances,
     leaveApplications,
     leaveOwner,
@@ -1897,6 +1924,7 @@ function seedYunfan(): TenantDataset {
     positions,
     employees,
     leaveTypes: LEAVE_TYPES,
+    attendancePolicies: ATTENDANCE_POLICIES,
     leaveBalances,
     leaveApplications: [],
     leaveOwner: new Map(),

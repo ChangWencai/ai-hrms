@@ -39,6 +39,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
         { label: '加班与出差', to: base + '/attendance/requests', capability: 'attendance.overtime.read' },
         { label: '补卡申请', to: base + '/attendance/adjustments', capability: 'attendance.adjustment.read' },
         { label: '排班', to: base + '/attendance/schedules', capability: 'attendance.schedule.read' },
+        { label: '考勤规则', to: base + '/attendance/policy', capability: 'attendance.policy.read' },
       ],
     },
     {

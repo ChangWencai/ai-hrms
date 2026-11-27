@@ -994,3 +994,34 @@ export interface LeaveTypeConfig {
   updatedAt: string
 }
 
+
+/** 考勤规则文档 */
+export interface AttendancePolicyRules {
+  timezone: string
+  workdays: number[]
+  workStart: string
+  workEnd: string
+  breakStart?: string
+  breakEnd?: string
+}
+
+/** 考勤规则版本 */
+export interface AttendancePolicyVersion {
+  versionId: string
+  versionNo: number
+  rules: AttendancePolicyRules
+  effectiveFrom: string
+  effectiveTo?: string
+  publishedAt?: string
+}
+
+/** 考勤规则 */
+export interface AttendancePolicy {
+  policyId: string
+  code: string
+  name: string
+  status: string
+  currentVersion?: AttendancePolicyVersion
+  versions: AttendancePolicyVersion[]
+}
+

@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost, tenantPath } from './client'
-import type { LeaveTypeConfig } from './types'
+import type { AttendancePolicy, AttendancePolicyRules, LeaveTypeConfig } from './types'
 import { createIdempotencyKey } from '@/utils/id'
 
 export interface OvertimeApplication {
@@ -258,5 +258,23 @@ export function updateLeaveType(
   body: { name?: string; paid?: boolean; status?: string },
 ): Promise<LeaveTypeConfig> {
   return apiPatch<LeaveTypeConfig>(tenantPath(tenantId, '/leave-types/' + encodeURIComponent(leaveTypeId)), body)
+}
+
+
+/** 考勤规则列表 */
+export function listAttendancePolicies(tenantId: string): Promise<{ items: AttendancePolicy[] }> {
+  return apiGet<{ items: AttendancePolicy[] }>(tenantPath(tenantId, '/attendance/policies'))
+}
+
+/** 发布新的考勤规则版本 */
+export function publishAttendancePolicyVersion(
+  tenantId: string,
+  policyId: string,
+  body: { rules: AttendancePolicyRules; effectiveFrom: string },
+): Promise<AttendancePolicy> {
+  return apiPost<AttendancePolicy>(
+    tenantPath(tenantId, '/attendance/policies/' + encodeURIComponent(policyId) + '/versions'),
+    body,
+  )
 }
 
