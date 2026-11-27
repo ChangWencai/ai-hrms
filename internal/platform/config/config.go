@@ -46,17 +46,20 @@ type Config struct {
 	MetricsEnabled bool
 	MetricsAddress string
 	// ServiceMode selects go-zero service mode: dev, test, rt, pre or pro.
-	ServiceMode            string
-	NodeID                 uint16
-	PublicBaseURL          string
-	CORSOrigins            []string
-	Security               Security
-	ObjectStore            ObjectStore
-	Vector                 VectorStore
-	Model                  ModelGateway
-	Runtime                Runtime
-	DevMailbox             bool
-	PlatformBootstrapPhone string
+	ServiceMode string
+	// AIConversationRetentionDays is the conversation retention window in days;
+	// zero disables expiry, so conversations are kept until manually removed.
+	AIConversationRetentionDays int
+	NodeID                      uint16
+	PublicBaseURL               string
+	CORSOrigins                 []string
+	Security                    Security
+	ObjectStore                 ObjectStore
+	Vector                      VectorStore
+	Model                       ModelGateway
+	Runtime                     Runtime
+	DevMailbox                  bool
+	PlatformBootstrapPhone      string
 }
 
 // Security holds key material and token lifetimes.
@@ -172,6 +175,7 @@ func FromEnvironment(worker bool) (Config, error) {
 	cfg.MetricsEnabled = jsonBool("HR_METRICS_ENABLED", true)
 	cfg.MetricsAddress = value("HR_METRICS_ADDR", "127.0.0.1:16060")
 	cfg.ServiceMode = value("HR_SERVICE_MODE", "dev")
+	cfg.AIConversationRetentionDays = positiveInt("HR_AI_CONVERSATION_RETENTION_DAYS", 180)
 	if err := cfg.populateSecurity(); err != nil {
 		return Config{}, err
 	}
@@ -441,4 +445,17 @@ func jsonBool(key string, fallback bool) bool {
 	default:
 		return fallback
 	}
+}
+
+// positiveInt reads a non-negative integer, falling back when unset or invalid.
+func positiveInt(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < 0 {
+		return fallback
+	}
+	return parsed
 }

@@ -392,6 +392,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Knowledge:  knowledgeService,
 		Attendance: attendanceService,
 		Log:        log,
+		// Conversation retention drives the retention job; zero keeps data forever.
+		ConversationRetention: time.Duration(cfg.AIConversationRetentionDays) * 24 * time.Hour,
 	})
 	if err != nil {
 		return nil, err

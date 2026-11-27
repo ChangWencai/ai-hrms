@@ -89,6 +89,9 @@ type Options struct {
 	Training    TrainingGateway
 	Gateway     ModelGateway
 	Log         *slog.Logger
+	// ConversationRetention is how long a conversation is kept before the
+	// retention job purges it. Zero keeps conversations indefinitely.
+	ConversationRetention time.Duration
 }
 
 // Service implements conversations, runs, tools and memory.
@@ -106,6 +109,8 @@ type Service struct {
 	gateway     ModelGateway
 	log         *slog.Logger
 	now         func() time.Time
+
+	conversationRetention time.Duration
 }
 
 // NewService builds the AI runtime.
@@ -127,19 +132,20 @@ func NewService(options Options) (*Service, error) {
 		gateway = NewMockGateway()
 	}
 	return &Service{
-		store:       options.Store,
-		cipher:      options.Cipher,
-		outbox:      options.Outbox,
-		audit:       options.Audit,
-		identity:    options.Identity,
-		knowledge:   options.Knowledge,
-		attendance:  options.Attendance,
-		payroll:     options.Payroll,
-		performance: options.Performance,
-		training:    options.Training,
-		gateway:     gateway,
-		log:         logger,
-		now:         time.Now,
+		store:                 options.Store,
+		cipher:                options.Cipher,
+		outbox:                options.Outbox,
+		audit:                 options.Audit,
+		identity:              options.Identity,
+		knowledge:             options.Knowledge,
+		attendance:            options.Attendance,
+		payroll:               options.Payroll,
+		performance:           options.Performance,
+		training:              options.Training,
+		gateway:               gateway,
+		log:                   logger,
+		now:                   time.Now,
+		conversationRetention: options.ConversationRetention,
 	}, nil
 }
 
@@ -277,6 +283,12 @@ func (s *Service) CreateConversation(ctx context.Context, input CreateConversati
 		OwnerMembershipID: actor.MembershipID,
 		ChannelCode:       channel,
 		Status:            "active",
+	}
+	// Stamp the retention deadline so the retention job can purge the
+	// conversation: without it, sensitive message content is kept forever.
+	if s.conversationRetention > 0 {
+		deadline := s.now().UTC().Add(s.conversationRetention)
+		record.RetentionUntil = &deadline
 	}
 	if title := strings.TrimSpace(input.Title); title != "" {
 		ciphertext, cipherErr := s.cipher.EncryptString(title)
