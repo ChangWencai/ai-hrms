@@ -20,6 +20,12 @@ const loading = ref(false)
 const saving = ref(false)
 const localError = ref<ApiError | null>(null)
 const renewMonths = ref(12)
+const invoices = ref<billingApi.BillingInvoice[]>([])
+
+function money(cents: number, currency: string): string {
+  return (cents / 100).toFixed(2) + ' ' + currency
+}
+
 
 const statusMeta: Record<string, { label: string; type: 'success' | 'info' | 'warning' | 'danger' }> = {
   active: { label: '生效中', type: 'success' },
@@ -38,14 +44,16 @@ async function load(): Promise<void> {
   loading.value = true
   localError.value = null
   try {
-    const [subscription, planResult, historyResult] = await Promise.all([
+    const [subscription, planResult, historyResult, invoiceResult] = await Promise.all([
       billingApi.getTenantSubscription(tenantId.value).catch(() => null),
       billingApi.listBillingPlans('active').catch(() => ({ items: [] })),
       billingApi.listTenantSubscriptionHistory(tenantId.value).catch(() => ({ items: [] })),
+      billingApi.listTenantInvoices(tenantId.value).catch(() => ({ items: [] })),
     ])
     current.value = subscription
     plans.value = planResult.items
     history.value = historyResult.items
+    invoices.value = invoiceResult.items
   } catch (error) {
     localError.value = toApiError(error)
   } finally {
@@ -145,6 +153,35 @@ onMounted(load)
             <template #default="{ row }">{{ row.aiTokenQuota ?? '不限' }}</template>
           </el-table-column>
           <el-table-column prop="description" label="说明" />
+        </el-table>
+      </el-card>
+
+      <el-card shadow="never" class="subscription-view__invoices">
+        <template #header><span>账单</span></template>
+        <EmptyState
+          v-if="invoices.length === 0"
+          title="暂无账单"
+          description="账单由平台按月生成，包含套餐费与超出额度的 AI 用量费用。"
+        />
+        <el-table v-else :data="invoices" size="small">
+          <el-table-column prop="invoiceNo" label="账单号" width="180" />
+          <el-table-column label="账期" width="140">
+            <template #default="{ row }">{{ row.periodStart.slice(0, 7) }}</template>
+          </el-table-column>
+          <el-table-column label="套餐费" width="130">
+            <template #default="{ row }">{{ money(row.planAmountCents, row.currency) }}</template>
+          </el-table-column>
+          <el-table-column label="AI 用量" min-width="150">
+            <template #default="{ row }">
+              {{ row.aiTokens.toLocaleString() }} token / {{ money(row.aiAmountCents, row.currency) }}
+            </template>
+          </el-table-column>
+          <el-table-column label="合计" width="140">
+            <template #default="{ row }">
+              <strong>{{ money(row.totalAmountCents, row.currency) }}</strong>
+            </template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="100" />
         </el-table>
       </el-card>
 

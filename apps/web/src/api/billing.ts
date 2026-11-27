@@ -79,3 +79,27 @@ export function assignTenantSubscription(
 ): Promise<TenantSubscription> {
   return apiPut<TenantSubscription>('/v1/platform/tenants/' + encodeURIComponent(tenantId) + '/subscription', body)
 }
+
+/** SaaS 账单 */
+export interface BillingInvoice {
+  invoiceId: string
+  tenantId: string
+  invoiceNo: string
+  periodStart: string
+  periodEnd: string
+  status: string
+  planCode?: string
+  planAmountCents: number
+  aiRuns: number
+  aiTokens: number
+  aiAmountCents: number
+  totalAmountCents: number
+  currency: string
+  issuedAt: string
+  paidAt?: string
+}
+
+/** 企业查看账单 */
+export function listTenantInvoices(tenantId: string): Promise<{ items: BillingInvoice[] }> {
+  return apiGet<{ items: BillingInvoice[] }>(tenantPath(tenantId, '/invoices'))
+}

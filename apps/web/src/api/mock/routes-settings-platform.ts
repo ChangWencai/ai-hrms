@@ -814,3 +814,10 @@ define('PUT', '/v1/tenants/:tenantId/workflows/templates/:templateCode', (ctx) =
   return ok(next)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/invoices', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'tenant.invoice.read')
+  return ok({ items: tenant.dataset.invoices ?? [] })
+})
+

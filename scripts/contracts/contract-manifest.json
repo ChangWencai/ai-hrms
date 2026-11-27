@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 232,
+    "routesTotal": 235,
     "routesFromTable": 129,
-    "routesFromProse": 103,
+    "routesFromProse": 106,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -105,6 +105,48 @@
       "ifMatch": false,
       "successStatuses": [
         200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/invoices",
+      "operationId": "listTenantInvoices",
+      "tag": "billing",
+      "summary": "查看企业账单",
+      "source": "prose",
+      "domain": "结算",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform/tenants/{tenantId}/invoices",
+      "operationId": "listPlatformInvoices",
+      "tag": "platform",
+      "summary": "查看租户账单",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/platform/tenants/{tenantId}/invoices",
+      "operationId": "generatePlatformInvoice",
+      "tag": "platform",
+      "summary": "生成租户月度账单",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
       ]
     },
     {

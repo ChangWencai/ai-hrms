@@ -93,6 +93,7 @@ const (
 	AuditEvent               = "aud_"
 	Plan                     = "plan_"
 	Subscription             = "sub_"
+	Invoice                  = "inv_"
 	AnalyticsQuery           = "aq_"
 	Reference                = "ref_"
 )

@@ -27,6 +27,10 @@ const (
 	PlatformSubscriptionManage Code = "platform.subscription.manage"
 	TenantSubscriptionRead     Code = "tenant.subscription.read"
 	TenantSubscriptionWrite    Code = "tenant.subscription.write"
+	// SaaS 账单(PRD 5.1 一级菜单「SaaS 管理:租户、套餐、订阅、账单、用量」)。
+	PlatformInvoiceRead   Code = "platform.invoice.read"
+	PlatformInvoiceManage Code = "platform.invoice.manage"
+	TenantInvoiceRead     Code = "tenant.invoice.read"
 
 	OrgLegalEntityRead  Code = "org.legal_entity.read"
 	OrgLegalEntityWrite Code = "org.legal_entity.write"
@@ -140,6 +144,9 @@ var Catalog = []Definition{
 	{PlatformSubscriptionManage, "platform.subscription", "manage", "管理租户订阅", true},
 	{TenantSubscriptionRead, "tenant.subscription", "read", "查看企业订阅", true},
 	{TenantSubscriptionWrite, "tenant.subscription", "write", "配置企业订阅与续费", true},
+	{PlatformInvoiceRead, "platform.invoice", "read", "查看 SaaS 账单", true},
+	{PlatformInvoiceManage, "platform.invoice", "manage", "生成与维护 SaaS 账单", true},
+	{TenantInvoiceRead, "tenant.invoice", "read", "查看企业账单", true},
 	{OrgLegalEntityRead, "org.legal_entity", "read", "查看法人主体", true},
 	{OrgLegalEntityWrite, "org.legal_entity", "write", "维护法人主体", true},
 	{OrgDepartmentRead, "org.department", "read", "查看组织部门", true},

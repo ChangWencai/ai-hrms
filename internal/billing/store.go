@@ -184,3 +184,57 @@ func (s *Store) SubscriptionReminderSentToday(ctx context.Context, tenantID uint
 	}
 	return count > 0, nil
 }
+
+// CreateInvoice inserts one invoice.
+func (s *Store) CreateInvoice(tx *gorm.DB, record Invoice) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create saas invoice")
+	}
+	return nil
+}
+
+// InvoiceByPeriod loads the invoice of one tenant period.
+func (s *Store) InvoiceByPeriod(ctx context.Context, tenantID uint64, periodStart time.Time) (Invoice, error) {
+	var record Invoice
+	err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND period_start = ?", tenantID, periodStart).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Invoice{}, apperr.NotFound
+	}
+	if err != nil {
+		return Invoice{}, errors.New("could not load saas invoice")
+	}
+	return record, nil
+}
+
+// InvoicesByTenant lists a tenant's invoices, newest first.
+func (s *Store) InvoicesByTenant(ctx context.Context, tenantID uint64, limit int) ([]Invoice, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 24
+	}
+	var records []Invoice
+	if err := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID).
+		Order("period_start DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list saas invoices")
+	}
+	return records, nil
+}
+
+// MonthlyUsage reads the AI rollup of one tenant period.
+func (s *Store) MonthlyUsage(ctx context.Context, tenantID uint64, periodStart time.Time) (aiRuns, aiTokens uint64, err error) {
+	var row struct {
+		AIRuns         uint64
+		AIInputTokens  uint64
+		AIOutputTokens uint64
+	}
+	dbErr := s.db.WithContext(ctx).Table("tenant_usage_monthly").
+		Select("ai_runs, ai_input_tokens, ai_output_tokens").
+		Where("tenant_id = ? AND period_start = ?", tenantID, periodStart).Take(&row).Error
+	if errors.Is(dbErr, gorm.ErrRecordNotFound) {
+		return 0, 0, nil
+	}
+	if dbErr != nil {
+		return 0, 0, errors.New("could not load tenant usage")
+	}
+	return row.AIRuns, row.AIInputTokens + row.AIOutputTokens, nil
+}

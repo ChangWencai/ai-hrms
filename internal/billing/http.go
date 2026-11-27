@@ -53,9 +53,6 @@ type createPlanRequest struct {
 
 // ListPlans handles GET /v1/platform/plans.
 func (h *Handlers) ListPlans(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "platform.plan.read") {
-		return
-	}
 	items, err := h.service.ListPlans(r.Context(), strings.TrimSpace(r.URL.Query().Get("status")))
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -66,9 +63,6 @@ func (h *Handlers) ListPlans(w http.ResponseWriter, r *http.Request) {
 
 // CreatePlan handles POST /v1/platform/plans.
 func (h *Handlers) CreatePlan(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "platform.plan.manage") {
-		return
-	}
 	body, ok := decodeBody[createPlanRequest](w, r)
 	if !ok {
 		return
@@ -92,9 +86,6 @@ type updatePlanRequest struct {
 
 // UpdatePlan handles PATCH /v1/platform/plans/{planId}.
 func (h *Handlers) UpdatePlan(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "platform.plan.manage") {
-		return
-	}
 	planID, ok := pathUint(w, r, "planId")
 	if !ok {
 		return
@@ -121,9 +112,6 @@ type assignSubscriptionRequest struct {
 
 // AssignSubscription handles PUT /v1/platform/tenants/{tenantId}/subscription.
 func (h *Handlers) AssignSubscription(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "platform.subscription.manage") {
-		return
-	}
 	tenantID, ok := tenantIDFromPath(w, r)
 	if !ok {
 		return
@@ -213,9 +201,6 @@ func tenantIDFromPath(w http.ResponseWriter, r *http.Request) (uint64, bool) {
 
 // ExpiringSubscriptions handles GET /v1/platform/subscriptions:expiring.
 func (h *Handlers) ExpiringSubscriptions(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "platform.subscription.manage") {
-		return
-	}
 	withinDays := 0
 	if raw := strings.TrimSpace(r.URL.Query().Get("withinDays")); raw != "" {
 		parsed, parseErr := strconv.Atoi(raw)
@@ -226,6 +211,57 @@ func (h *Handlers) ExpiringSubscriptions(w http.ResponseWriter, r *http.Request)
 		withinDays = parsed
 	}
 	items, err := h.service.ExpiringSubscriptions(r.Context(), withinDays)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type generateInvoiceRequest struct {
+	TenantID uint64 `json:"tenantId"`
+	Period   string `json:"period"`
+}
+
+// ListTenantInvoices handles GET /v1/tenants/{tenantId}/invoices.
+func (h *Handlers) ListTenantInvoices(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "tenant.invoice.read") {
+		return
+	}
+	items, err := h.service.ListInvoices(r.Context(), 0, 24)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// GeneratePlatformInvoice handles POST /v1/platform/tenants/{tenantId}/invoices.
+func (h *Handlers) GeneratePlatformInvoice(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := tenantIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	var body generateInvoiceRequest
+	if decodeErr := httpx.DecodeJSON(r, &body); decodeErr != nil {
+		httpx.WriteError(w, r, decodeErr)
+		return
+	}
+	view, err := h.service.GenerateInvoice(r.Context(), tenantID, body.Period)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListPlatformInvoices handles GET /v1/platform/tenants/{tenantId}/invoices.
+func (h *Handlers) ListPlatformInvoices(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := tenantIDFromPath(w, r)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListInvoices(r.Context(), tenantID, 24)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

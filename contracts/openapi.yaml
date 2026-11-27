@@ -118,6 +118,102 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/InvitationAcceptRequest"
+  /v1/tenants/{tenantId}/invoices:
+    get:
+      tags: [billing]
+      summary: 查看企业账单
+      operationId: listTenantInvoices
+      x-doc-source: PRD 5.1 一级菜单(SaaS 管理:账单)
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/platform/tenants/{tenantId}/invoices:
+    get:
+      tags: [platform]
+      summary: 查看租户账单
+      operationId: listPlatformInvoices
+      x-doc-source: PRD 5.1 一级菜单(SaaS 管理:账单)
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [platform]
+      summary: 生成租户月度账单
+      operationId: generatePlatformInvoice
+      description: 按套餐月费与超出额度的 AI Token 用量生成账单；同一租户同一账期只生成一张。
+      x-doc-source: PRD 5.1 一级菜单(SaaS 管理:账单)
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                period:
+                  type: string
+                  description: 账期 YYYY-MM，默认当月
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/platform/subscriptions:expiring:
     get:
       tags: [platform]

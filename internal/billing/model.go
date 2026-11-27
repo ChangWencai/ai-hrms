@@ -90,4 +90,35 @@ type Subscription struct {
 func (Subscription) TableName() string { return "tenant_subscriptions" }
 
 // Models returns the billing models for the embedded development schema.
-func Models() []any { return []any{&Plan{}, &Subscription{}} }
+func Models() []any { return []any{&Plan{}, &Subscription{}, &Invoice{}} }
+
+// Invoice status values.
+const (
+	InvoiceIssued = "issued"
+	InvoicePaid   = "paid"
+	InvoiceVoid   = "void"
+)
+
+// Invoice is one monthly SaaS bill bound to saas_invoices.
+type Invoice struct {
+	TenantID         uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	ID               uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	InvoiceNo        string     `gorm:"column:invoice_no;size:64;not null"`
+	PeriodStart      time.Time  `gorm:"column:period_start;not null"`
+	PeriodEnd        time.Time  `gorm:"column:period_end;not null"`
+	Status           string     `gorm:"column:status;size:24;not null;default:issued"`
+	PlanCode         *string    `gorm:"column:plan_code;size:64"`
+	PlanAmountCents  uint64     `gorm:"column:plan_amount_cents;not null;default:0"`
+	AIRuns           uint64     `gorm:"column:ai_runs;not null;default:0"`
+	AITokens         uint64     `gorm:"column:ai_tokens;not null;default:0"`
+	AIAmountCents    uint64     `gorm:"column:ai_amount_cents;not null;default:0"`
+	TotalAmountCents uint64     `gorm:"column:total_amount_cents;not null;default:0"`
+	Currency         string     `gorm:"column:currency;size:8;not null;default:CNY"`
+	IssuedAt         time.Time  `gorm:"column:issued_at;autoCreateTime"`
+	PaidAt           *time.Time `gorm:"column:paid_at"`
+	CreatedAt        time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt        time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+}
+
+// TableName binds the model to the baseline table.
+func (Invoice) TableName() string { return "saas_invoices" }

@@ -633,3 +633,152 @@ func (s *Service) loggerOrDefault() *slog.Logger {
 	}
 	return s.logger
 }
+
+// InvoiceView is the API projection of one invoice.
+type InvoiceView struct {
+	InvoiceID        string  `json:"invoiceId"`
+	TenantID         string  `json:"tenantId"`
+	InvoiceNo        string  `json:"invoiceNo"`
+	PeriodStart      string  `json:"periodStart"`
+	PeriodEnd        string  `json:"periodEnd"`
+	Status           string  `json:"status"`
+	PlanCode         string  `json:"planCode,omitempty"`
+	PlanAmountCents  uint64  `json:"planAmountCents"`
+	AIRuns           uint64  `json:"aiRuns"`
+	AITokens         uint64  `json:"aiTokens"`
+	AIAmountCents    uint64  `json:"aiAmountCents"`
+	TotalAmountCents uint64  `json:"totalAmountCents"`
+	Currency         string  `json:"currency"`
+	IssuedAt         string  `json:"issuedAt"`
+	PaidAt           *string `json:"paidAt,omitempty"`
+}
+
+// AIUnitPricePerThousandCents is the price applied to AI tokens beyond the plan
+// quota. Kept as a constant because pricing comes from the platform contract,
+// not from tenant configuration.
+const AIUnitPricePerThousandCents = 2
+
+// GenerateInvoice creates (or returns) the monthly bill of one tenant.
+//
+// 金额口径:套餐月费 + 超出套餐额度的 AI Token 费用。已是本年度账单时直接返回,
+// 保证同一租户同一周期只有一张账单(唯一键在同一事务内兜底)。
+func (s *Service) GenerateInvoice(ctx context.Context, tenantID uint64, period string) (InvoiceView, error) {
+	if tenantID == 0 {
+		return InvoiceView{}, apperr.Validation(apperr.FieldError{Field: "tenantId", Code: "REQUIRED", Message: "租户标识不能为空。"})
+	}
+	periodStart, err := parsePeriod(period, s.now().UTC())
+	if err != nil {
+		return InvoiceView{}, err
+	}
+	if existing, lookupErr := s.store.InvoiceByPeriod(ctx, tenantID, periodStart); lookupErr == nil {
+		return invoiceView(existing), nil
+	} else if !errors.Is(lookupErr, apperr.NotFound) {
+		return InvoiceView{}, apperr.From(lookupErr)
+	}
+	planAmount := uint64(0)
+	currency := "CNY"
+	planCode := ""
+	planQuota := uint64(0)
+	if current, subErr := s.store.CurrentSubscription(ctx, tenantID); subErr == nil {
+		if plan, planErr := s.store.PlanByID(ctx, current.PlanID); planErr == nil {
+			limits := decodeLimits(plan.LimitsJSON)
+			planCode = plan.Code
+			planAmount = limits.MonthlyPriceCents
+			currency = currencyOr(limits.Currency)
+			if limits.AIRunsPerMonth != nil {
+				planQuota = *limits.AIRunsPerMonth
+			}
+		}
+	} else if !errors.Is(subErr, apperr.NotFound) {
+		return InvoiceView{}, apperr.From(subErr)
+	}
+	aiRuns, aiTokens, usageErr := s.store.MonthlyUsage(ctx, tenantID, periodStart)
+	if usageErr != nil {
+		return InvoiceView{}, apperr.From(usageErr)
+	}
+	billable := uint64(0)
+	if aiTokens > planQuota {
+		billable = aiTokens - planQuota
+	}
+	aiAmount := billable * AIUnitPricePerThousandCents / 1000
+	invoiceID, idErr := s.store.NewID()
+	if idErr != nil {
+		return InvoiceView{}, apperr.Internal
+	}
+	record := Invoice{
+		TenantID: tenantID, ID: invoiceID,
+		InvoiceNo:       fmt.Sprintf("INV-%s-%d", periodStart.Format("200601"), tenantID%100000),
+		PeriodStart:     periodStart,
+		PeriodEnd:       periodStart.AddDate(0, 1, -1),
+		Status:          InvoiceIssued,
+		PlanAmountCents: planAmount, AIRuns: aiRuns, AITokens: aiTokens,
+		AIAmountCents: aiAmount, TotalAmountCents: planAmount + aiAmount,
+		Currency: currency, IssuedAt: s.now().UTC(),
+	}
+	if planCode != "" {
+		record.PlanCode = &planCode
+	}
+	if createErr := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.store.CreateInvoice(tx, record); err != nil {
+			return err
+		}
+		return s.recordAudit(ctx, tx, "billing.invoice.generate", "saas_invoice", invoiceID)
+	}); createErr != nil {
+		return InvoiceView{}, apperr.From(createErr)
+	}
+	return invoiceView(record), nil
+}
+
+// ListInvoices lists a tenant's bills.
+func (s *Service) ListInvoices(ctx context.Context, tenantID uint64, limit int) ([]InvoiceView, error) {
+	if tenantID == 0 {
+		actor, err := tenant.FromContext(ctx)
+		if err != nil {
+			return nil, apperr.From(err)
+		}
+		tenantID = actor.TenantID
+	}
+	records, err := s.store.InvoicesByTenant(ctx, tenantID, limit)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]InvoiceView, 0, len(records))
+	for _, record := range records {
+		views = append(views, invoiceView(record))
+	}
+	return views, nil
+}
+
+func invoiceView(record Invoice) InvoiceView {
+	view := InvoiceView{
+		InvoiceID: ids.Encode(ids.Invoice, record.ID), TenantID: formatID(record.TenantID),
+		InvoiceNo:       record.InvoiceNo,
+		PeriodStart:     record.PeriodStart.Format("2006-01-02"),
+		PeriodEnd:       record.PeriodEnd.Format("2006-01-02"),
+		Status:          record.Status,
+		PlanAmountCents: record.PlanAmountCents, AIRuns: record.AIRuns, AITokens: record.AITokens,
+		AIAmountCents: record.AIAmountCents, TotalAmountCents: record.TotalAmountCents,
+		Currency: record.Currency, IssuedAt: record.IssuedAt.Format(time.RFC3339),
+	}
+	if record.PlanCode != nil {
+		view.PlanCode = *record.PlanCode
+	}
+	if record.PaidAt != nil {
+		paidAt := record.PaidAt.Format(time.RFC3339)
+		view.PaidAt = &paidAt
+	}
+	return view
+}
+
+// parsePeriod parses YYYY-MM into the first day of that month.
+func parsePeriod(period string, fallback time.Time) (time.Time, error) {
+	trimmed := strings.TrimSpace(period)
+	if trimmed == "" {
+		return time.Date(fallback.Year(), fallback.Month(), 1, 0, 0, 0, 0, time.UTC), nil
+	}
+	parsed, err := time.Parse("2006-01", trimmed)
+	if err != nil {
+		return time.Time{}, apperr.Validation(apperr.FieldError{Field: "period", Code: "INVALID_PERIOD", Message: "账期格式应为 YYYY-MM。"})
+	}
+	return parsed, nil
+}

@@ -26,6 +26,7 @@ services:
       - ./migrations/0012_performance_interview_notes.sql:/docker-entrypoint-initdb.d/12-performance-interview-notes.sql:ro
       - ./migrations/0013_training_profile_fields.sql:/docker-entrypoint-initdb.d/13-training-profile-fields.sql:ro
       - ./migrations/0014_contract_renewal.sql:/docker-entrypoint-initdb.d/14-contract-renewal.sql:ro
+      - ./migrations/0015_saas_invoices.sql:/docker-entrypoint-initdb.d/15-saas-invoices.sql:ro
       - ./deployments/docker/mysql/90-accounts.sh:/docker-entrypoint-initdb.d/90-accounts.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$HR_WORKER_PASSWORD mysql --protocol=tcp -h127.0.0.1 -uhr_worker hrms -Ne 'SELECT tenant_id FROM outbox_events LIMIT 0'"]

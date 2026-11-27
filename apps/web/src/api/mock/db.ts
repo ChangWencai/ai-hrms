@@ -179,6 +179,23 @@ export interface TenantDataset {
     nodes: { code: string; name: string; assigneeType: string; permissionCode?: string; membershipId?: string; dueInHours?: number }[]
     allowedActions: string[]
   }>
+  invoices?: {
+    invoiceId: string
+    tenantId: string
+    invoiceNo: string
+    periodStart: string
+    periodEnd: string
+    status: string
+    planCode?: string
+    planAmountCents: number
+    aiRuns: number
+    aiTokens: number
+    aiAmountCents: number
+    totalAmountCents: number
+    currency: string
+    issuedAt: string
+    paidAt?: string
+  }[]
   billingSubscription?: {
     subscriptionId: string
     tenantId: string
@@ -288,6 +305,7 @@ const HR_CAPABILITIES = [
   'analytics.risk.read',
   'workflow.template.read',
   'workflow.template.write',
+  'tenant.invoice.read',
   'tenant.subscription.read',
   'tenant.subscription.write',
   // 通知配置:后端 hr_admin 具备 settings.read,写权限属企业管理员;
@@ -1896,6 +1914,24 @@ function seedXinghai(): TenantDataset {
     performanceGoals: [
       { goalId: 'pgoal_1', title: '交付招聘系统核心流程', status: 'draft' },
       { goalId: 'pgoal_2', title: '单元测试覆盖率提升到 70%', status: 'draft' },
+    ],
+    invoices: [
+      {
+        invoiceId: 'inv_seed_01',
+        tenantId: 't_01',
+        invoiceNo: 'INV-202611-1',
+        periodStart: '2026-11-01',
+        periodEnd: '2026-11-30',
+        status: 'issued',
+        planCode: 'pro',
+        planAmountCents: 29900,
+        aiRuns: 42,
+        aiTokens: 1200000,
+        aiAmountCents: 400,
+        totalAmountCents: 30300,
+        currency: 'CNY',
+        issuedAt: '2026-12-01T00:00:00Z',
+      },
     ],
     workflowTemplates: {
       leave_application: {

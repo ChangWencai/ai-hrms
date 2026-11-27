@@ -27,6 +27,17 @@ func newTestService(t *testing.T) (*Service, context.Context) {
 	if err := db.AutoMigrate(Models()...); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	// tenant_usage_monthly 归平台用量域,账单生成只读它;测试里建最小结构。
+	if err := db.Exec(`CREATE TABLE IF NOT EXISTS tenant_usage_monthly (
+		tenant_id integer, id integer, period_start datetime,
+		active_employees integer default 0, ai_input_tokens integer default 0,
+		ai_output_tokens integer default 0, ai_runs integer default 0,
+		parsed_documents integer default 0, file_bytes integer default 0,
+		created_at datetime, updated_at datetime,
+		PRIMARY KEY (tenant_id, id)
+	)`).Error; err != nil {
+		t.Fatalf("create usage table: %v", err)
+	}
 	next := uint64(0)
 	nextID := func() (uint64, error) { next++; return 700000 + next, nil }
 	store, err := NewStore(db, nextID)
@@ -356,5 +367,93 @@ func TestRemindSkipsWhenSourcesMissing(t *testing.T) {
 	}
 	if sent != 0 {
 		t.Fatalf("sent = %d, want 0", sent)
+	}
+}
+
+// TestGenerateInvoiceComputesPlanAndUsage 验证账单金额 = 套餐月费 +
+// 超出套餐额度的 AI Token 费用,且同账期重复生成返回同一张账单。
+func TestGenerateInvoiceComputesPlanAndUsage(t *testing.T) {
+	service, ctx := newTestService(t)
+	quota := uint64(1000)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{
+		Code: "pro", Name: "专业版", MonthlyPriceCents: 29900, AITokenQuota: quota,
+	})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	tenantID := uint64(9500)
+	if _, assignErr := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: planID, StartsOn: "2027-01-01",
+	}); assignErr != nil {
+		t.Fatalf("assign: %v", assignErr)
+	}
+	// 造一条当月用量:AI 用量 3000 token(超出额度 2000)。
+	usage := map[string]any{
+		"tenant_id": tenantID, "id": uint64(1),
+		"period_start": time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC), "ai_runs": 12,
+		"ai_input_tokens": 2000, "ai_output_tokens": 1000,
+		"active_employees": 30,
+	}
+	if createErr := service.store.DB().Table("tenant_usage_monthly").Create(usage).Error; createErr != nil {
+		t.Fatalf("seed usage: %v", createErr)
+	}
+	invoice, err := service.GenerateInvoice(ctx, tenantID, "2027-01")
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if invoice.PlanAmountCents != 29900 {
+		t.Fatalf("plan amount = %d", invoice.PlanAmountCents)
+	}
+	if invoice.AITokens != 3000 || invoice.AIRuns != 12 {
+		t.Fatalf("usage = %d tokens / %d runs", invoice.AITokens, invoice.AIRuns)
+	}
+	// 超出 2000 token,按 2 分/千 token → 4 分。
+	if invoice.AIAmountCents != 4 {
+		t.Fatalf("ai amount = %d, want 4", invoice.AIAmountCents)
+	}
+	if invoice.TotalAmountCents != 29904 {
+		t.Fatalf("total = %d", invoice.TotalAmountCents)
+	}
+	// 同账期重复生成必须返回同一张账单。
+	again, err := service.GenerateInvoice(ctx, tenantID, "2027-01")
+	if err != nil {
+		t.Fatalf("regenerate: %v", err)
+	}
+	if again.InvoiceNo != invoice.InvoiceNo {
+		t.Fatalf("regenerated invoice = %s, want %s", again.InvoiceNo, invoice.InvoiceNo)
+	}
+	bills, err := service.ListInvoices(ctx, tenantID, 12)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(bills) != 1 {
+		t.Fatalf("bills = %d, want 1", len(bills))
+	}
+}
+
+// TestGenerateInvoiceWithinQuotaHasNoAISurcharge 验证未超额度时不收 AI 费用。
+func TestGenerateInvoiceWithinQuotaHasNoAISurcharge(t *testing.T) {
+	service, ctx := newTestService(t)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{
+		Code: "starter", Name: "入门版", MonthlyPriceCents: 9900, AITokenQuota: 5000,
+	})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	tenantID := uint64(9501)
+	if _, assignErr := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{PlanID: planID}); assignErr != nil {
+		t.Fatalf("assign: %v", assignErr)
+	}
+	invoice, err := service.GenerateInvoice(ctx, tenantID, "2027-02")
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if invoice.AIAmountCents != 0 {
+		t.Fatalf("ai amount = %d, want 0", invoice.AIAmountCents)
+	}
+	if invoice.TotalAmountCents != 9900 {
+		t.Fatalf("total = %d, want 9900", invoice.TotalAmountCents)
 	}
 }
