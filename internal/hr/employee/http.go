@@ -25,6 +25,12 @@ func NewHandlers(service *Service, authorizer authz.Authorizer) (*Handlers, erro
 	return &Handlers{service: service, authorizer: authorizer}, nil
 }
 
+// allows reports whether the caller holds a permission without writing a
+// response, so handlers can accept one of several codes.
+func (h *Handlers) allows(r *http.Request, code string) bool {
+	return authz.Require(r.Context(), h.authorizer, code) == nil
+}
+
 func (h *Handlers) require(w http.ResponseWriter, r *http.Request, code string) bool {
 	if err := authz.Require(r.Context(), h.authorizer, code); err != nil {
 		httpx.WriteError(w, r, err)
@@ -804,6 +810,114 @@ func (h *Handlers) CompleteOffboardingCase(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	view, err := h.service.CompleteOffboardingCase(r.Context(), caseID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+type requestCertificateRequest struct {
+	EmploymentID    string `json:"employmentId"`
+	CertificateType string `json:"certificateType"`
+	Purpose         string `json:"purpose"`
+}
+
+// RequestCertificate handles POST /v1/tenants/{tenantId}/certificate-requests.
+func (h *Handlers) RequestCertificate(w http.ResponseWriter, r *http.Request) {
+	// Employees submit for themselves (employee.self.read); operators submitting
+	// on behalf of an employee need the document permission. Probe without writing
+	// a response so a held second permission is not masked by a failed first one.
+	if !h.allows(r, "employee.self.read") && !h.allows(r, "employee.document.read") {
+		h.require(w, r, "employee.self.read")
+		return
+	}
+	body, ok := decodeBody[requestCertificateRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID := uint64(0)
+	if trimmed := strings.TrimSpace(body.EmploymentID); trimmed != "" {
+		decoded, err := ids.Decode(ids.Employment, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	view, err := h.service.RequestCertificate(r.Context(), RequestCertificateInput{
+		EmploymentID: employmentID, CertificateType: body.CertificateType, Purpose: body.Purpose,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// ListCertificates handles GET /v1/tenants/{tenantId}/certificate-requests.
+func (h *Handlers) ListCertificates(w http.ResponseWriter, r *http.Request) {
+	if !h.allows(r, "employee.self.read") && !h.allows(r, "employee.document.read") {
+		h.require(w, r, "employee.self.read")
+		return
+	}
+	// Operators with employee.document.read see every request in scope; others see
+	// only their own submissions.
+	allVisible := authz.Require(r.Context(), h.authorizer, "employee.document.read") == nil
+	items, err := h.service.ListCertificates(r.Context(), r.URL.Query().Get("status"), allVisible)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type issueCertificateRequest struct {
+	ValidFrom string `json:"validFrom"`
+	ValidTo   string `json:"validTo"`
+}
+
+// IssueCertificate handles
+// POST /v1/tenants/{tenantId}/certificate-requests/{requestId}/actions/issue.
+func (h *Handlers) IssueCertificate(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.document.read") {
+		return
+	}
+	requestID, ok := pathID(w, r, "requestId", ids.CertificateRequest)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[issueCertificateRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.IssueCertificate(r.Context(), requestID, IssueCertificateInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+type rejectCertificateRequest struct {
+	Reason string `json:"reason"`
+}
+
+// RejectCertificate handles
+// POST /v1/tenants/{tenantId}/certificate-requests/{requestId}/actions/reject.
+func (h *Handlers) RejectCertificate(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.document.read") {
+		return
+	}
+	requestID, ok := pathID(w, r, "requestId", ids.CertificateRequest)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[rejectCertificateRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.RejectCertificate(r.Context(), requestID, body.Reason)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

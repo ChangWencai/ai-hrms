@@ -2017,3 +2017,26 @@ CREATE TABLE idempotency_records (
     UNIQUE KEY uq_idempotency_operation (tenant_id, operation_code, idempotency_key),
     KEY idx_idempotency_expiry (tenant_id, expires_at, status)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+
+CREATE TABLE certificate_requests (
+    tenant_id BIGINT UNSIGNED NOT NULL,
+    id BIGINT UNSIGNED NOT NULL,
+    employment_id BIGINT UNSIGNED NOT NULL,
+    certificate_type VARCHAR(48) NOT NULL,
+    purpose_ciphertext VARBINARY(2048) NULL,
+    status VARCHAR(24) NOT NULL DEFAULT 'submitted',
+    issued_no VARCHAR(64) NULL,
+    issued_at DATETIME(3) NULL,
+    issued_by_membership_id BIGINT UNSIGNED NULL,
+    valid_from DATE NULL,
+    valid_to DATE NULL,
+    rejected_reason_ciphertext VARBINARY(2048) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (tenant_id, id),
+    KEY idx_certificate_requests_employment (tenant_id, employment_id, created_at),
+    KEY idx_certificate_requests_status (tenant_id, status, created_at),
+    UNIQUE KEY uq_certificate_issued_no (tenant_id, issued_no),
+    CONSTRAINT fk_certificate_requests_employment FOREIGN KEY (tenant_id, employment_id) REFERENCES employments (tenant_id, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+

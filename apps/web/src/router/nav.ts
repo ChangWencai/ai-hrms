@@ -103,6 +103,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
 export const selfNav: NavItem[] = [
   { label: '工作台', to: '/self', icon: 'home' },
   { label: '假勤申请', to: '/self/attendance-requests', icon: 'clock' },
+  { label: '证明申请', to: '/self/certificates', icon: 'document' },
   { label: '办事', to: '/self/requests', icon: 'document' },
   { label: '待办', to: '/self/todo', icon: 'checklist' },
   { label: '我的', to: '/self/profile', icon: 'user' },

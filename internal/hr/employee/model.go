@@ -219,5 +219,6 @@ func Models() []any {
 	return []any{
 		&Employee{}, &PrivateProfile{}, &Employment{}, &JobAssignment{}, &EmploymentEvent{},
 		&OnboardingCase{}, &OnboardingTask{}, &ProbationReview{}, &OffboardingCase{},
+		&CertificateRequest{},
 	}
 }

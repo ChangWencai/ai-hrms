@@ -68,6 +68,7 @@ const (
 	Candidate                = "cand_"
 	CandidateDocument        = "cdoc_"
 	EmploymentDocument       = "edoc_"
+	CertificateRequest       = "cert_"
 	ResumeParse              = "rpr_"
 	ContributionRule         = "crule_"
 	StatutoryProfile         = "sprof_"

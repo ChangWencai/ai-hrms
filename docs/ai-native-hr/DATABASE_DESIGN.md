@@ -112,6 +112,7 @@ erDiagram
 | job_assignments | 有效期管理的部门、岗位、职级和汇报关系 |
 | employment_events | 入职、转正、调动、离职等业务事件 |
 | employment_documents | 与用工关系关联的合同和文件元数据 |
+| certificate_requests | 在职/收入等证明申请、开具编号、有效期与驳回原因（迁移 0009） |
 | onboarding_cases / onboarding_tasks | 入职流程实例和可分配的入职事项 |
 | probation_reviews | 试用期评价、决策和审批引用 |
 | offboarding_cases | 离职申请、交接清单和完成状态 |

@@ -814,6 +814,11 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/self", a.EmployeeHandlers.SelfProfile),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/:employeeId", a.EmployeeHandlers.GetEmployee),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/employees/:employeeId", a.EmployeeHandlers.UpdateEmployee),
+		// Employment certificate requests (ESS-004).
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/certificate-requests", a.EmployeeHandlers.ListCertificates),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/certificate-requests", a.EmployeeHandlers.RequestCertificate),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/certificate-requests/:requestId/actions/issue", a.EmployeeHandlers.IssueCertificate),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/certificate-requests/:requestId/actions/reject", a.EmployeeHandlers.RejectCertificate),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employments", a.EmployeeHandlers.ListEmployments),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/employments", a.EmployeeHandlers.CreateEmployment),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employments/:employmentId", a.EmployeeHandlers.GetEmployment),

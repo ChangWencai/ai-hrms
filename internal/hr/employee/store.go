@@ -3,6 +3,7 @@ package employee
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -247,6 +248,20 @@ func (s *Store) EmploymentsForEmployee(ctx context.Context, tenantID, employeeID
 		return nil, errors.New("could not list employments")
 	}
 	return employments, nil
+}
+
+// EmploymentIDsByTenant lists employment identifiers in a tenant, newest first.
+func (s *Store) EmploymentIDsByTenant(ctx context.Context, tenantID uint64, limit int) ([]uint64, error) {
+	if limit <= 0 || limit > 1000 {
+		limit = 500
+	}
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&Employment{}).
+		Where("tenant_id = ?", tenantID).Order("id DESC").Limit(limit).
+		Pluck("id", &ids).Error; err != nil {
+		return nil, errors.New("could not list employments")
+	}
+	return ids, nil
 }
 
 // EmploymentsByIDs loads multiple employments.
@@ -622,3 +637,46 @@ func (s *Store) UpdateOffboardingCase(tx *gorm.DB, tenantID, id uint64, updates 
 }
 
 var _ = time.Now
+
+// CreateCertificateRequest inserts a certificate request.
+func (s *Store) CreateCertificateRequest(tx *gorm.DB, record CertificateRequest) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// CertificateRequestByID loads one certificate request.
+func (s *Store) CertificateRequestByID(ctx context.Context, tenantID, id uint64) (CertificateRequest, error) {
+	var record CertificateRequest
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return CertificateRequest{}, apperr.NotFound
+	}
+	if err != nil {
+		return CertificateRequest{}, errors.New("could not read certificate request")
+	}
+	return record, nil
+}
+
+// CertificateRequests lists certificate requests for the given employments.
+func (s *Store) CertificateRequests(ctx context.Context, tenantID uint64, employmentIDs []uint64, status string, limit int) ([]CertificateRequest, error) {
+	if len(employmentIDs) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 200 {
+		limit = 100
+	}
+	query := s.db.WithContext(ctx).Where("tenant_id = ? AND employment_id IN ?", tenantID, employmentIDs)
+	if strings.TrimSpace(status) != "" {
+		query = query.Where("status = ?", status)
+	}
+	var records []CertificateRequest
+	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list certificate requests")
+	}
+	return records, nil
+}
+
+// UpdateCertificateRequest applies a partial update to a certificate request.
+func (s *Store) UpdateCertificateRequest(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	return s.conn(tx).Model(&CertificateRequest{}).
+		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error
+}

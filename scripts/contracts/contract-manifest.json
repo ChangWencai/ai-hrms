@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 206,
-    "routesFromTable": 121,
+    "routesTotal": 210,
+    "routesFromTable": 125,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2901,6 +2901,62 @@
       "summary": "关闭绩效周期并归档结果",
       "source": "table",
       "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/certificate-requests",
+      "operationId": "listCertificateRequests",
+      "tag": "employee",
+      "summary": "查询证明申请",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/certificate-requests",
+      "operationId": "requestCertificate",
+      "tag": "employee",
+      "summary": "提交证明申请",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/certificate-requests/{requestId}/actions/issue",
+      "operationId": "issueCertificate",
+      "tag": "employee",
+      "summary": "开具证明",
+      "source": "table",
+      "domain": "员工",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/certificate-requests/{requestId}/actions/reject",
+      "operationId": "rejectCertificate",
+      "tag": "employee",
+      "summary": "驳回证明申请",
+      "source": "table",
+      "domain": "员工",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

@@ -200,6 +200,12 @@ const selfChildren: RouteRecordRaw[] = [
     meta: { capability: 'attendance.overtime.create_self', title: '假勤申请', layout: 'self' },
   },
   {
+    path: 'certificates',
+    name: 'self-certificates',
+    component: () => import('@/views/self/SelfCertificateView.vue'),
+    meta: { capability: 'employee.self.read', title: '证明申请', layout: 'self' },
+  },
+  {
     path: 'requests',
     name: 'self-requests',
     component: () => import('@/views/self/RequestsView.vue'),
