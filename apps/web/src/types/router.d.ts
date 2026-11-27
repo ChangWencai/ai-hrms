@@ -6,7 +6,7 @@ declare module 'vue-router' {
     /** 页面所需能力，路由守卫与菜单共用 */
     capability?: string
     platformOnly?: boolean
-    layout?: 'enterprise' | 'self' | 'platform' | 'auth' | 'blank'
+    layout?: 'enterprise' | 'self' | 'platform' | 'mobile' | 'auth' | 'blank'
     title?: string
     group?: string
     description?: string

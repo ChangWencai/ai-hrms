@@ -1,0 +1,202 @@
+/* 移动端 H5 公共样式(PRD 5.2)。仅在 /m 路由树内生效,避免影响桌面端。 */
+.m-card {
+  background: #ffffff;
+  border-radius: 12px;
+  padding: 14px;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+}
+
+.m-card--hero {
+  background: linear-gradient(135deg, #2f6fed, #5b8def);
+  color: #ffffff;
+}
+
+.m-card--hero .m-stat__label,
+.m-card--hero .m-card__title {
+  color: #e8efff;
+}
+
+.m-card__title {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.m-card__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.m-stats {
+  display: flex;
+  gap: 24px;
+}
+
+.m-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m-stat__value {
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.m-stat__label {
+  font-size: 12px;
+  color: #8a92a6;
+}
+
+.m-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.m-grid__item {
+  padding: 14px 8px;
+  font-size: 14px;
+  color: #2b3242;
+  background: #f5f7fb;
+  border: none;
+  border-radius: 10px;
+}
+
+.m-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: #5b6478;
+}
+
+.m-field input,
+.m-field select,
+.m-field textarea {
+  padding: 10px 12px;
+  font-size: 15px;
+  color: #1b2231;
+  background: #f5f7fb;
+  border: 1px solid #e4e8f0;
+  border-radius: 10px;
+  outline: none;
+}
+
+.m-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.m-btn {
+  flex: 1;
+  padding: 12px;
+  font-size: 15px;
+  border: none;
+  border-radius: 10px;
+}
+
+.m-btn--primary {
+  color: #ffffff;
+  background: #2f6fed;
+}
+
+.m-btn--primary:disabled {
+  background: #a9c0f2;
+}
+
+.m-btn--ghost {
+  color: #2f6fed;
+  background: #eaf0fd;
+}
+
+.m-preview {
+  margin: 12px 0 0;
+  padding: 10px;
+  font-size: 13px;
+  color: #2f6fed;
+  background: #eaf0fd;
+  border-radius: 8px;
+}
+
+.m-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.m-list__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 0;
+  font-size: 14px;
+  border-bottom: 1px solid #f0f2f6;
+}
+
+.m-list__row:last-child {
+  border-bottom: none;
+}
+
+.m-list--compact .m-list__row {
+  padding: 8px 0;
+  font-size: 13px;
+}
+
+.m-tag {
+  padding: 2px 8px;
+  font-size: 12px;
+  color: #5b6478;
+  background: #eef1f6;
+  border-radius: 10px;
+}
+
+.m-tag--late,
+.m-tag--early_leave,
+.m-tag--absent {
+  color: #b54708;
+  background: #fef0c7;
+}
+
+.m-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+}
+
+.m-facts div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.m-facts dt {
+  font-size: 13px;
+  color: #8a92a6;
+}
+
+.m-facts dd {
+  margin: 0;
+  font-size: 13px;
+  color: #1b2231;
+  text-align: right;
+}
+
+.m-hint {
+  margin: 4px 0;
+  font-size: 13px;
+  color: #8a92a6;
+}
+
+.m-error {
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: #b42318;
+  background: #fef3f2;
+  border-radius: 8px;
+}

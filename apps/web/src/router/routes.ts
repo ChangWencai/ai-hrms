@@ -2,6 +2,42 @@ import type { RouteRecordRaw } from 'vue-router'
 import EnterpriseLayout from '@/layouts/EnterpriseLayout.vue'
 import SelfLayout from '@/layouts/SelfLayout.vue'
 import PlatformLayout from '@/layouts/PlatformLayout.vue'
+import MobileLayout from '@/layouts/MobileLayout.vue'
+
+// 移动端 H5 路由树(PRD 5.2「支持 PC Web 和移动端 H5」)。
+// 复用同一套会话与 API 层,仅提供员工高频操作的移动视图。
+const mobileChildren: RouteRecordRaw[] = [
+  {
+    path: '',
+    name: 'mobile-home',
+    component: () => import('@/views/mobile/MobileHomeView.vue'),
+    meta: { capability: 'employee.self.read', title: '工作台', layout: 'mobile' },
+  },
+  {
+    path: 'leave',
+    name: 'mobile-leave',
+    component: () => import('@/views/mobile/MobileLeaveView.vue'),
+    meta: { capability: 'attendance.leave.create_self', title: '请假', layout: 'mobile' },
+  },
+  {
+    path: 'attendance',
+    name: 'mobile-attendance',
+    component: () => import('@/views/mobile/MobileAttendanceView.vue'),
+    meta: { capability: 'attendance.record.read_self', title: '考勤', layout: 'mobile' },
+  },
+  {
+    path: 'payslip',
+    name: 'mobile-payslip',
+    component: () => import('@/views/mobile/MobilePayslipView.vue'),
+    meta: { capability: 'payroll.payslip.read_self', title: '工资单', layout: 'mobile' },
+  },
+  {
+    path: 'profile',
+    name: 'mobile-profile',
+    component: () => import('@/views/mobile/MobileProfileView.vue'),
+    meta: { capability: 'employee.self.read', title: '我的', layout: 'mobile' },
+  },
+]
 
 const enterpriseChildren: RouteRecordRaw[] = [
   {
@@ -356,6 +392,12 @@ export const routes: RouteRecordRaw[] = [
     component: SelfLayout,
     children: selfChildren,
     meta: { layout: 'self' },
+  },
+  {
+    path: '/m',
+    component: MobileLayout,
+    children: mobileChildren,
+    meta: { layout: 'mobile' },
   },
   {
     path: '/platform',

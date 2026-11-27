@@ -179,6 +179,17 @@ export interface TenantDataset {
     nodes: { code: string; name: string; assigneeType: string; permissionCode?: string; membershipId?: string; dueInHours?: number }[]
     allowedActions: string[]
   }>
+  attendanceDailyResults?: {
+    resultId: string
+    employmentId: string
+    workDate: string
+    scheduledMinutes: number
+    workedMinutes: number
+    lateMinutes: number
+    earlyLeaveMinutes: number
+    absenceMinutes: number
+    status: string
+  }[]
   invoices?: {
     invoiceId: string
     tenantId: string
@@ -262,6 +273,7 @@ export interface MockDb {
 const SELF_CAPABILITIES = [
   'employee.self.read',
   'attendance.leave.read_self',
+  'attendance.record.read_self',
   'attendance.leave.create_self',
   'ai.use',
   'ai.memory.manage',
@@ -1914,6 +1926,30 @@ function seedXinghai(): TenantDataset {
     performanceGoals: [
       { goalId: 'pgoal_1', title: '交付招聘系统核心流程', status: 'draft' },
       { goalId: 'pgoal_2', title: '单元测试覆盖率提升到 70%', status: 'draft' },
+    ],
+    attendanceDailyResults: [
+      {
+        resultId: 'adr_seed_01',
+        employmentId: 'empl_101',
+        workDate: '2026-11-25',
+        scheduledMinutes: 480,
+        workedMinutes: 475,
+        lateMinutes: 5,
+        earlyLeaveMinutes: 0,
+        absenceMinutes: 0,
+        status: 'late',
+      },
+      {
+        resultId: 'adr_seed_02',
+        employmentId: 'empl_101',
+        workDate: '2026-11-26',
+        scheduledMinutes: 480,
+        workedMinutes: 480,
+        lateMinutes: 0,
+        earlyLeaveMinutes: 0,
+        absenceMinutes: 0,
+        status: 'normal',
+      },
     ],
     invoices: [
       {

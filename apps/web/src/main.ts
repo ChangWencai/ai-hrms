@@ -7,6 +7,7 @@ import App from './App.vue'
 import { router } from './router'
 import { installAuthBridge } from './bootstrap'
 import './styles/base.css'
+import './assets/mobile.css'
 
 const app = createApp(App)
 

@@ -380,3 +380,17 @@ define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/respond', (ctx) =>
   }
   return ok(offer)
 })
+
+define('GET', '/v1/tenants/:tenantId/attendance/daily-results', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.record.read_self')
+  const from = ctx.query.get('from') ?? ''
+  const to = ctx.query.get('to') ?? ''
+  const items = (tenant.dataset.attendanceDailyResults ?? []).filter((item) => {
+    if (from && item.workDate < from) return false
+    if (to && item.workDate > to) return false
+    return true
+  })
+  return ok({ items })
+})
+
