@@ -1227,6 +1227,97 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 			}
 		}
 		return fmt.Sprintf("你共有 %d 条培训报名，其中 %d 条已完成。", len(enrollments), completed), nil, nil
+	case ToolTrainingRecommend:
+		if s.training == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		keyword, _ := call.Arguments["keyword"].(string)
+		limit := 5
+		if raw, ok := call.Arguments["limit"].(float64); ok && raw > 0 && raw <= 20 {
+			limit = int(raw)
+		}
+		enrollments, err := s.training.ListEnrollments(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		completed := map[string]struct{}{}
+		for _, enrollment := range enrollments {
+			if enrollment.Status == "completed" {
+				completed[enrollment.CourseID] = struct{}{}
+			}
+		}
+		courses, err := s.training.ListCourses(ctx, "active")
+		if err != nil {
+			return "", nil, err
+		}
+		lowered := strings.ToLower(strings.TrimSpace(keyword))
+		var builder strings.Builder
+		matched := 0
+		for _, course := range courses {
+			if _, done := completed[course.CourseID]; done {
+				continue
+			}
+			if lowered != "" && !strings.Contains(strings.ToLower(course.Title), lowered) {
+				continue
+			}
+			if matched >= limit {
+				break
+			}
+			matched++
+			fmt.Fprintf(&builder, "\n- %s(%s)", course.Title, course.DeliveryType)
+			if course.DurationMinutes != nil {
+				fmt.Fprintf(&builder, ",时长 %d 分钟", *course.DurationMinutes)
+			}
+			if course.InstructorName != "" {
+				fmt.Fprintf(&builder, ",讲师 %s", course.InstructorName)
+			}
+		}
+		if matched == 0 {
+			if lowered != "" {
+				return fmt.Sprintf("在架课程中没有匹配「%s」且你尚未完成的课程。", keyword), nil, nil
+			}
+			return "目前没有你尚未完成的在架课程。", nil, nil
+		}
+		return "推荐课程(已排除你已完成的课程):" + builder.String(), nil, nil
+	case ToolTrainingSummary:
+		if s.training == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		enrollments, err := s.training.ListEnrollments(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(enrollments) == 0 {
+			return "暂未查询到你的培训记录。", nil, nil
+		}
+		var builder strings.Builder
+		builder.WriteString("培训内容总结:")
+		totalMinutes := uint32(0)
+		completedCount := 0
+		for _, enrollment := range enrollments {
+			status := enrollment.Status
+			if status == "completed" {
+				completedCount++
+			}
+			title := enrollment.CourseTitle
+			if title == "" {
+				title = enrollment.CourseID
+			}
+			fmt.Fprintf(&builder, "\n- %s(%s)", title, status)
+			if enrollment.LearnedMinutes != nil {
+				totalMinutes += *enrollment.LearnedMinutes
+				fmt.Fprintf(&builder, ",学习 %d 分钟", *enrollment.LearnedMinutes)
+			}
+			if enrollment.Result != "" {
+				fmt.Fprintf(&builder, ",结果:%s", enrollment.Result)
+			}
+		}
+		fmt.Fprintf(&builder, "\n\n共 %d 条报名,%d 条已完成", len(enrollments), completedCount)
+		if totalMinutes > 0 {
+			fmt.Fprintf(&builder, ",累计学习 %d 分钟", totalMinutes)
+		}
+		builder.WriteString("。")
+		return builder.String(), nil, nil
 	default:
 		return "", nil, apperr.New(422, "UNKNOWN_TOOL", "Unknown tool", "未知的 AI 工具。")
 	}

@@ -169,6 +169,18 @@ func (stubPerformance) ListReviews(context.Context, uint64, uint64, string, bool
 
 type stubTraining struct{}
 
+func (s stubTraining) ListCourses(context.Context, string) ([]training.CourseView, error) {
+	minutes := uint32(90)
+	return []training.CourseView{{
+		CourseID: "tc_1", CourseCode: "SEC101", Title: "信息安全基础",
+		DeliveryType: "online", DurationMinutes: &minutes, InstructorName: "张伟", Status: "active",
+	}}, nil
+}
+
+func (s stubTraining) ListSessions(context.Context, uint64) ([]training.SessionView, error) {
+	return nil, nil
+}
+
 func (stubTraining) ListEnrollments(context.Context) ([]training.EnrollmentView, error) {
 	return []training.EnrollmentView{{EnrollmentID: "tre_1", Status: training.EnrollmentCompleted}, {EnrollmentID: "tre_2", Status: training.EnrollmentEnrolled}}, nil
 }
@@ -561,4 +573,35 @@ func findToolSpec(code string) (ToolSpec, bool) {
 		}
 	}
 	return ToolSpec{}, false
+}
+
+// TestTrainingAssistantTools 验证 TRAIN-005 的课程推荐与内容总结
+// 都基于真实课程与报名数据,不编造内容。
+func TestTrainingAssistantTools(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	cases := []struct {
+		tool      string
+		arguments map[string]any
+		want      []string
+	}{
+		{ToolTrainingRecommend, map[string]any{"keyword": "信息安全"}, []string{"推荐课程", "信息安全基础"}},
+		{ToolTrainingSummary, map[string]any{}, []string{"培训内容总结"}},
+	}
+	for _, item := range cases {
+		t.Run(item.tool, func(t *testing.T) {
+			spec, ok := findToolSpec(item.tool)
+			if !ok {
+				t.Fatalf("tool spec %s not registered", item.tool)
+			}
+			text, _, err := env.service.executeTool(env.ctx, ToolCall{Code: item.tool, Arguments: item.arguments}, spec, env.service.toolIDs(env.ctx, testTenantID))
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			for _, want := range item.want {
+				if !strings.Contains(text, want) {
+					t.Fatalf("%s output missing %q: %s", item.tool, want, text)
+				}
+			}
+		})
+	}
 }

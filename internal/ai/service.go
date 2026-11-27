@@ -41,9 +41,13 @@ const (
 	ToolPerformanceFeedback     = "performance.feedback.summarize"
 	ToolPerformanceOutline      = "performance.interview.outline.generate"
 	ToolTrainingSelf            = "training.enrollment.list_self"
-	DefaultAgentCode            = "hr_assistant"
-	TaskTypeGeneral             = "hr.assistant"
-	confirmationTokenTTL        = 10 * time.Minute
+	// TRAIN-005 AI 培训助手:课程推荐与培训内容总结
+	// (制度学习与知识问答由 knowledge.search 覆盖)。
+	ToolTrainingRecommend = "training.course.recommend"
+	ToolTrainingSummary   = "training.content.summarize"
+	DefaultAgentCode      = "hr_assistant"
+	TaskTypeGeneral       = "hr.assistant"
+	confirmationTokenTTL  = 10 * time.Minute
 )
 
 // Identity is the IAM surface used by the runtime.
@@ -83,6 +87,10 @@ type PerformanceGateway interface {
 // TrainingGateway exposes the caller's training enrollments to AI tools.
 type TrainingGateway interface {
 	ListEnrollments(ctx context.Context) ([]training.EnrollmentView, error)
+	// ListCourses 供 TRAIN-005 课程推荐读取在架课程。
+	ListCourses(ctx context.Context, status string) ([]training.CourseView, error)
+	// ListSessions 供 TRAIN-005 读取课程场次。
+	ListSessions(ctx context.Context, courseID uint64) ([]training.SessionView, error)
 }
 
 // Options configures the AI runtime.

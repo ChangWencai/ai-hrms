@@ -78,6 +78,17 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{},
 		},
 		{
+			// TRAIN-005:推荐只基于在架课程与本人已完成记录,不编造课程。
+			Code: ToolTrainingRecommend, DisplayName: "推荐培训课程", Description: "结合本人已完成培训与在架课程给出推荐",
+			PermissionCode: "training.course.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"keyword": "string", "limit": "number"},
+		},
+		{
+			Code: ToolTrainingSummary, DisplayName: "总结培训内容", Description: "汇总本人培训课程内容、学习时长与考试结果",
+			PermissionCode: "training.course.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{},
+		},
+		{
 			Code: ToolLeaveSubmit, DisplayName: "提交请假申请", Description: "创建请假申请并预占额度，须用户确认后执行",
 			PermissionCode: "attendance.leave.create_self", RiskLevel: RiskL3,
 			InputSchema: map[string]any{"leaveTypeCode": "string", "startAt": "string", "endAt": "string", "reason": "string"},
