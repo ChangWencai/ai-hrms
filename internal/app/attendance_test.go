@@ -60,8 +60,9 @@ func TestHTTPAttendanceLeaveConfiguration(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("list leave types status = %d, body = %v", status, leaveTypes)
 	}
-	if len(leaveTypes["items"].([]any)) != 6 {
-		t.Fatalf("leave types = %d, want 6 provisioned types", len(leaveTypes["items"].([]any)))
+	// 6 种常规假期 + 调休(加班选择调休补偿时的入账目标)。
+	if len(leaveTypes["items"].([]any)) != 7 {
+		t.Fatalf("leave types = %d, want 7 provisioned types", len(leaveTypes["items"].([]any)))
 	}
 	status, created := client.request(http.MethodPost, base+"/leave-types", map[string]any{
 		"code": "study", "name": "学习假", "paid": true,
