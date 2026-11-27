@@ -885,6 +885,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employments", a.EmployeeHandlers.ListEmployments),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/employments", a.EmployeeHandlers.CreateEmployment),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employments/:employmentId", a.EmployeeHandlers.GetEmployment),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/employments/:employmentId/assignments", a.EmployeeHandlers.ChangeAssignment),
 
 		// Employee lifecycle cases.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/onboarding-cases", a.EmployeeHandlers.ListOnboardingCases),

@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 215,
+    "routesTotal": 216,
     "routesFromTable": 129,
-    "routesFromProse": 86,
+    "routesFromProse": 87,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -847,6 +847,20 @@
       "ifMatch": false,
       "successStatuses": [
         200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/employments/{employmentId}/assignments",
+      "operationId": "changeEmploymentAssignment",
+      "tag": "employment",
+      "summary": "办理任职变动（调岗/调部门/晋升/汇报关系变更）",
+      "source": "prose",
+      "domain": "组织人事",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
       ]
     },
     {

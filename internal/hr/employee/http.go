@@ -942,3 +942,73 @@ func (h *Handlers) ExportEmployees(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 }
+
+// ---------------------------------------------------------------- assignment
+
+type changeAssignmentRequest struct {
+	DepartmentID        string `json:"departmentId"`
+	PositionID          string `json:"positionId"`
+	JobLevelID          string `json:"jobLevelId"`
+	ManagerEmploymentID string `json:"managerEmploymentId"`
+	EffectiveFrom       string `json:"effectiveFrom"`
+	ChangeReasonCode    string `json:"changeReasonCode"`
+	Reason              string `json:"reason"`
+}
+
+// ChangeAssignment handles POST /v1/tenants/{tenantId}/employments/{employmentId}/assignments.
+func (h *Handlers) ChangeAssignment(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.lifecycle.manage") {
+		return
+	}
+	employmentID, ok := pathID(w, r, "employmentId", ids.Employment)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[changeAssignmentRequest](w, r)
+	if !ok {
+		return
+	}
+	input := AssignmentChangeInput{
+		EffectiveFrom:    strings.TrimSpace(body.EffectiveFrom),
+		ChangeReasonCode: strings.TrimSpace(body.ChangeReasonCode),
+		Reason:           strings.TrimSpace(body.Reason),
+	}
+	if raw := strings.TrimSpace(body.DepartmentID); raw != "" {
+		decoded, decodeErr := ids.Decode(ids.Department, raw)
+		if decodeErr != nil {
+			httpx.WriteError(w, r, apperr.Validation(apperr.FieldError{Field: "departmentId", Code: "INVALID_ID", Message: "部门标识格式不正确。"}))
+			return
+		}
+		input.DepartmentID = decoded
+	}
+	if raw := strings.TrimSpace(body.PositionID); raw != "" {
+		decoded, decodeErr := ids.Decode(ids.Position, raw)
+		if decodeErr != nil {
+			httpx.WriteError(w, r, apperr.Validation(apperr.FieldError{Field: "positionId", Code: "INVALID_ID", Message: "岗位标识格式不正确。"}))
+			return
+		}
+		input.PositionID = decoded
+	}
+	if raw := strings.TrimSpace(body.JobLevelID); raw != "" {
+		decoded, decodeErr := ids.Decode(ids.JobLevel, raw)
+		if decodeErr != nil {
+			httpx.WriteError(w, r, apperr.Validation(apperr.FieldError{Field: "jobLevelId", Code: "INVALID_ID", Message: "职级标识格式不正确。"}))
+			return
+		}
+		input.JobLevelID = decoded
+	}
+	if raw := strings.TrimSpace(body.ManagerEmploymentID); raw != "" {
+		decoded, decodeErr := ids.Decode(ids.Employment, raw)
+		if decodeErr != nil {
+			httpx.WriteError(w, r, apperr.Validation(apperr.FieldError{Field: "managerEmploymentId", Code: "INVALID_ID", Message: "上级用工关系标识格式不正确。"}))
+			return
+		}
+		input.ManagerEmploymentID = decoded
+	}
+	view, err := h.service.ChangeAssignment(r.Context(), employmentID, input)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
+}

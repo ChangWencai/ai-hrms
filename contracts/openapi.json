@@ -4639,6 +4639,116 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/employments/{employmentId}/assignments": {
+      "post": {
+        "tags": [
+          "employment"
+        ],
+        "summary": "办理任职变动（调岗/调部门/晋升/汇报关系变更）",
+        "operationId": "changeEmploymentAssignment",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "employmentId",
+            "in": "path",
+            "required": true,
+            "description": "资源标识",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": true,
+                "properties": {
+                  "departmentId": {
+                    "type": "string",
+                    "description": "变动后的部门；省略表示不变"
+                  },
+                  "positionId": {
+                    "type": "string",
+                    "description": "变动后的岗位；省略表示不变"
+                  },
+                  "jobLevelId": {
+                    "type": "string",
+                    "description": "变动后的职级；省略表示不变"
+                  },
+                  "managerEmploymentId": {
+                    "type": "string",
+                    "description": "变动后的直属上级用工关系；省略表示不变"
+                  },
+                  "effectiveFrom": {
+                    "type": "string",
+                    "description": "生效日期 YYYY-MM-DD，必须晚于当前任职起始日"
+                  },
+                  "changeReasonCode": {
+                    "type": "string",
+                    "description": "变动原因，取 transfer/promotion/demotion/position/manager/organization"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "description": "变动说明"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/files/{fileObjectId}/content": {
       "put": {
         "tags": [
