@@ -4,6 +4,7 @@
 package httpx
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -94,7 +95,16 @@ func DecodeJSON(r *http.Request, dst any) error {
 	if r.Body == nil {
 		return apperr.BadRequest.WithDetail("请求体不能为空。")
 	}
-	decoder := json.NewDecoder(io.LimitReader(r.Body, maxBodyBytes))
+	// 先按上限+1 读取,超过上限时明确返回 413,而不是被截断后报成 JSON/字段校验错误。
+	limited := io.LimitReader(r.Body, maxBodyBytes+1)
+	raw, readErr := io.ReadAll(limited)
+	if readErr != nil {
+		return apperr.BadRequest.WithDetail("读取请求体失败。")
+	}
+	if int64(len(raw)) > maxBodyBytes {
+		return apperr.PayloadTooLarge
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {
 		return decodeError(err)

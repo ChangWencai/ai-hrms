@@ -103,6 +103,7 @@ func Validation(fields ...FieldError) *Error {
 // Sentinel errors shared across domains. Use Clone/WithDetail before mutating.
 var (
 	BadRequest             = New(http.StatusBadRequest, "BAD_REQUEST", "Bad request", "请求格式不正确。")
+	PayloadTooLarge        = New(http.StatusRequestEntityTooLarge, "PAYLOAD_TOO_LARGE", "Payload too large", "请求体超过允许的大小上限。")
 	AuthenticationRequired = New(http.StatusUnauthorized, "AUTHENTICATION_REQUIRED", "Authentication required", "需要有效的登录凭据。")
 	PermissionDenied       = New(http.StatusForbidden, "PERMISSION_DENIED", "Permission denied", "当前身份无权执行该操作。")
 	NotFound               = New(http.StatusNotFound, "RESOURCE_NOT_FOUND", "Resource not found", "资源不存在或当前身份不可见。")
