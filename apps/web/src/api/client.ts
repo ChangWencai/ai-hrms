@@ -130,3 +130,37 @@ export function getCursorPage<T>(url: string, query: PageQuery = {}, options: Re
 
 export const tenantPath = (tenantId: string, suffix = ''): string =>
   `/v1/tenants/${encodeURIComponent(tenantId)}${suffix}`
+/** 下载二进制响应（导出类接口），返回 blob 与建议文件名 */
+export async function downloadFile(
+  url: string,
+  options: RequestOptions = {},
+): Promise<{ blob: Blob; filename: string }> {
+  const headers: Record<string, string> = { ...(options.headers ?? {}) }
+  const response = await http.request<Blob>({
+    url,
+    method: 'GET',
+    responseType: 'blob',
+    headers,
+    params: options.params,
+    signal: options.signal,
+    timeout: options.timeoutMs,
+  })
+  // 响应头大小写不敏感：mock 保留原始大小写，真实 HTTP 通常为小写。
+  const headerValue = (name: string): string => {
+    for (const [key, value] of Object.entries(response.headers ?? {})) {
+      if (key.toLowerCase() === name) return String(value ?? '')
+    }
+    return ''
+  }
+  // Mock 模式返回字符串，真实 HTTP 返回 Blob；统一为 Blob 便于下载。
+  const payload = response.data
+  const blob =
+    payload instanceof Blob
+      ? payload
+      : new Blob([payload as unknown as BlobPart], {
+          type: headerValue('content-type') || 'text/csv; charset=utf-8',
+        })
+  const disposition = headerValue('content-disposition')
+  const match = /filename="?([^";]+)"?/.exec(disposition)
+  return { blob, filename: match ? match[1] : 'export.csv' }
+}

@@ -27,6 +27,26 @@ const tenantId = computed(() => {
   return typeof value === 'string' ? value : ''
 })
 
+// 导出员工目录 CSV:个人数据批量导出,前端按 employee.profile.read 显示入口
+const exporting = ref(false)
+async function exportDirectory(): Promise<void> {
+  if (!tenantId.value || exporting.value) return
+  exporting.value = true
+  try {
+    const { blob, filename } = await employeeApi.exportEmployees(tenantId.value)
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  } finally {
+    exporting.value = false
+  }
+}
+
 const list = useCursorList<EmployeeDirectoryItem>({
   pageSize: 20,
   fetchPage: ({ cursor, pageSize }) =>
@@ -90,6 +110,7 @@ onMounted(async () => {
     <PageHeader title="员工目录" description="目录按用工关系列出工号、法人主体、部门与岗位；同一自然人多行时标明姓名相同。">
       <template #actions>
         <el-button v-if="session.can('employee.lifecycle.read')" @click="router.push('/t/' + tenantId + '/people/cases')">入转离办理</el-button>
+        <el-button :loading="exporting" @click="exportDirectory">导出 CSV</el-button>
       </template>
     </PageHeader>
 

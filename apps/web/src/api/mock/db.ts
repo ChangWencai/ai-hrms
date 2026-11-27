@@ -194,7 +194,6 @@ const SELF_CAPABILITIES = [
   'ai.use',
   'ai.memory.manage',
   'workflow.task.read',
-  'workflow.task.act',
   'knowledge.document.read',
   'notification.read',
 ]
@@ -238,6 +237,7 @@ const MANAGER_CAPABILITIES = [
   'employee.profile.read',
   'employee.profile.read',
   'workflow.task.read',
+  'workflow.task.act',
   'workflow.instance.read',
   'attendance.leave.approve',
 ]

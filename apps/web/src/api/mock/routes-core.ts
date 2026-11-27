@@ -643,6 +643,24 @@ define('GET', '/v1/tenants/:tenantId/employees/self', (ctx) => {
   return ok(buildProfile(ctx, tenant, tenant.membership.employeeId, ctx.query.get('employmentId')))
 })
 
+define('GET', '/v1/tenants/:tenantId/employees/export', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.profile.read')
+  const header = '姓名,法人主体,部门,岗位,任职状态,入职日期,手机号,企业邮箱'
+  const rows = tenant.dataset.employees.map((employee) => {
+    const name = String(employee.displayName ?? '')
+    return [name, '', '', '', 'active', '', '138****0000', ''].join(',')
+  })
+  return {
+    status: 200,
+    body: header + '\r\n' + rows.join('\r\n'),
+    headers: {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': 'attachment; filename="employees.csv"',
+    },
+  }
+})
+
 define('GET', '/v1/tenants/:tenantId/employees/:employeeId', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'employee.profile.read')

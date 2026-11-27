@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, getCursorPage, tenantPath } from './client'
+import { apiGet, apiPatch, downloadFile, getCursorPage, tenantPath } from './client'
 import type { CursorPage, EmployeeDirectoryItem, EmployeeProfile } from './types'
 
 export interface EmployeeDirectoryQuery {
@@ -52,4 +52,9 @@ export function updateEmployee(
     ifMatch: version,
     params: employmentId ? { employmentId } : {},
   })
+}
+
+/** 导出员工目录 CSV（PRD 数据导出 / 个人信息导出） */
+export function exportEmployees(tenantId: string): Promise<{ blob: Blob; filename: string }> {
+  return downloadFile(tenantPath(tenantId, '/employees/export'))
 }
