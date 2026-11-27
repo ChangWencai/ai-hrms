@@ -8,9 +8,9 @@
 | --- | --- | --- |
 | 格式化 / 静态检查 / 单元与集成测试 / lint | `make check` | 通过，lint 0 issues |
 | 二进制构建 | `make build` | `bin/gateway-api`、`bin/event-worker` 构建成功 |
-| 库结构与迁移静态校验 | `make db-check` | 通过：112 张基线表、9 个有序迁移、10 个新增列；路由严格对齐 213 条；194 个处理器全部校验权限；前端 API 覆盖 86 条路径 |
-| 契约一致性 | `make contracts-check` | 48 项检查通过；213 条路由 / 164 条路径 / 27 个领域 / 23 个事件 / 4 个 proto |
-| 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 19 个测试文件 72 项测试通过 |
+| 库结构与迁移静态校验 | `make db-check` | 通过：113 张基线表、10 个有序迁移、12 个新增列；路由严格对齐 213 条；196 个处理器全部校验权限；前端 API 覆盖 109 条路径 |
+| 契约一致性 | `make contracts-check` | 48 项检查通过；215 条路由 / 165 条路径 / 27 个领域 / 23 个事件 / 4 个 proto |
+| 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 28 个测试文件 92 项测试通过 |
 | 前端构建 | `cd apps/web && npx vite build` | 构建成功 |
 | 真实后端端到端 | 启动网关 + 冒烟脚本 | 26 项检查全部通过 |
 
@@ -343,3 +343,63 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 
 累计修复缺陷 59 项。所有结论均可用 `make check`、`make contracts-check`、
 `make db-check` 与各冒烟脚本复现。
+
+## 13. 第 148–208 轮补充验收
+
+本阶段聚焦「文档要求 vs 实现」「写入 vs 可读」「契约 vs 代码」「后端 vs 前端」
+四类交叉检查，累计修复缺陷 74 项。
+
+### 13.1 新增与补齐的后端能力
+
+| 能力 | 说明 |
+| --- | --- |
+| 写操作审计中间件 | 所有 2xx 写请求记录一条 `http:<METHOD>:<path>` 审计；服务层已审计的接口跳过避免重复 |
+| 通知配置 | 迁移 0011 新建 `notification_settings`，按分类开关站内通知；变更写审计 |
+| 权限粒度收紧 | 新增 `workflow.task.act`、`employee.document.write`、`ai.evaluation.manage`；读权限不再隐含写能力 |
+| 存量权限回填 | `ReconcileRolePermissions` 在启动时为既有租户补齐新码，避免部署即 403 |
+| 员工数据导出 | `GET /employees/export` 输出 CSV，按数据范围过滤、手机号按权限脱敏、防公式注入、写审计 |
+| 数据导出与保留 | 到期清理覆盖幂等记录、AI 事件、记忆与超期会话；审计数据只写不删 |
+
+### 13.2 前端补齐的十个入口
+
+通过反向扫描「后端路由是否被前端调用」发现并补齐，使能力对用户真正可见：
+
+| 能力 | 路由 |
+| --- | --- |
+| 员工数据导出 | 员工目录「导出 CSV」 |
+| 通知配置 | `settings/notifications` |
+| 组织基础配置（法人主体/职级/假期类型） | `settings/org` |
+| 考勤规则 | `attendance/policy` |
+| 考勤记录明细 | `attendance/records` |
+| 薪资结构 / 薪酬档案 | `payroll/config` |
+| 社保公积金 | `payroll/statutory` |
+| 员工材料 | `people/documents` |
+| 绩效模板 | `performance/templates` |
+| 培训场次与报名 | 培训页场次面板 |
+
+### 13.3 自动化检查增强
+
+| 检查 | 作用 |
+| --- | --- |
+| 后端权限码 | 处理器校验的码必须存在；目录中的码必须被引用（保留码白名单）|
+| 前端权限码 | 门控码必须存在于后端目录 |
+| 前端路由一致性 | 视图必须被路由引用；导航必须指向真实路由 |
+| 事件契约漂移 | 生产的事件必须登记，登记的事件必须生产 |
+
+### 13.4 本阶段整体健康检查
+
+| 检查 | 结果 |
+| --- | --- |
+| `make contracts-check` | 通过，含四类前端与契约检查 |
+| `make db-check` | 113 张基线表、10 个迁移、213 条路由与契约一致、196 个处理器全部校验权限 |
+| `go test ./...` | 通过 |
+| `golangci-lint` | 0 issues |
+| 六个冒烟脚本 | smoke / business / approval / security / concurrency / idempotency 全部 failures: 0 |
+| 前端 | vue-tsc 无错误、28 个测试文件 92 项通过、vite build 成功 |
+
+### 13.5 仍未覆盖
+
+- 真实模型网关调用（需外部 API Key）、邮件/短信通道（需外部服务商）、
+  监控看板（需 Prometheus/Grafana 部署）三项与第 12 章一致，属外部依赖。
+- 审计表的归档与分区策略已给出建议（见[运维手册](OPERATIONS.md)第 8 章），
+  尚未实施分区，需按上线后的真实写入量决定。
