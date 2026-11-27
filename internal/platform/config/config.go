@@ -25,23 +25,28 @@ const (
 
 // Config is the validated process configuration.
 type Config struct {
-	HTTPAddress            string
-	GRPCAddress            string
-	DBDriver               string
-	MySQLAddress           string
-	MySQLUser              string
-	MySQLPassword          string
-	MySQLDatabase          string
-	SQLitePath             string
-	StorageDir             string
-	CacheDriver            string
-	RedisAddress           string
-	RedisPassword          string
-	BrokerDriver           string
-	NATSAddress            string
-	NATSToken              string
-	OTLPEndpoint           string
-	OTELSampleRate         float64
+	HTTPAddress    string
+	GRPCAddress    string
+	DBDriver       string
+	MySQLAddress   string
+	MySQLUser      string
+	MySQLPassword  string
+	MySQLDatabase  string
+	SQLitePath     string
+	StorageDir     string
+	CacheDriver    string
+	RedisAddress   string
+	RedisPassword  string
+	BrokerDriver   string
+	NATSAddress    string
+	NATSToken      string
+	OTLPEndpoint   string
+	OTELSampleRate float64
+	// MetricsEnabled exposes the go-zero observability endpoint (/metrics, healthz).
+	MetricsEnabled bool
+	MetricsAddress string
+	// ServiceMode selects go-zero service mode: dev, test, rt, pre or pro.
+	ServiceMode            string
 	NodeID                 uint16
 	PublicBaseURL          string
 	CORSOrigins            []string
@@ -150,6 +155,9 @@ func FromEnvironment(worker bool) (Config, error) {
 	cfg.NodeID = nodeID
 
 	cfg.OTELSampleRate = sampleRate("HR_OTEL_SAMPLE_RATE", 1)
+	cfg.MetricsEnabled = jsonBool("HR_METRICS_ENABLED", true)
+	cfg.MetricsAddress = value("HR_METRICS_ADDR", "127.0.0.1:16060")
+	cfg.ServiceMode = value("HR_SERVICE_MODE", "dev")
 	if err := cfg.populateSecurity(); err != nil {
 		return Config{}, err
 	}
@@ -403,3 +411,19 @@ func ParsePort(address string) (int, error) {
 
 // ConnectTimeout bounds dependency connection attempts.
 const ConnectTimeout = 3 * time.Second
+
+// jsonBool parses a boolean environment value with a fallback.
+func jsonBool(key string, fallback bool) bool {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	switch strings.ToLower(raw) {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
+}

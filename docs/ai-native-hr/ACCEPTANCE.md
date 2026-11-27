@@ -299,5 +299,5 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 | --- | --- | --- |
 | 真实模型网关调用 | 需外部 API Key | Mock 网关 + httptest 覆盖协议 |
 | 邮件/短信通道 | 未接入外部服务 | 开发信箱（DevMailer）覆盖流程 |
-| 监控告警与看板 | 需外部部署 | 已暴露 Prometheus 指标与 OTel 追踪 |
+| 监控告警与看板 | 需外部 Prometheus/Grafana 部署 | 服务已暴露 `/metrics`（含路由级请求计数与延迟直方图）、`/healthz` 与 OTLP 追踪；告警表达式见[运维手册](OPERATIONS.md) |
 | gRPC mTLS 注入约定 | 依赖基础设施 | 接口与鉴权已实现，注入方式待部署时确定 |

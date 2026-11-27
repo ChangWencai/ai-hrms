@@ -40,5 +40,8 @@ fi
 grep -q '^HR_MYSQL_PORT=' "$tmp" || printf 'HR_MYSQL_PORT=13306\n' >>"$tmp"
 grep -q '^HR_HTTP_ADDR=' "$tmp" || printf 'HR_HTTP_ADDR=127.0.0.1:18080\n' >>"$tmp"
 grep -q '^HR_WORKER_HTTP_ADDR=' "$tmp" || printf 'HR_WORKER_HTTP_ADDR=127.0.0.1:18081\n' >>"$tmp"
+grep -q '^HR_METRICS_ENABLED=' "$tmp" || printf 'HR_METRICS_ENABLED=true\n' >>"$tmp"
+grep -q '^HR_METRICS_ADDR=' "$tmp" || printf 'HR_METRICS_ADDR=127.0.0.1:16060\n' >>"$tmp"
+grep -q '^HR_SERVICE_MODE=' "$tmp" || printf 'HR_SERVICE_MODE=dev\n' >>"$tmp"
 chmod 600 "$tmp"
 mv "$tmp" "$target"

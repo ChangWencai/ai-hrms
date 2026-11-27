@@ -7,6 +7,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/app"
@@ -48,16 +50,31 @@ func Run(name string, worker bool) error {
 		}
 	}()
 
+	metricsHost, metricsPort := splitHostPort(cfg.MetricsAddress)
 	server, err := rest.NewServer(rest.RestConf{
 		ServiceConf: service.ServiceConf{
 			Name:      name,
-			Mode:      service.DevMode,
+			Mode:      serviceMode(cfg.ServiceMode),
 			Telemetry: trace.Config{Name: name, Endpoint: cfg.OTLPEndpoint, Batcher: "otlpgrpc", Sampler: cfg.OTELSampleRate},
+			// The go-zero observability endpoint is opt-in: without an explicit
+			// DevServer config the inner server never starts, so /metrics and the
+			// health probes are unreachable and dashboards have nothing to scrape.
+			DevServer: service.DevServerConfig{
+				Enabled:       cfg.MetricsEnabled,
+				Host:          metricsHost,
+				Port:          metricsPort,
+				MetricsPath:   "/metrics",
+				HealthPath:    "/healthz",
+				EnableMetrics: true,
+				EnablePprof:   false,
+			},
 		},
-		Host:        host,
-		Port:        port,
-		Timeout:     30000,
-		Middlewares: rest.MiddlewaresConf{Trace: true, Log: false, Prometheus: false, MaxConns: true, Breaker: false, Shedding: false, Timeout: true, Recover: true, Metrics: false, MaxBytes: true, Gunzip: true},
+		Host:    host,
+		Port:    port,
+		Timeout: 30000,
+		// Prometheus records per-route request counters and latency histograms; the
+		// metrics endpoint above has nothing useful to scrape without it.
+		Middlewares: rest.MiddlewaresConf{Trace: true, Log: false, Prometheus: cfg.MetricsEnabled, MaxConns: true, Breaker: false, Shedding: false, Timeout: true, Recover: true, Metrics: false, MaxBytes: true, Gunzip: true},
 	})
 	if err != nil {
 		return errors.New("could not initialize HTTP server")
@@ -110,5 +127,36 @@ func consumesEvents(role string, worker bool) bool {
 		return true
 	default:
 		return !worker
+	}
+}
+
+// splitHostPort splits an address such as 127.0.0.1:16060, falling back to the
+// go-zero default when the value is empty or malformed.
+func splitHostPort(address string) (string, int) {
+	host, portText, err := net.SplitHostPort(strings.TrimSpace(address))
+	if err != nil {
+		return "127.0.0.1", 6060
+	}
+	port, convErr := strconv.Atoi(portText)
+	if convErr != nil || port <= 0 || port > 65535 {
+		return host, 6060
+	}
+	return host, port
+}
+
+// serviceMode maps the configured mode onto the go-zero constants, defaulting to
+// development so an unset value keeps the previous behaviour.
+func serviceMode(mode string) string {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case service.TestMode:
+		return service.TestMode
+	case service.RtMode:
+		return service.RtMode
+	case service.PreMode:
+		return service.PreMode
+	case service.ProMode:
+		return service.ProMode
+	default:
+		return service.DevMode
 	}
 }
