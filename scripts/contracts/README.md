@@ -6,9 +6,9 @@
 
 | 路径 | 内容 |
 |---|---|
-| `contracts/openapi.yaml` | OpenAPI 3.1.0 契约源，覆盖 API_DESIGN §3.1 路由总表（含 AI 13 条）与 §3.4 正文补充的 2 条只读路由 |
+| `contracts/openapi.yaml` | OpenAPI 3.1.0 契约源，覆盖 API_DESIGN §3.1 路由总表（含 AI 19 条）与 §3.4 正文补充的只读路由 |
 | `contracts/openapi.json` | 由 `openapi.yaml` 派生的生成物，供只读 JSON 工具消费；由校验脚本一致性检查，不得手工编辑 |
-| `contracts/jsonschema/mvp.v1.schema.json` | API_DESIGN §5.3 全量 `$defs`（`cloudEventV1` 信封 + 15 个 MVP 事件 payload） |
+| `contracts/jsonschema/mvp.v1.schema.json` | API_DESIGN §5.3 全量 `$defs`（`cloudEventV1` 信封 + 23 个事件 payload） |
 | `contracts/events/index.json` | 事件目录映射：`type` → 独立 Schema 文件、`$defs`、NATS subject、生产者/消费者 |
 | `contracts/events/com.aihr.*.v1.json` | 每个 MVP 事件一个可独立引用的 CloudEvent 信封 Schema，`$id` 稳定，`data` 引用 `mvp.v1.schema.json` 的 `$defs` |
 | `contracts/proto/hr/v1/{employee,attendance,workflow,knowledge}.proto` | 按服务拆分的 proto3 草案，`package aihr.v1`，字段号与文档 §4.3 一致 |
@@ -52,7 +52,7 @@ contracts-check:
 
 ## 覆盖清单
 
-总计 **112 条路由**（84 条路径）：§3.1 路由总表 **110 条** + §3.4 正文补充 **2 条**（`GET /knowledge/documents/{documentId}`、`GET /knowledge/citations/{citationId}`）。
+总计 **215 条路由**（165 条路径），由 `scripts/contracts/contract-manifest.json` 统一登记；路由与文档的一致性由 `check-web-api.mjs` 与 `check-api-doc.mjs` 双向校验。
 
 | API_DESIGN §3.1 领域 | 路由数 |
 |---|---:|
@@ -85,7 +85,7 @@ contracts-check:
 | 分析 | 2 |
 | **合计（§3.1 表）** | **110（+2）** |
 
-其中 AI 13 条：`GET /ai/runs`、`POST/GET /ai/conversations`、`GET /ai/conversations/{conversationId}/messages`、`POST /ai/conversations/{conversationId}/runs`、`GET /ai/runs/{runId}`、`GET /ai/runs/{runId}/events`、`POST /ai/runs/{runId}:cancel`、`POST /ai/runs/{runId}/confirmations/{requestId}:decide`、`GET/POST /ai/memory`、`PATCH/DELETE /ai/memory/{memoryId}`。
+其中 AI 19 条：`GET /ai/runs`、`POST/GET /ai/conversations`、`GET /ai/conversations/{conversationId}/messages`、`POST /ai/conversations/{conversationId}/runs`、`GET /ai/runs/{runId}`、`GET /ai/runs/{runId}/events`、`POST /ai/runs/{runId}:cancel`、`POST /ai/runs/{runId}/confirmations/{requestId}:decide`、`GET/POST /ai/memory`、`PATCH/DELETE /ai/memory/{memoryId}`、`GET /ai/guardrails`、`GET /ai/tool-invocations`、`POST /ai/conversations/{conversationId}/feedback`、`GET/POST /ai/evaluations`、`POST /ai/evaluations:run`。
 
 通用响应覆盖 `ProblemDetail`（`application/problem+json`）、`CursorPage` 结构（`items + page{pageSize,nextCursor}`）、400/401/403/404/409/412/422/429/503；429 带 `Retry-After`、响应回传 `X-Request-ID`、版本资源成功响应带 `ETag`、创建响应带 `Location`。
 
