@@ -26,16 +26,18 @@ import (
 
 // Built-in tool codes.
 const (
-	ToolKnowledgeSearch  = "knowledge.search"
-	ToolLeaveBalance     = "attendance.leave_balance.get_self"
-	ToolLeavePreview     = "attendance.leave_request.preview"
-	ToolLeaveSubmit      = "attendance.leave_request.submit"
-	ToolPayslipSelf      = "payroll.payslip.get_self"
-	ToolPerformanceSelf  = "performance.review.get_self"
-	ToolTrainingSelf     = "training.enrollment.list_self"
-	DefaultAgentCode     = "hr_assistant"
-	TaskTypeGeneral      = "hr.assistant"
-	confirmationTokenTTL = 10 * time.Minute
+	ToolKnowledgeSearch      = "knowledge.search"
+	ToolLeaveBalance         = "attendance.leave_balance.get_self"
+	ToolAttendanceRecords    = "attendance.records.get_self"
+	ToolAttendanceExceptions = "attendance.exceptions.analyze"
+	ToolLeavePreview         = "attendance.leave_request.preview"
+	ToolLeaveSubmit          = "attendance.leave_request.submit"
+	ToolPayslipSelf          = "payroll.payslip.get_self"
+	ToolPerformanceSelf      = "performance.review.get_self"
+	ToolTrainingSelf         = "training.enrollment.list_self"
+	DefaultAgentCode         = "hr_assistant"
+	TaskTypeGeneral          = "hr.assistant"
+	confirmationTokenTTL     = 10 * time.Minute
 )
 
 // Identity is the IAM surface used by the runtime.
@@ -54,6 +56,8 @@ type AttendanceGateway interface {
 	ListAccounts(ctx context.Context, employmentID uint64, canReadAll bool) ([]attendance.LeaveAccountView, error)
 	PreviewLeave(ctx context.Context, input attendance.LeavePreviewInput) (attendance.LeavePreview, error)
 	SubmitLeave(ctx context.Context, input attendance.SubmitLeaveInput, meta attendance.RequestMeta) (attendance.LeaveApplicationView, error)
+	ListPunches(ctx context.Context, employmentID uint64, fromDate, toDate string, limit int) ([]attendance.PunchView, error)
+	ListDailyResults(ctx context.Context, employmentID uint64, fromDate, toDate string) ([]attendance.DailyResultView, error)
 }
 
 // PayrollGateway exposes the caller's payslips to AI tools.

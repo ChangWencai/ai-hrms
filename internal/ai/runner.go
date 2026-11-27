@@ -885,6 +885,55 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 				account.LeaveTypeName, account.AvailableDays, account.UsedDays, account.ReservedDays), nil, nil
 		}
 		return "未查询到对应的假期账户，可能尚未分配额度。", nil, nil
+	case ToolAttendanceRecords:
+		if s.attendance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		from, to := toolDateRange(call.Arguments)
+		punches, err := s.attendance.ListPunches(ctx, 0, from, to, 50)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(punches) == 0 {
+			return fmt.Sprintf("%s 至 %s 期间没有打卡记录。", from, to), nil, nil
+		}
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "%s 至 %s 共 %d 条打卡记录：", from, to, len(punches))
+		for index, punch := range punches {
+			if index >= 10 {
+				break
+			}
+			fmt.Fprintf(&builder, "\n- %s %s（来源 %s）", punch.PunchedAt.Format("2006-01-02 15:04"), punch.PunchType, punch.SourceCode)
+		}
+		return builder.String(), nil, nil
+	case ToolAttendanceExceptions:
+		if s.attendance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		from, to := toolDateRange(call.Arguments)
+		results, err := s.attendance.ListDailyResults(ctx, 0, from, to)
+		if err != nil {
+			return "", nil, err
+		}
+		late, early, absent := 0, 0, 0
+		var builder strings.Builder
+		for _, result := range results {
+			switch result.Status {
+			case "late":
+				late++
+			case "early_leave":
+				early++
+			case "absent":
+				absent++
+			default:
+				continue
+			}
+			fmt.Fprintf(&builder, "\n- %s %s（迟到 %d 分钟，早退 %d 分钟，缺勤 %d 分钟）", result.WorkDate, result.Status, result.LateMinutes, result.EarlyLeaveMinutes, result.AbsenceMinutes)
+		}
+		if late+early+absent == 0 {
+			return fmt.Sprintf("%s 至 %s 期间没有考勤异常记录。", from, to), nil, nil
+		}
+		return fmt.Sprintf("%s 至 %s 考勤异常：迟到 %d 次、早退 %d 次、缺勤 %d 天。%s", from, to, late, early, absent, builder.String()), nil, nil
 	case ToolLeavePreview:
 		if s.attendance == nil {
 			return "", nil, apperr.DependencyUnavailable
@@ -1019,4 +1068,19 @@ func (s *Service) recordUsage(ctx context.Context, tenantID, runID uint64, start
 	if err := s.store.DB().WithContext(ctx).Create(&record).Error; err != nil {
 		s.log.Warn("could not record ai usage", "runId", runID, "error", err.Error())
 	}
+}
+
+// toolDateRange reads the optional from/to arguments and defaults to the last
+// seven days so the assistant always answers over a bounded window.
+func toolDateRange(arguments map[string]any) (string, string) {
+	from, _ := arguments["from"].(string)
+	to, _ := arguments["to"].(string)
+	now := time.Now().UTC()
+	if to == "" {
+		to = now.Format("2006-01-02")
+	}
+	if from == "" {
+		from = now.AddDate(0, 0, -6).Format("2006-01-02")
+	}
+	return from, to
 }

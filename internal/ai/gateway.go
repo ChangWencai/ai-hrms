@@ -29,6 +29,14 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{"leaveTypeCode": "string"},
 		},
 		{
+			Code: ToolAttendanceRecords, DisplayName: "查询本人考勤", Description: "读取本人近期的打卡记录与出勤情况",
+			PermissionCode: "attendance.leave.read_self", RiskLevel: RiskL1,
+		},
+		{
+			Code: ToolAttendanceExceptions, DisplayName: "分析考勤异常", Description: "汇总本人近期的迟到、早退与缺勤记录",
+			PermissionCode: "attendance.leave.read_self", RiskLevel: RiskL1,
+		},
+		{
 			Code: ToolLeavePreview, DisplayName: "请假预览", Description: "计算请假天数与余额，不创建申请",
 			PermissionCode: "attendance.leave.create_self", RiskLevel: RiskL2,
 			InputSchema: map[string]any{"leaveTypeCode": "string", "startAt": "string", "endAt": "string"},

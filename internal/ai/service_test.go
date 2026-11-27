@@ -58,6 +58,20 @@ func (s *stubAttendance) SubmitLeave(context.Context, attendance.SubmitLeaveInpu
 	return attendance.LeaveApplicationView{ApplicationNo: "LA-2026-TEST", Status: attendance.LeaveSubmitted}, nil
 }
 
+func (s *stubAttendance) ListPunches(context.Context, uint64, string, string, int) ([]attendance.PunchView, error) {
+	return []attendance.PunchView{{
+		PunchID: "pun_1", PunchType: "in", PunchedAt: time.Date(2026, 12, 1, 1, 0, 0, 0, time.UTC),
+		Timezone: "Asia/Shanghai", SourceCode: "manual",
+	}}, nil
+}
+
+func (s *stubAttendance) ListDailyResults(context.Context, uint64, string, string) ([]attendance.DailyResultView, error) {
+	return []attendance.DailyResultView{{
+		ResultID: "adr_1", WorkDate: "2026-12-01", Status: "late",
+		ScheduledMinutes: 480, WorkedMinutes: 450, LateMinutes: 30,
+	}}, nil
+}
+
 type testEnv struct {
 	service    *Service
 	ctx        context.Context
