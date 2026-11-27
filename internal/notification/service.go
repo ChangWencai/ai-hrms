@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
@@ -24,6 +25,7 @@ type Options struct {
 	Store    *Store
 	Cipher   *secrets.Cipher
 	Workflow WorkflowInitiator
+	Audit    *audit.Store
 	Log      *slog.Logger
 }
 
@@ -32,6 +34,7 @@ type Service struct {
 	store    *Store
 	cipher   *secrets.Cipher
 	workflow WorkflowInitiator
+	audit    *audit.Store
 	log      *slog.Logger
 	now      func() time.Time
 }
@@ -48,7 +51,7 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{store: options.Store, cipher: options.Cipher, workflow: options.Workflow, log: logger, now: time.Now}, nil
+	return &Service{store: options.Store, cipher: options.Cipher, workflow: options.Workflow, audit: options.Audit, log: logger, now: time.Now}, nil
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {

@@ -2,6 +2,8 @@ package notification
 
 import (
 	"testing"
+
+	"example.com/aihr/hrms/internal/platform/audit"
 )
 
 // TestNotificationSettingsGateDelivery covers PRD 通知配置: switching a category
@@ -9,6 +11,19 @@ import (
 // categories keep working.
 func TestNotificationSettingsGateDelivery(t *testing.T) {
 	service, _, ctx := newTestService(t)
+	// 测试脚手架默认不接审计,这里接入真实 store 并迁移审计表。
+	if migrateErr := service.store.DB().AutoMigrate(audit.Models()...); migrateErr != nil {
+		t.Fatalf("migrate audit: %v", migrateErr)
+	}
+	counter := uint64(900000)
+	auditStore, storeErr := audit.NewStore(service.store.DB(), func() (uint64, error) {
+		counter++
+		return counter, nil
+	})
+	if storeErr != nil {
+		t.Fatalf("audit store: %v", storeErr)
+	}
+	service.audit = auditStore
 
 	categories, err := service.NotificationSettings(ctx)
 	if err != nil {

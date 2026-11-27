@@ -421,6 +421,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Store:    notificationStore,
 		Cipher:   cipher,
 		Workflow: workflowService,
+		Audit:    auditStore,
 		Log:      log,
 	})
 	if err != nil {

@@ -3,9 +3,11 @@ package notification
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"gorm.io/gorm"
 )
@@ -137,6 +139,25 @@ func (s *Service) UpdateNotificationSettings(ctx context.Context, input UpdateNo
 		return nil
 	}); err != nil {
 		return nil, apperr.From(err)
+	}
+	// 通知配置变更影响投递行为,必须留审计痕迹。
+	if s.audit != nil {
+		changes := make([]string, 0, len(input.Categories))
+		for _, item := range input.Categories {
+			state := "off"
+			if item.Enabled {
+				state = "on"
+			}
+			changes = append(changes, item.CategoryCode+"="+state)
+		}
+		if auditErr := s.audit.Execute(ctx, audit.Event{
+			ActionCode:   "notification.settings.update",
+			ResourceType: "notification_settings",
+			ResourceID:   actor.MembershipID,
+		}, func(*gorm.DB) error { return nil }); auditErr != nil {
+			s.log.Warn("could not record notification settings audit",
+				"categories", strings.Join(changes, ","), "error", auditErr.Error())
+		}
 	}
 	return s.NotificationSettings(ctx)
 }
