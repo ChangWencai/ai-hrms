@@ -187,8 +187,18 @@ func TestProvisionTenantCreatesLeaveTypesAndPolicy(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list leave types: %v", err)
 	}
-	if len(types) != 6 {
-		t.Fatalf("leave types = %d, want 6", len(types))
+	// 内置 6 种常规假期 + 调休(加班选择调休补偿时入账)。
+	if len(types) != 7 {
+		t.Fatalf("leave types = %d, want 7", len(types))
+	}
+	hasCompTime := false
+	for _, item := range types {
+		if item.Code == "comp_time" {
+			hasCompTime = true
+		}
+	}
+	if !hasCompTime {
+		t.Fatal("missing comp_time leave type")
 	}
 	policies, err := env.service.ListPolicies(env.ctx)
 	if err != nil {

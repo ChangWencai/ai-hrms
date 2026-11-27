@@ -34,6 +34,8 @@ const (
 	LedgerAdjust       = "adjust"
 	LedgerSourceApp    = "leave_application"
 	LedgerSourceManual = "manual_grant"
+	// LedgerSourceOvertime 表示该条账本来自调休型加班审批。
+	LedgerSourceOvertime = "overtime_time_off"
 )
 
 // LeaveType is a tenant-configured leave category.

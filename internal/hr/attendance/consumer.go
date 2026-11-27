@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/ids"
@@ -208,9 +210,17 @@ func (s *Service) handleOvertimeWorkflowEvent(ctx context.Context, envelope mess
 				return nil
 			}
 			approved := application.RequestedMinutes
-			return s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, map[string]any{
+			if updateErr := s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, map[string]any{
 				"status": OvertimeApproved, "approved_minutes": approved,
-			})
+			}); updateErr != nil {
+				return updateErr
+			}
+			// 选择「调休」的加班在审批通过后必须真的产出可用余额,
+			// 否则员工选了调休却拿不到任何假期,调休配置形同虚设。
+			if application.CompensationType == OvertimeTimeOff {
+				return s.creditCompTime(tx, envelope.TenantID, application.EmploymentID, applicationID, int64(approved))
+			}
+			return nil
 		case "rejected":
 			if application.Status == OvertimeRejected {
 				return nil
@@ -220,5 +230,70 @@ func (s *Service) handleOvertimeWorkflowEvent(ctx context.Context, envelope mess
 			return s.store.UpdateOvertime(tx, envelope.TenantID, applicationID, map[string]any{"status": OvertimeWithdrawn})
 		}
 		return nil
+	})
+}
+
+// creditCompTime 把调休型加班的分钟数记入调休假期账户。
+//
+// 幂等由账本条目的 idempotency_key(leave:overtime:<申请ID>)保证:
+// 工作流事件可能重复投递,重复入账会与唯一键冲突而被拒绝。
+func (s *Service) creditCompTime(tx *gorm.DB, tenantID, employmentID, applicationID uint64, minutes int64) error {
+	if minutes == 0 {
+		return nil
+	}
+	leaveType, err := s.store.LeaveTypeByCodeTx(tx, tenantID, "comp_time")
+	if err != nil {
+		// 该租户尚未预置「调休」假期类型时,只记录告警而不阻断审批:
+		// 加班审批本身已成功,缺少假期类型应由运维补齐配置。
+		if s.log != nil {
+			s.log.Warn("comp time leave type missing", "tenantId", tenantID, "applicationId", applicationID)
+		}
+		return nil
+	}
+	now := s.now().UTC()
+	periodStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	account, lockErr := s.store.LockLeaveAccountFor(tx, tenantID, employmentID, leaveType.ID, periodStart)
+	if lockErr != nil {
+		if !apperr.Is(lockErr, "RESOURCE_NOT_FOUND") {
+			return lockErr
+		}
+		accountID, idErr := s.store.NewID()
+		if idErr != nil {
+			return idErr
+		}
+		account = LeaveAccount{
+			TenantID:     tenantID,
+			ID:           accountID,
+			EmploymentID: employmentID,
+			LeaveTypeID:  leaveType.ID,
+			PeriodStart:  periodStart,
+		}
+		if createErr := s.store.CreateLeaveAccount(tx, account); createErr != nil {
+			return createErr
+		}
+	}
+	granted := account.GrantedMinutes + minutes
+	if updateErr := s.store.UpdateLeaveAccount(tx, tenantID, account.ID, map[string]any{
+		"granted_minutes": granted,
+		"balance_version": account.BalanceVersion + 1,
+	}); updateErr != nil {
+		return updateErr
+	}
+	entryID, idErr := s.store.NewID()
+	if idErr != nil {
+		return idErr
+	}
+	available := granted - account.UsedMinutes - account.ReservedMinutes
+	return s.store.CreateLedgerEntry(tx, LeaveLedgerEntry{
+		TenantID:       tenantID,
+		ID:             entryID,
+		LeaveAccountID: account.ID,
+		EntryType:      LedgerGrant,
+		DeltaMinutes:   minutes,
+		BalanceAfter:   available,
+		SourceType:     LedgerSourceOvertime,
+		SourceID:       applicationID,
+		IdempotencyKey: fmt.Sprintf("leave:overtime:%d", applicationID),
+		EffectiveAt:    now,
 	})
 }

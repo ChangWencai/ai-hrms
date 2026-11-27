@@ -203,3 +203,41 @@ func mustDecodeOvertime(t *testing.T, encoded string) uint64 {
 	}
 	return decoded
 }
+
+// TestOvertimeTimeOffCreditsCompTimeBalance 验证调休型加班审批通过后
+// 真的产出可用余额:否则员工选了调休却拿不到任何假期。
+func TestOvertimeTimeOffCreditsCompTimeBalance(t *testing.T) {
+	environment := newTestEnvironment(t)
+	environment.provision(t)
+	start := time.Date(2027, 5, 6, 19, 0, 0, 0, time.UTC)
+	view, err := environment.service.SubmitOvertime(environment.ctx, SubmitOvertimeInput{
+		EmploymentID:     testEmploymentID,
+		StartsAt:         start.Format(time.RFC3339),
+		EndsAt:           start.Add(3 * time.Hour).Format(time.RFC3339),
+		CompensationType: OvertimeTimeOff,
+	}, RequestMeta{IdempotencyKey: "ot-comptime-1"})
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	envelope := workflowEnvelope(t, mustDecodeOvertime(t, view.ApplicationID), "overtime_application", "completed")
+	if err := environment.service.applyWorkflowEvent(environment.ctx, envelope, "completed"); err != nil {
+		t.Fatalf("apply completed: %v", err)
+	}
+	leaveType, err := environment.store.LeaveTypeByCode(environment.ctx, testTenantID, "comp_time")
+	if err != nil {
+		t.Fatalf("comp_time leave type: %v", err)
+	}
+	accounts, err := environment.store.LeaveAccountsByEmployment(environment.ctx, testTenantID, testEmploymentID)
+	if err != nil {
+		t.Fatalf("list accounts: %v", err)
+	}
+	granted := int64(0)
+	for _, account := range accounts {
+		if account.LeaveTypeID == leaveType.ID {
+			granted = account.GrantedMinutes
+		}
+	}
+	if granted != 180 {
+		t.Fatalf("comp_time granted = %d, want 180", granted)
+	}
+}

@@ -139,6 +139,8 @@ var builtinLeaveTypes = []builtinLeaveType{
 	{Code: "marriage", Name: "婚假", Paid: true},
 	{Code: "maternity", Name: "产假", Paid: true},
 	{Code: "bereavement", Name: "丧假", Paid: true},
+	// 调休:加班选择调休补偿时,审批通过后按加班分钟数记入该假期账户。
+	{Code: "comp_time", Name: "调休", Paid: true},
 }
 
 // ProvisionTenant creates the default leave types and the default attendance
