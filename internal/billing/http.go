@@ -210,3 +210,25 @@ func tenantIDFromPath(w http.ResponseWriter, r *http.Request) (uint64, bool) {
 	}
 	return value, true
 }
+
+// ExpiringSubscriptions handles GET /v1/platform/subscriptions:expiring.
+func (h *Handlers) ExpiringSubscriptions(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "platform.subscription.manage") {
+		return
+	}
+	withinDays := 0
+	if raw := strings.TrimSpace(r.URL.Query().Get("withinDays")); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil {
+			httpx.WriteError(w, r, apperr.Validation(apperr.FieldError{Field: "withinDays", Code: "INVALID_NUMBER", Message: "withinDays 必须为整数。"}))
+			return
+		}
+		withinDays = parsed
+	}
+	items, err := h.service.ExpiringSubscriptions(r.Context(), withinDays)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}

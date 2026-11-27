@@ -206,3 +206,61 @@ func mustParseID(t *testing.T, raw string) uint64 {
 	}
 	return value
 }
+
+// TestExpiringSubscriptionFlag 验证订阅到期前会被标记为临期并给出剩余天数,
+// 且平台能查到临期订阅列表(SAAS-003 到期提醒)。
+func TestExpiringSubscriptionFlag(t *testing.T) {
+	service, ctx := newTestService(t)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{Code: "pro", Name: "专业版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	tenantID := uint64(9004)
+	// 当前时间 2027-01-15,到期日 2027-01-25 → 剩 10 天,落在 15 天提醒窗口内。
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: planID, StartsOn: "2026-01-01", EndsOn: "2027-01-25",
+	}); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	current, err := service.CurrentSubscription(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("current: %v", err)
+	}
+	if !current.ExpiringSoon {
+		t.Fatalf("subscription should be flagged expiring soon: %+v", current)
+	}
+	if current.DaysUntilExpiry == nil || *current.DaysUntilExpiry != 10 {
+		t.Fatalf("days until expiry = %v, want 10", current.DaysUntilExpiry)
+	}
+	expiring, err := service.ExpiringSubscriptions(ctx, 15)
+	if err != nil {
+		t.Fatalf("expiring list: %v", err)
+	}
+	if len(expiring) != 1 || expiring[0].TenantID == "" {
+		t.Fatalf("expiring = %+v", expiring)
+	}
+}
+
+// TestDistantSubscriptionIsNotExpiringSoon 验证远离到期日的订阅不被标记。
+func TestDistantSubscriptionIsNotExpiringSoon(t *testing.T) {
+	service, ctx := newTestService(t)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{Code: "pro", Name: "专业版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	tenantID := uint64(9005)
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: planID, StartsOn: "2026-01-01", EndsOn: "2027-12-31",
+	}); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	current, err := service.CurrentSubscription(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("current: %v", err)
+	}
+	if current.ExpiringSoon {
+		t.Fatalf("distant subscription must not be expiring soon: %+v", current)
+	}
+}

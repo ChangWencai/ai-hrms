@@ -1114,6 +1114,7 @@ func (a *App) Routes() []rest.Route {
 		platform(http.MethodPost, "/v1/platform/plans", a.BillingHandlers.CreatePlan),
 		platform(http.MethodPatch, "/v1/platform/plans/:planId", a.BillingHandlers.UpdatePlan),
 		platform(http.MethodPut, "/v1/platform/tenants/:tenantId/subscription", a.BillingHandlers.AssignSubscription),
+		platform(http.MethodGet, "/v1/platform/subscriptions:expiring", a.BillingHandlers.ExpiringSubscriptions),
 		platform(http.MethodGet, "/v1/platform/tenants", handlers.ListPlatformTenants),
 		platform(http.MethodGet, "/v1/platform/tenants/:tenantId", handlers.GetPlatformTenant),
 		platform(http.MethodGet, "/v1/platform/tenants/:tenantId/usage", handlers.GetPlatformTenantUsage),

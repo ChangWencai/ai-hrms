@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 229,
+    "routesTotal": 230,
     "routesFromTable": 129,
-    "routesFromProse": 100,
+    "routesFromProse": 101,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -85,6 +85,20 @@
       "operationId": "listPlatformPlans",
       "tag": "platform",
       "summary": "查询套餐目录",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform/subscriptions:expiring",
+      "operationId": "listExpiringSubscriptions",
+      "tag": "platform",
+      "summary": "临期订阅查询",
       "source": "prose",
       "domain": "平台",
       "idempotency": false,

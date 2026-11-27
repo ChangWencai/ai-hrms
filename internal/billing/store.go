@@ -3,6 +3,7 @@ package billing
 import (
 	"context"
 	"errors"
+	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/gorm"
@@ -156,4 +157,18 @@ func (s *Store) conn(tx *gorm.DB) *gorm.DB {
 		return tx
 	}
 	return s.db
+}
+
+// ExpiringSubscriptions lists active or trial subscriptions ending within the
+// given window.
+func (s *Store) ExpiringSubscriptions(ctx context.Context, from time.Time, withinDays int) ([]Subscription, error) {
+	var records []Subscription
+	deadline := from.AddDate(0, 0, withinDays)
+	if err := s.db.WithContext(ctx).
+		Where("status IN ? AND ends_at IS NOT NULL AND ends_at >= ? AND ends_at <= ?",
+			[]string{SubscriptionActive, SubscriptionTrial}, from, deadline).
+		Order("ends_at ASC").Limit(200).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list expiring subscriptions")
+	}
+	return records, nil
 }

@@ -55,18 +55,21 @@ type PlanView struct {
 
 // SubscriptionView is the API projection of one subscription.
 type SubscriptionView struct {
-	SubscriptionID string    `json:"subscriptionId"`
-	TenantID       string    `json:"tenantId"`
-	PlanID         string    `json:"planId"`
-	PlanCode       string    `json:"planCode,omitempty"`
-	PlanName       string    `json:"planName,omitempty"`
-	Status         string    `json:"status"`
-	StartsOn       string    `json:"startsOn"`
-	EndsOn         *string   `json:"endsOn,omitempty"`
-	BillingPeriod  string    `json:"billingPeriod"`
-	RenewalMode    string    `json:"renewalMode"`
-	AllowedActions []string  `json:"allowedActions"`
-	CreatedAt      time.Time `json:"createdAt"`
+	SubscriptionID string  `json:"subscriptionId"`
+	TenantID       string  `json:"tenantId"`
+	PlanID         string  `json:"planId"`
+	PlanCode       string  `json:"planCode,omitempty"`
+	PlanName       string  `json:"planName,omitempty"`
+	Status         string  `json:"status"`
+	StartsOn       string  `json:"startsOn"`
+	EndsOn         *string `json:"endsOn,omitempty"`
+	BillingPeriod  string  `json:"billingPeriod"`
+	RenewalMode    string  `json:"renewalMode"`
+	// ExpiringSoon 表示订阅在提醒窗口内到期;DaysUntilExpiry 为剩余天数。
+	ExpiringSoon    bool      `json:"expiringSoon"`
+	DaysUntilExpiry *int      `json:"daysUntilExpiry,omitempty"`
+	AllowedActions  []string  `json:"allowedActions"`
+	CreatedAt       time.Time `json:"createdAt"`
 }
 
 // CreatePlanInput creates one plan.
@@ -428,6 +431,9 @@ func (s *Service) subscriptionView(record Subscription, plan Plan) SubscriptionV
 	if record.EndsAt != nil {
 		endsOn := record.EndsAt.Format("2006-01-02")
 		view.EndsOn = &endsOn
+		days := int(record.EndsAt.Sub(truncateDate(s.now().UTC())).Hours() / 24)
+		view.DaysUntilExpiry = &days
+		view.ExpiringSoon = days >= 0 && days <= ExpiryReminderDays
 	}
 	if record.Status == SubscriptionActive || record.Status == SubscriptionTrial {
 		view.AllowedActions = append(view.AllowedActions, "renew")
@@ -499,4 +505,32 @@ func parseDateOr(raw string, fallback time.Time) (time.Time, error) {
 
 func truncateDate(value time.Time) time.Time {
 	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}
+
+// ExpiringSubscriptionView pairs a subscription with its tenant identity.
+type ExpiringSubscriptionView struct {
+	SubscriptionView
+	TenantCode string `json:"tenantCode,omitempty"`
+	TenantName string `json:"tenantName,omitempty"`
+}
+
+// ExpiringSubscriptions lists subscriptions that expire within the reminder
+// window, so the platform can follow up before they lapse (SAAS-003 到期提醒).
+func (s *Service) ExpiringSubscriptions(ctx context.Context, withinDays int) ([]ExpiringSubscriptionView, error) {
+	if withinDays <= 0 || withinDays > 180 {
+		withinDays = ExpiryReminderDays
+	}
+	records, err := s.store.ExpiringSubscriptions(ctx, truncateDate(s.now().UTC()), withinDays)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]ExpiringSubscriptionView, 0, len(records))
+	for _, record := range records {
+		plan, planErr := s.store.PlanByID(ctx, record.PlanID)
+		if planErr != nil {
+			plan = Plan{}
+		}
+		views = append(views, ExpiringSubscriptionView{SubscriptionView: s.subscriptionView(record, plan)})
+	}
+	return views, nil
 }

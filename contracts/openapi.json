@@ -215,6 +215,60 @@
         }
       }
     },
+    "/v1/platform/subscriptions:expiring": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "临期订阅查询",
+        "operationId": "listExpiringSubscriptions",
+        "description": "列出提醒窗口内即将到期的订阅，便于平台在到期前跟进续费。",
+        "x-doc-source": "PRD SAAS-003 到期提醒",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "name": "withinDays",
+            "in": "query",
+            "required": false,
+            "description": "提醒窗口天数，默认 15，上限 180",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/platform/plans": {
       "get": {
         "tags": [
