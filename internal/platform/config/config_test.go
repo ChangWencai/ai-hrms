@@ -46,6 +46,25 @@ func TestWorkerConfigurationUsesWorkerCredentialsAndAddress(t *testing.T) {
 
 // TestAPIDefaultsToAPIConsumerRole 确保 API 进程默认不消费事件,避免与
 // worker 双重订阅造成重复消费。
+// TestDevMailboxRejectedInProduction 确保生产模式不能启用开发信箱:
+// 该信箱会把验证码与邀请令牌明文写入日志。
+func TestDevMailboxRejectedInProduction(t *testing.T) {
+	setRequiredSecrets(t)
+	t.Setenv("HR_API_PASSWORD", "api-secret")
+	t.Setenv("REDIS_PASSWORD", "redis-secret")
+	t.Setenv("NATS_TOKEN", "nats-secret")
+	t.Setenv("HR_DEV_MAILBOX", "1")
+	t.Setenv("HR_SERVICE_MODE", "pro")
+	if _, err := FromEnvironment(false); err == nil {
+		t.Fatal("生产模式启用开发信箱必须被拒绝")
+	}
+	// 开发模式下允许,便于本地联调。
+	t.Setenv("HR_SERVICE_MODE", "dev")
+	if _, err := FromEnvironment(false); err != nil {
+		t.Fatalf("开发模式不应被拒绝: %v", err)
+	}
+}
+
 func TestAPIDefaultsToAPIConsumerRole(t *testing.T) {
 	setRequiredSecrets(t)
 	t.Setenv("HR_API_PASSWORD", "api-secret")

@@ -31,7 +31,7 @@
 | --- | --- | --- |
 | `HR_METRICS_ENABLED` | `true` | 关闭后不启动观测服务器，也不记录请求指标 |
 | `HR_METRICS_ADDR` | `127.0.0.1:16060` | 观测服务器监听地址，生产建议仅绑定内网 |
-| `HR_SERVICE_MODE` | `dev` | go-zero 运行模式，生产应设为 `pro` |
+| `HR_SERVICE_MODE` | `dev` | go-zero 运行模式，生产应设为 `pro`；若同时启用 `HR_DEV_MAILBOX`，启动会直接失败 |
 | `HR_OTEL_ENDPOINT` | `127.0.0.1:14317` | OTLP gRPC 追踪上报地址 |
 | `HR_OTEL_SAMPLE_RATE` | `1` | 追踪采样率，生产建议 `0.1`～`0.3` |
 

@@ -331,6 +331,11 @@ func (c *Config) validate() error {
 	if c.Model.Provider == "openai" && (c.Model.BaseURL == "" || c.Model.APIKey == "") {
 		return errors.New("openai model provider requires HR_MODEL_BASE_URL and HR_MODEL_API_KEY")
 	}
+	// 开发信箱会把验证码与邀请令牌明文写入日志。生产模式下一旦误开,
+	// 任何能读日志的人都能直接接管账号,因此在启动阶段直接拒绝。
+	if c.DevMailbox && strings.EqualFold(strings.TrimSpace(c.ServiceMode), "pro") {
+		return errors.New("HR_DEV_MAILBOX must be disabled when HR_SERVICE_MODE is pro")
+	}
 	return nil
 }
 
