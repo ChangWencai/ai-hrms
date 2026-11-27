@@ -36,5 +36,15 @@ export default defineConfig({
   build: {
     target: 'es2022',
     chunkSizeWarningLimit: 1600,
+    rollupOptions: {
+      output: {
+        // 把体积大且更新频率低的依赖拆成独立分包:业务代码改动时,
+        // 这些 vendor 分包的文件名不变,浏览器可继续用缓存。
+        manualChunks: {
+          'vendor-vue': ['vue', 'vue-router', 'pinia'],
+          'vendor-element': ['element-plus', '@element-plus/icons-vue'],
+        },
+      },
+    },
   },
 })
