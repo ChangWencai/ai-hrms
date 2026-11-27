@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/store"
 	"gorm.io/gorm"
 )
 
@@ -41,6 +42,11 @@ func (s *Store) conn(tx *gorm.DB) *gorm.DB {
 // CreateBase inserts a knowledge base.
 func (s *Store) CreateBase(tx *gorm.DB, record Base) error {
 	if err := s.conn(tx).Create(&record).Error; err != nil {
+		// Keep the duplicate identity visible: the caller maps it to a 409
+		// conflict, and wrapping the error here would hide the race.
+		if store.IsDuplicate(err) {
+			return err
+		}
 		return errors.New("could not create knowledge base")
 	}
 	return nil
