@@ -790,7 +790,11 @@ func (a *App) Routes() []rest.Route {
 	// 所有有副作用的租户请求都要经过审计边界:契约中 211 条路由声明 x-audited,
 	// 但此前仅少量服务方法真正写审计行。中间件按请求补记一条 http:<METHOD>:<path>
 	// 事件,与幂等操作码同构,便于交叉排查。
-	auditWrites := httpx.AuditWrites(a.Audit, a.log, nil)
+	// 服务层已写语义更明确的审计时跳过中间件,避免同一操作产生两条记录。
+	auditWrites := httpx.AuditWrites(a.Audit, a.log, []string{
+		"PATCH settings/notifications",
+		"POST workflows/instances/actions/retry-start",
+	})
 	tenant := func(method, path string, handler http.HandlerFunc) rest.Route {
 		if _, selfManaged := selfIdempotent[path]; selfManaged {
 			return route(method, path, handler, authenticated, tenantScoped, tenantPath, auditWrites)

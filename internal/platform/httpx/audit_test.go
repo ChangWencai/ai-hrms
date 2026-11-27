@@ -91,7 +91,7 @@ func TestAuditWritesHonoursSkipList(t *testing.T) {
 	store := newAuditStore(t)
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	path := "/v1/tenants/t_1/notifications/actions/mark-all-read"
-	handler := httpx.AuditWrites(store, logger, []string{path})(func(w http.ResponseWriter, r *http.Request) {
+	handler := httpx.AuditWrites(store, logger, []string{"POST notifications/actions/mark-all-read"})(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	})
 	ctx := tenant.WithContext(context.Background(), tenant.Context{TenantID: 7, UserID: 9, MembershipID: 11})

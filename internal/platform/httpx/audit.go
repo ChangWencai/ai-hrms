@@ -24,10 +24,7 @@ const auditWriteTimeout = 5 * time.Second
 // Action codes use "http:<METHOD>:<path>" so one request can be correlated with
 // its idempotency record, which uses the same shape.
 func AuditWrites(store *audit.Store, log *slog.Logger, skipPaths []string) Middleware {
-	skip := make(map[string]struct{}, len(skipPaths))
-	for _, path := range skipPaths {
-		skip[path] = struct{}{}
-	}
+	skipPatterns := append([]string(nil), skipPaths...)
 	logger := log
 	if logger == nil {
 		logger = slog.Default()
@@ -48,7 +45,7 @@ func AuditWrites(store *audit.Store, log *slog.Logger, skipPaths []string) Middl
 				return
 			}
 			path := r.URL.Path
-			if _, skipped := skip[path]; skipped {
+			if matchesSkip(skipPatterns, r.Method, path) {
 				return
 			}
 			// The business change already committed, so the audit write must not
@@ -120,6 +117,26 @@ func LooksLikeIdentifier(segment string) bool {
 	}
 	for _, prefix := range []string{"t_", "mem_", "emp_", "emp-", "wfi_", "wtk_", "lv_", "req_", "idem_"} {
 		if strings.HasPrefix(segment, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchesSkip reports whether the request is already audited by its service layer.
+// Entries use "METHOD /path-suffix" and match by suffix, which keeps parameterised paths
+// simple to express while still avoiding duplicate audit rows for one action.
+func matchesSkip(patterns []string, method, path string) bool {
+	for _, pattern := range patterns {
+		parts := strings.SplitN(pattern, " ", 2)
+		if len(parts) != 2 {
+			continue
+		}
+		if parts[0] != method {
+			continue
+		}
+		// 后缀匹配:路径含租户与资源 ID,后缀更适合表达「哪个业务动作」。
+		if strings.HasSuffix(path, parts[1]) {
 			return true
 		}
 	}
