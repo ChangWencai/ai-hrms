@@ -191,6 +191,7 @@ Qdrant 索引可由业务数据重建：服务内置后台对账任务每 30 秒
 | 检查 | 作用 |
 | --- | --- |
 | `check-permissions.mjs` | 处理器校验的码必须存在；目录中的码必须被引用 |
+| `check-api-doc.mjs` | 契约中的路由必须写进 API_DESIGN，文档中的路径必须真实存在 |
 | `check-web-capabilities.mjs` | 前端门控码必须存在于后端目录 |
 | `check-web-routes.mjs` | 视图必须被路由引用；菜单必须指向真实路由 |
 
