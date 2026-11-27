@@ -1,0 +1,89 @@
+// Package billing 实现 SaaS 套餐与租户订阅管理。
+//
+// 表结构沿用数据库基线已有的 saas_plans / tenant_subscriptions /
+// tenant_usage_monthly,本包只补齐服务与接口,不新增表:
+//   - saas_plans 以 limits_json/features_json 承载价格与额度等弹性配置;
+//   - tenant_subscriptions 以 starts_at/ends_at/billing_period 描述订阅期;
+//   - 每次变更新增一行并关闭旧行,保留历史以便追溯与续费判断。
+package billing
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Plan status values.
+const (
+	PlanActive  = "active"
+	PlanRetired = "retired"
+)
+
+// Subscription status values. Trial is created for every new tenant by the
+// IAM provisioning flow, so it counts as a current subscription.
+const (
+	SubscriptionActive     = "active"
+	SubscriptionTrial      = "trial"
+	SubscriptionSuperseded = "superseded"
+	SubscriptionExpired    = "expired"
+	SubscriptionCanceled   = "canceled"
+)
+
+// Billing periods.
+const (
+	PeriodMonthly = "monthly"
+	PeriodAnnual  = "annual"
+)
+
+// Renewal modes are kept inside limits_json because the baseline table has no
+// dedicated column for them.
+const (
+	RenewalManual = "manual"
+	RenewalAuto   = "auto"
+)
+
+// PlanLimits mirrors the keys already used by provisioned plans
+// (maxAdmins/maxEmployees/aiRunsPerMonth/storageBytes) and adds the pricing
+// fields the billing API exposes. Unknown keys are ignored on read.
+type PlanLimits struct {
+	MaxAdmins         *uint32 `json:"maxAdmins,omitempty"`
+	MaxEmployees      *uint32 `json:"maxEmployees,omitempty"`
+	AIRunsPerMonth    *uint64 `json:"aiRunsPerMonth,omitempty"`
+	StorageBytes      *uint64 `json:"storageBytes,omitempty"`
+	MonthlyPriceCents uint64  `json:"monthlyPriceCents,omitempty"`
+	Currency          string  `json:"currency,omitempty"`
+}
+
+// Plan is one platform-level pricing plan bound to saas_plans.
+type Plan struct {
+	ID           uint64          `gorm:"column:id;primaryKey;autoIncrement:false"`
+	Code         string          `gorm:"column:code;size:64;not null;uniqueIndex:uq_saas_plans_code"`
+	Name         string          `gorm:"column:name;size:128;not null"`
+	Status       string          `gorm:"column:status;size:24;not null;default:active"`
+	LimitsJSON   json.RawMessage `gorm:"column:limits_json;type:json"`
+	FeaturesJSON json.RawMessage `gorm:"column:features_json;type:json"`
+	CreatedAt    time.Time       `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt    time.Time       `gorm:"column:updated_at;autoUpdateTime"`
+}
+
+// TableName binds the model to the baseline table.
+func (Plan) TableName() string { return "saas_plans" }
+
+// Subscription is one tenant subscription period bound to tenant_subscriptions.
+type Subscription struct {
+	TenantID                uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	ID                      uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	PlanID                  uint64     `gorm:"column:plan_id;not null"`
+	Status                  string     `gorm:"column:status;size:24;not null"`
+	StartsAt                time.Time  `gorm:"column:starts_at;not null"`
+	EndsAt                  *time.Time `gorm:"column:ends_at"`
+	BillingPeriod           string     `gorm:"column:billing_period;size:24;not null"`
+	ExternalSubscriptionRef *string    `gorm:"column:external_subscription_ref;size:128"`
+	CreatedAt               time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt               time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+}
+
+// TableName binds the model to the baseline table.
+func (Subscription) TableName() string { return "tenant_subscriptions" }
+
+// Models returns the billing models for the embedded development schema.
+func Models() []any { return []any{&Plan{}, &Subscription{}} }

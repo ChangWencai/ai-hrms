@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 221,
+    "routesTotal": 228,
     "routesFromTable": 129,
-    "routesFromProse": 92,
+    "routesFromProse": 99,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -73,6 +73,104 @@
       "summary": "以平台身份查询租户基础用量",
       "source": "table",
       "domain": "平台运营",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/platform/plans",
+      "operationId": "listPlatformPlans",
+      "tag": "platform",
+      "summary": "查询套餐目录",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/platform/plans",
+      "operationId": "createPlatformPlan",
+      "tag": "platform",
+      "summary": "新建套餐",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/platform/plans/{planId}",
+      "operationId": "updatePlatformPlan",
+      "tag": "platform",
+      "summary": "维护套餐",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/platform/tenants/{tenantId}/subscription",
+      "operationId": "assignTenantSubscription",
+      "tag": "platform",
+      "summary": "设置租户订阅",
+      "source": "prose",
+      "domain": "平台",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/subscription",
+      "operationId": "getTenantSubscription",
+      "tag": "billing",
+      "summary": "查看企业订阅",
+      "source": "prose",
+      "domain": "结算",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/subscription/history",
+      "operationId": "listTenantSubscriptionHistory",
+      "tag": "billing",
+      "summary": "查看订阅历史",
+      "source": "prose",
+      "domain": "结算",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/subscription/actions/renew",
+      "operationId": "renewTenantSubscription",
+      "tag": "billing",
+      "summary": "续费企业订阅",
+      "source": "prose",
+      "domain": "结算",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

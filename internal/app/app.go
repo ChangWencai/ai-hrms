@@ -13,6 +13,7 @@ import (
 
 	"example.com/aihr/hrms/internal/ai"
 	"example.com/aihr/hrms/internal/analytics"
+	"example.com/aihr/hrms/internal/billing"
 	"example.com/aihr/hrms/internal/grpcserver"
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
@@ -87,6 +88,7 @@ type App struct {
 	Analytics            *analytics.Service
 	AnalyticsHandlers    *analytics.Handlers
 	RiskHandlers         *risk.Handlers
+	BillingHandlers      *billing.Handlers
 	Recruitment          *recruitment.Service
 	RecruitmentHandlers  *recruitment.Handlers
 	Payroll              *payroll.Service
@@ -476,6 +478,22 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.RiskHandlers = riskHandlers
+
+	billingStore, err := billing.NewStore(connections.DB, identifier.Next)
+	if err != nil {
+		return nil, err
+	}
+	billingService, err := billing.NewService(billing.Options{
+		Store: billingStore, Audit: auditStore,
+	})
+	if err != nil {
+		return nil, err
+	}
+	billingHandlers, err := billing.NewHandlers(billingService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	application.BillingHandlers = billingHandlers
 
 	recruitmentStore, err := recruitment.NewStore(connections.DB, identifier.Next)
 	if err != nil {
@@ -1036,6 +1054,9 @@ func (a *App) Routes() []rest.Route {
 
 		// Analytics catalog and metric queries.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/risk/insights", a.RiskHandlers.List),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/subscription", a.BillingHandlers.TenantSubscription),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/subscription/history", a.BillingHandlers.TenantSubscriptionHistory),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/subscription/actions/renew", a.BillingHandlers.RenewSubscription),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/analytics/catalog", a.AnalyticsHandlers.Catalog),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/analytics/queries", a.AnalyticsHandlers.Query),
 
@@ -1087,6 +1108,10 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/instances/actions/retry-start", a.WorkflowHandlers.RetryStart),
 
 		// Platform operations.
+		platform(http.MethodGet, "/v1/platform/plans", a.BillingHandlers.ListPlans),
+		platform(http.MethodPost, "/v1/platform/plans", a.BillingHandlers.CreatePlan),
+		platform(http.MethodPatch, "/v1/platform/plans/:planId", a.BillingHandlers.UpdatePlan),
+		platform(http.MethodPut, "/v1/platform/tenants/:tenantId/subscription", a.BillingHandlers.AssignSubscription),
 		platform(http.MethodGet, "/v1/platform/tenants", handlers.ListPlatformTenants),
 		platform(http.MethodGet, "/v1/platform/tenants/:tenantId", handlers.GetPlatformTenant),
 		platform(http.MethodGet, "/v1/platform/tenants/:tenantId/usage", handlers.GetPlatformTenantUsage),

@@ -1,0 +1,502 @@
+package billing
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/audit"
+	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/tenant"
+	"gorm.io/gorm"
+)
+
+// Options configures the billing service.
+type Options struct {
+	Store *Store
+	Audit *audit.Store
+	Now   func() time.Time
+}
+
+// Service implements plan and subscription management.
+type Service struct {
+	store *Store
+	audit *audit.Store
+	now   func() time.Time
+}
+
+// NewService validates and builds the service.
+func NewService(options Options) (*Service, error) {
+	if options.Store == nil {
+		return nil, apperr.Internal.WithDetail("billing store is required")
+	}
+	if options.Now == nil {
+		options.Now = func() time.Time { return time.Now().UTC() }
+	}
+	return &Service{store: options.Store, audit: options.Audit, now: options.Now}, nil
+}
+
+// PlanView is the API projection of one plan.
+type PlanView struct {
+	PlanID            string  `json:"planId"`
+	PlanCode          string  `json:"planCode"`
+	Name              string  `json:"name"`
+	Description       string  `json:"description,omitempty"`
+	MonthlyPriceCents uint64  `json:"monthlyPriceCents"`
+	Currency          string  `json:"currency"`
+	SeatQuota         *uint32 `json:"seatQuota,omitempty"`
+	AITokenQuota      *uint64 `json:"aiTokenQuota,omitempty"`
+	Status            string  `json:"status"`
+}
+
+// SubscriptionView is the API projection of one subscription.
+type SubscriptionView struct {
+	SubscriptionID string    `json:"subscriptionId"`
+	TenantID       string    `json:"tenantId"`
+	PlanID         string    `json:"planId"`
+	PlanCode       string    `json:"planCode,omitempty"`
+	PlanName       string    `json:"planName,omitempty"`
+	Status         string    `json:"status"`
+	StartsOn       string    `json:"startsOn"`
+	EndsOn         *string   `json:"endsOn,omitempty"`
+	BillingPeriod  string    `json:"billingPeriod"`
+	RenewalMode    string    `json:"renewalMode"`
+	AllowedActions []string  `json:"allowedActions"`
+	CreatedAt      time.Time `json:"createdAt"`
+}
+
+// CreatePlanInput creates one plan.
+type CreatePlanInput struct {
+	Code              string
+	Name              string
+	Description       string
+	MonthlyPriceCents uint64
+	Currency          string
+	SeatQuota         uint32
+	AITokenQuota      uint64
+}
+
+// planFeatures is the payload stored in features_json.
+type planFeatures struct {
+	Description string `json:"description,omitempty"`
+}
+
+// CreatePlan creates a platform pricing plan.
+func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (PlanView, error) {
+	code := strings.TrimSpace(input.Code)
+	if code == "" || len(code) > 64 {
+		return PlanView{}, apperr.Validation(apperr.FieldError{Field: "code", Code: "INVALID_CODE", Message: "套餐编码不能为空且不超过 64 个字符。"})
+	}
+	name := strings.TrimSpace(input.Name)
+	if name == "" || len([]rune(name)) > 128 {
+		return PlanView{}, apperr.Validation(apperr.FieldError{Field: "name", Code: "INVALID_NAME", Message: "套餐名称不能为空且不超过 128 个字符。"})
+	}
+	if _, err := s.store.PlanByCode(ctx, code); err == nil {
+		return PlanView{}, apperr.InvalidState.WithDetail("套餐编码已存在。")
+	} else if !errors.Is(err, apperr.NotFound) {
+		return PlanView{}, apperr.From(err)
+	}
+	id, err := s.store.NewID()
+	if err != nil {
+		return PlanView{}, apperr.Internal
+	}
+	currency := strings.TrimSpace(input.Currency)
+	if currency == "" {
+		currency = "CNY"
+	}
+	limits := PlanLimits{MonthlyPriceCents: input.MonthlyPriceCents, Currency: currency}
+	if input.SeatQuota > 0 {
+		limits.MaxEmployees = &input.SeatQuota
+	}
+	if input.AITokenQuota > 0 {
+		limits.AIRunsPerMonth = &input.AITokenQuota
+	}
+	limitsJSON, marshalErr := json.Marshal(limits)
+	if marshalErr != nil {
+		return PlanView{}, apperr.Internal
+	}
+	featuresJSON, marshalErr := json.Marshal(planFeatures{Description: strings.TrimSpace(input.Description)})
+	if marshalErr != nil {
+		return PlanView{}, apperr.Internal
+	}
+	record := Plan{
+		ID: id, Code: code, Name: name, Status: PlanActive,
+		LimitsJSON: limitsJSON, FeaturesJSON: featuresJSON,
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if createErr := s.store.CreatePlan(tx, record); createErr != nil {
+			return createErr
+		}
+		return s.recordAudit(ctx, tx, "billing.plan.create", "saas_plan", id)
+	})
+	if err != nil {
+		return PlanView{}, apperr.From(err)
+	}
+	return planView(record), nil
+}
+
+// UpdatePlanInput patches a plan.
+type UpdatePlanInput struct {
+	Name              string
+	Description       string
+	MonthlyPriceCents *uint64
+	SeatQuota         *uint32
+	AITokenQuota      *uint64
+	Status            string
+}
+
+// UpdatePlan patches one plan.
+func (s *Service) UpdatePlan(ctx context.Context, planID uint64, input UpdatePlanInput) (PlanView, error) {
+	record, err := s.store.PlanByID(ctx, planID)
+	if err != nil {
+		return PlanView{}, apperr.From(err)
+	}
+	updates := map[string]any{}
+	if name := strings.TrimSpace(input.Name); name != "" {
+		if len([]rune(name)) > 128 {
+			return PlanView{}, apperr.Validation(apperr.FieldError{Field: "name", Code: "INVALID_NAME", Message: "套餐名称不超过 128 个字符。"})
+		}
+		updates["name"] = name
+	}
+	limits := decodeLimits(record.LimitsJSON)
+	features := decodeFeatures(record.FeaturesJSON)
+	limitsChanged := false
+	if input.MonthlyPriceCents != nil {
+		limits.MonthlyPriceCents = *input.MonthlyPriceCents
+		limitsChanged = true
+	}
+	if input.SeatQuota != nil {
+		limits.MaxEmployees = input.SeatQuota
+		limitsChanged = true
+	}
+	if input.AITokenQuota != nil {
+		limits.AIRunsPerMonth = input.AITokenQuota
+		limitsChanged = true
+	}
+	if limitsChanged {
+		payload, marshalErr := json.Marshal(limits)
+		if marshalErr != nil {
+			return PlanView{}, apperr.Internal
+		}
+		updates["limits_json"] = payload
+	}
+	if description := strings.TrimSpace(input.Description); description != "" {
+		features.Description = description
+		payload, marshalErr := json.Marshal(features)
+		if marshalErr != nil {
+			return PlanView{}, apperr.Internal
+		}
+		updates["features_json"] = payload
+	}
+	if status := strings.TrimSpace(input.Status); status != "" {
+		if status != PlanActive && status != PlanRetired {
+			return PlanView{}, apperr.Validation(apperr.FieldError{Field: "status", Code: "INVALID_STATUS", Message: "套餐状态仅支持 active 或 retired。"})
+		}
+		updates["status"] = status
+	}
+	if len(updates) == 0 {
+		return PlanView{}, apperr.Validation(apperr.FieldError{Field: "name", Code: "NO_CHANGE", Message: "没有需要更新的字段。"})
+	}
+	if err := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdatePlan(tx, planID, updates); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "billing.plan.update", "saas_plan", planID)
+	}); err != nil {
+		return PlanView{}, apperr.From(err)
+	}
+	updated, err := s.store.PlanByID(ctx, planID)
+	if err != nil {
+		return PlanView{}, apperr.From(err)
+	}
+	return planView(updated), nil
+}
+
+// ListPlans lists plans.
+func (s *Service) ListPlans(ctx context.Context, status string) ([]PlanView, error) {
+	records, err := s.store.Plans(ctx, status)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]PlanView, 0, len(records))
+	for _, record := range records {
+		views = append(views, planView(record))
+	}
+	return views, nil
+}
+
+// AssignSubscriptionInput sets a tenant's subscription.
+type AssignSubscriptionInput struct {
+	PlanID        uint64
+	StartsOn      string
+	EndsOn        string
+	BillingPeriod string
+	RenewalMode   string
+}
+
+// AssignSubscription replaces the tenant's active subscription while keeping
+// the previous period as history.
+func (s *Service) AssignSubscription(ctx context.Context, tenantID uint64, input AssignSubscriptionInput) (SubscriptionView, error) {
+	if tenantID == 0 {
+		return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "tenantId", Code: "REQUIRED", Message: "租户标识不能为空。"})
+	}
+	plan, err := s.store.PlanByID(ctx, input.PlanID)
+	if err != nil {
+		return SubscriptionView{}, apperr.From(err)
+	}
+	if plan.Status != PlanActive {
+		return SubscriptionView{}, apperr.InvalidState.WithDetail("已下架的套餐不能用于新订阅。")
+	}
+	now := s.now().UTC()
+	startsAt, err := parseDateOr(input.StartsOn, truncateDate(now))
+	if err != nil {
+		return SubscriptionView{}, err
+	}
+	var endsAt *time.Time
+	if strings.TrimSpace(input.EndsOn) != "" {
+		parsed, parseErr := time.Parse("2006-01-02", strings.TrimSpace(input.EndsOn))
+		if parseErr != nil {
+			return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "endsOn", Code: "INVALID_DATE", Message: "结束日期需为 YYYY-MM-DD。"})
+		}
+		if parsed.Before(startsAt) {
+			return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "endsOn", Code: "INVALID_PERIOD", Message: "结束日期不能早于开始日期。"})
+		}
+		endsAt = &parsed
+	}
+	period := strings.TrimSpace(input.BillingPeriod)
+	if period == "" {
+		period = PeriodMonthly
+	}
+	if period != PeriodMonthly && period != PeriodAnnual {
+		return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "billingPeriod", Code: "INVALID_PERIOD", Message: "计费周期仅支持 monthly 或 annual。"})
+	}
+	subscriptionID, err := s.store.NewID()
+	if err != nil {
+		return SubscriptionView{}, apperr.Internal
+	}
+	record := Subscription{
+		TenantID: tenantID, ID: subscriptionID, PlanID: plan.ID, Status: SubscriptionActive,
+		StartsAt: startsAt, EndsAt: endsAt, BillingPeriod: period,
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if closeErr := s.closeCurrent(ctx, tx, tenantID, startsAt); closeErr != nil {
+			return closeErr
+		}
+		if createErr := s.store.CreateSubscription(tx, record); createErr != nil {
+			return createErr
+		}
+		return s.recordAudit(ctx, tx, "billing.subscription.assign", "tenant_subscription", subscriptionID)
+	})
+	if err != nil {
+		return SubscriptionView{}, apperr.From(err)
+	}
+	return s.subscriptionView(record, plan), nil
+}
+
+// RenewInput extends the current subscription.
+type RenewInput struct {
+	Months        int
+	BillingPeriod string
+}
+
+// Renew extends the tenant's current subscription by whole months.
+func (s *Service) Renew(ctx context.Context, tenantID uint64, input RenewInput) (SubscriptionView, error) {
+	months := input.Months
+	if months <= 0 {
+		months = 12
+	}
+	if months > 36 {
+		return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "months", Code: "INVALID_MONTHS", Message: "单次续费不超过 36 个月。"})
+	}
+	if tenantID == 0 {
+		actor, err := tenant.FromContext(ctx)
+		if err != nil {
+			return SubscriptionView{}, apperr.From(err)
+		}
+		tenantID = actor.TenantID
+	}
+	current, err := s.store.CurrentSubscription(ctx, tenantID)
+	if err != nil {
+		return SubscriptionView{}, apperr.From(err)
+	}
+	base := truncateDate(s.now().UTC())
+	if current.EndsAt != nil && current.EndsAt.After(base) {
+		base = truncateDate(*current.EndsAt)
+	}
+	renewed := base.AddDate(0, months, 0)
+	if err := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateSubscription(tx, tenantID, current.ID, map[string]any{
+			"ends_at": renewed,
+		}); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "billing.subscription.renew", "tenant_subscription", current.ID)
+	}); err != nil {
+		return SubscriptionView{}, apperr.From(err)
+	}
+	current.EndsAt = &renewed
+	plan, planErr := s.store.PlanByID(ctx, current.PlanID)
+	if planErr != nil {
+		return s.subscriptionView(current, Plan{}), nil
+	}
+	return s.subscriptionView(current, plan), nil
+}
+
+// CurrentSubscription returns the tenant's active subscription.
+func (s *Service) CurrentSubscription(ctx context.Context, tenantID uint64) (SubscriptionView, error) {
+	if tenantID == 0 {
+		actor, err := tenant.FromContext(ctx)
+		if err != nil {
+			return SubscriptionView{}, apperr.From(err)
+		}
+		tenantID = actor.TenantID
+	}
+	current, err := s.store.CurrentSubscription(ctx, tenantID)
+	if err != nil {
+		return SubscriptionView{}, apperr.From(err)
+	}
+	plan, planErr := s.store.PlanByID(ctx, current.PlanID)
+	if planErr != nil {
+		return s.subscriptionView(current, Plan{}), nil
+	}
+	return s.subscriptionView(current, plan), nil
+}
+
+// History lists a tenant's subscription history.
+func (s *Service) History(ctx context.Context, tenantID uint64) ([]SubscriptionView, error) {
+	if tenantID == 0 {
+		actor, err := tenant.FromContext(ctx)
+		if err != nil {
+			return nil, apperr.From(err)
+		}
+		tenantID = actor.TenantID
+	}
+	records, err := s.store.SubscriptionsByTenant(ctx, tenantID)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]SubscriptionView, 0, len(records))
+	for _, record := range records {
+		plan, planErr := s.store.PlanByID(ctx, record.PlanID)
+		if planErr != nil {
+			plan = Plan{}
+		}
+		views = append(views, s.subscriptionView(record, plan))
+	}
+	return views, nil
+}
+
+// closeCurrent closes the tenant's active subscription one day before the new
+// period starts, so periods never overlap.
+func (s *Service) closeCurrent(ctx context.Context, tx *gorm.DB, tenantID uint64, startsAt time.Time) error {
+	current, err := s.store.CurrentSubscriptionTx(tx, tenantID)
+	if err != nil {
+		if errors.Is(err, apperr.NotFound) {
+			return nil
+		}
+		return err
+	}
+	closed := startsAt.AddDate(0, 0, -1)
+	if !closed.After(current.StartsAt) {
+		closed = current.StartsAt
+	}
+	return s.store.UpdateSubscription(tx, tenantID, current.ID, map[string]any{
+		"status": SubscriptionSuperseded, "ends_at": closed,
+	})
+}
+
+func (s *Service) subscriptionView(record Subscription, plan Plan) SubscriptionView {
+	limits := decodeLimits(plan.LimitsJSON)
+	_ = limits
+	view := SubscriptionView{
+		SubscriptionID: ids.Encode(ids.Subscription, record.ID),
+		TenantID:       formatID(record.TenantID),
+		PlanID:         formatID(record.PlanID),
+		PlanCode:       plan.Code,
+		PlanName:       plan.Name,
+		Status:         record.Status,
+		StartsOn:       record.StartsAt.Format("2006-01-02"),
+		BillingPeriod:  record.BillingPeriod,
+		RenewalMode:    RenewalManual,
+		AllowedActions: []string{},
+		CreatedAt:      record.CreatedAt,
+	}
+	if record.EndsAt != nil {
+		endsOn := record.EndsAt.Format("2006-01-02")
+		view.EndsOn = &endsOn
+	}
+	if record.Status == SubscriptionActive || record.Status == SubscriptionTrial {
+		view.AllowedActions = append(view.AllowedActions, "renew")
+	}
+	return view
+}
+
+func (s *Service) recordAudit(ctx context.Context, tx *gorm.DB, actionCode, resourceType string, resourceID uint64) error {
+	if s.audit == nil {
+		return nil
+	}
+	return s.audit.Record(ctx, tx, audit.Event{ActionCode: actionCode, ResourceType: resourceType, ResourceID: resourceID})
+}
+
+func planView(record Plan) PlanView {
+	limits := decodeLimits(record.LimitsJSON)
+	features := decodeFeatures(record.FeaturesJSON)
+	return PlanView{
+		PlanID:            formatID(record.ID),
+		PlanCode:          record.Code,
+		Name:              record.Name,
+		Description:       features.Description,
+		MonthlyPriceCents: limits.MonthlyPriceCents,
+		Currency:          currencyOr(limits.Currency),
+		SeatQuota:         limits.MaxEmployees,
+		AITokenQuota:      limits.AIRunsPerMonth,
+		Status:            record.Status,
+	}
+}
+
+func decodeLimits(raw json.RawMessage) PlanLimits {
+	limits := PlanLimits{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &limits)
+	}
+	return limits
+}
+
+func decodeFeatures(raw json.RawMessage) planFeatures {
+	features := planFeatures{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &features)
+	}
+	return features
+}
+
+func currencyOr(value string) string {
+	if strings.TrimSpace(value) == "" {
+		return "CNY"
+	}
+	return value
+}
+
+func formatID(value uint64) string {
+	return strconv.FormatUint(value, 10)
+}
+
+func parseDateOr(raw string, fallback time.Time) (time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return fallback, nil
+	}
+	parsed, err := time.Parse("2006-01-02", trimmed)
+	if err != nil {
+		return time.Time{}, apperr.Validation(apperr.FieldError{Field: "startsOn", Code: "INVALID_DATE", Message: "开始日期需为 YYYY-MM-DD。"})
+	}
+	return parsed, nil
+}
+
+func truncateDate(value time.Time) time.Time {
+	return time.Date(value.Year(), value.Month(), value.Day(), 0, 0, 0, 0, time.UTC)
+}

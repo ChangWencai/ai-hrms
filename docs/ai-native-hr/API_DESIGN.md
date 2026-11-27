@@ -134,6 +134,8 @@ flowchart LR
 | 审计 | `GET /audit/events` | 按时间、操作者、动作、结果和类别查询授权范围内的脱敏记录 |
 | 通知 | `GET /notifications`、`POST /notifications/{notificationId}/actions/mark-read`、`POST /notifications/actions/mark-all-read` | 查询当前成员通知、未读计数与已读标记 |
 | 平台运营 | `GET /v1/platform/tenants`、`GET /v1/platform/tenants/{tenantId}`、`GET /v1/platform/tenants/{tenantId}/usage` | 以独立平台身份查看租户状态和基础用量 |
+| 套餐与订阅 | `GET/POST /platform/plans`、`PATCH /platform/plans/{planId}`、`PUT /platform/tenants/{tenantId}/subscription`、`GET /subscription`、`GET /subscription/history`、`POST /subscription/actions/renew` | 套餐目录维护、租户订阅设置与续费，历史订阅期保留 |
+
 | 组织 | `GET/POST /departments`、`GET/PATCH /departments/{id}` | 部门管理 |
 | 法人主体 | `GET/POST /legal-entities`、`PATCH /legal-entities/{entityId}` | 用工关系挂靠的法人主体维护 |
 | 职级 | `GET/POST /job-levels`、`PATCH /job-levels/{jobLevelId}` | 职级目录维护 |

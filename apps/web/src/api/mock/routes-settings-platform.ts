@@ -731,3 +731,42 @@ define('POST', '/v1/tenants/:tenantId/performance/reviews/:reviewId/interview-no
   return created({ items: tenant.dataset.interviewNotes })
 })
 
+
+define('GET', '/v1/platform/plans', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.plan.read')
+  return ok({ items: ctx.db.billingPlans })
+})
+
+define('GET', '/v1/tenants/:tenantId/subscription', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'tenant.subscription.read')
+  const subscription = tenant.dataset.billingSubscription
+  if (!subscription) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '尚未开通订阅。')
+  return ok(subscription)
+})
+
+define('GET', '/v1/tenants/:tenantId/subscription/history', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'tenant.subscription.read')
+  const items = tenant.dataset.billingSubscription ? [tenant.dataset.billingSubscription] : []
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/subscription/actions/renew', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'tenant.subscription.write')
+  const subscription = tenant.dataset.billingSubscription
+  if (!subscription) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '尚未开通订阅。')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const months = Number(body.months ?? 12)
+  if (!months || months <= 0 || months > 36) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '续费月数需在 1 到 36 之间。')
+  }
+  const base = subscription.endsOn ? new Date(subscription.endsOn) : new Date()
+  base.setMonth(base.getMonth() + months)
+  subscription.endsOn = base.toISOString().slice(0, 10)
+  subscription.version = (subscription.version ?? 1) + 1
+  return ok(subscription)
+})
+

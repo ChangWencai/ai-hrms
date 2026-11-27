@@ -172,6 +172,22 @@ export interface TenantDataset {
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
   trainingSessions?: { sessionId: string; courseId: string; courseTitle?: string; sessionCode: string; startsAt: string; endsAt: string; timezone: string; capacity?: number; enrolled: number; status: string; createdAt: string }[]
   performanceTemplates?: { templateId: string; code: string; name: string; versionNo: number; status: string; sections: unknown[]; createdAt: string }[]
+  billingSubscription?: {
+    subscriptionId: string
+    tenantId: string
+    planId: string
+    planCode?: string
+    planName?: string
+    status: string
+    startsOn: string
+    endsOn?: string
+    seatCount?: number
+    aiTokenQuota?: number
+    renewalMode: string
+    version: number
+    allowedActions: string[]
+    createdAt: string
+  }
   interviewNotes?: { noteId: string; reviewId: string; interviewedAt: string; summary: string; agreements: string; nextSteps: string; createdAt: string }[]
   performanceGoals?: { goalId: string; title: string; status: string; result?: string }[]
   shifts?: { shiftId: string; code: string; name: string; startLocalTime: string; endLocalTime: string; crossesMidnight: boolean; breakMinutes: number; timezone: string; status: string; workMinutes: number }[]
@@ -193,11 +209,25 @@ export interface IdempotencyRecord {
   headers: Record<string, string>
 }
 
+/** mock 内部的套餐类型;字段与后端 billing_plans 视图一致。 */
+export interface BillingPlan {
+  planId: string
+  planCode: string
+  name: string
+  description?: string
+  monthlyPriceCents: number
+  currency: string
+  seatQuota?: number
+  aiTokenQuota?: number
+  status: string
+}
+
 export interface MockDb {
   users: MockUser[]
   sessions: Map<string, MockSession>
   idempotency: Map<string, IdempotencyRecord>
   datasets: Map<string, TenantDataset>
+  billingPlans: BillingPlan[]
   platformTenants: PlatformTenant[]
   platformUsage: Map<string, PlatformUsage>
   permissionCatalog: PermissionCatalogItem[]
@@ -249,6 +279,8 @@ const HR_CAPABILITIES = [
   'ai.evaluation.manage',
   'analytics.metric.read',
   'analytics.risk.read',
+  'tenant.subscription.read',
+  'tenant.subscription.write',
   // 通知配置:后端 hr_admin 具备 settings.read,写权限属企业管理员;
   // mock 用同一能力集演示设置页,故一并授予读写。
   'tenant.settings.read',
@@ -1856,6 +1888,22 @@ function seedXinghai(): TenantDataset {
       { goalId: 'pgoal_1', title: '交付招聘系统核心流程', status: 'draft' },
       { goalId: 'pgoal_2', title: '单元测试覆盖率提升到 70%', status: 'draft' },
     ],
+    billingSubscription: {
+      subscriptionId: 'sub_seed_01',
+      tenantId: 't_01',
+      planId: 'plan_2',
+      planCode: 'pro',
+      planName: '专业版',
+      status: 'active',
+      startsOn: '2026-01-01',
+      endsOn: '2026-12-31',
+      seatCount: 100,
+      aiTokenQuota: 5000000,
+      renewalMode: 'manual',
+      version: 1,
+      allowedActions: ['renew'],
+      createdAt: '2026-01-01T00:00:00Z',
+    },
   }
 }
 
@@ -2114,6 +2162,11 @@ const USERS: MockUser[] = [
   },
 ]
 
+const PLATFORM_PLANS: BillingPlan[] = [
+  { planId: 'plan_1', planCode: 'starter', name: '入门版', description: '适合 20 人以内团队', monthlyPriceCents: 9900, currency: 'CNY', seatQuota: 20, aiTokenQuota: 1000000, status: 'active' },
+  { planId: 'plan_2', planCode: 'pro', name: '专业版', description: '适合成长型企业', monthlyPriceCents: 29900, currency: 'CNY', seatQuota: 100, aiTokenQuota: 5000000, status: 'active' },
+]
+
 const PLATFORM_TENANTS: PlatformTenant[] = [
   { tenantId: 't_01', name: '星海科技', plan: '试用版', status: 'active', createdAt: '2023-05-10T02:00:00Z', memberCount: 5, employeeCount: 9, trialEndsOn: '2026-12-10' },
   { tenantId: 't_02', name: '云杉医疗', plan: '标准版', status: 'trial', createdAt: '2024-03-01T02:00:00Z', memberCount: 1, employeeCount: 1, trialEndsOn: '2026-12-20' },
@@ -2166,6 +2219,7 @@ function createMockDb(): MockDb {
     sessions: new Map<string, MockSession>(),
     idempotency: new Map<string, IdempotencyRecord>(),
     datasets,
+    billingPlans: PLATFORM_PLANS,
     platformTenants: PLATFORM_TENANTS,
     platformUsage: PLATFORM_USAGE,
     permissionCatalog: PERMISSION_CATALOG,

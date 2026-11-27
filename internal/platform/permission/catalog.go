@@ -21,6 +21,12 @@ const (
 	PlatformTenantRead   Code = "platform.tenant.read"
 	PlatformTenantManage Code = "platform.tenant.manage"
 	PlatformUsageRead    Code = "platform.usage.read"
+	// SaaS 套餐与订阅(PRD 2.3 商业目标)。
+	PlatformPlanRead           Code = "platform.plan.read"
+	PlatformPlanManage         Code = "platform.plan.manage"
+	PlatformSubscriptionManage Code = "platform.subscription.manage"
+	TenantSubscriptionRead     Code = "tenant.subscription.read"
+	TenantSubscriptionWrite    Code = "tenant.subscription.write"
 
 	OrgLegalEntityRead  Code = "org.legal_entity.read"
 	OrgLegalEntityWrite Code = "org.legal_entity.write"
@@ -129,6 +135,11 @@ var Catalog = []Definition{
 	{PlatformTenantRead, "platform.tenant", "read", "查看租户状态", false},
 	{PlatformTenantManage, "platform.tenant", "manage", "管理租户生命周期", false},
 	{PlatformUsageRead, "platform.usage", "read", "查看平台用量", false},
+	{PlatformPlanRead, "platform.plan", "read", "查看套餐目录", true},
+	{PlatformPlanManage, "platform.plan", "manage", "维护套餐", true},
+	{PlatformSubscriptionManage, "platform.subscription", "manage", "管理租户订阅", true},
+	{TenantSubscriptionRead, "tenant.subscription", "read", "查看企业订阅", true},
+	{TenantSubscriptionWrite, "tenant.subscription", "write", "配置企业订阅与续费", true},
 	{OrgLegalEntityRead, "org.legal_entity", "read", "查看法人主体", true},
 	{OrgLegalEntityWrite, "org.legal_entity", "write", "维护法人主体", true},
 	{OrgDepartmentRead, "org.department", "read", "查看组织部门", true},

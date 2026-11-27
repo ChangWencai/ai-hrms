@@ -1,0 +1,208 @@
+package billing
+
+import (
+	"context"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"example.com/aihr/hrms/internal/platform/apperr"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+)
+
+func newTestService(t *testing.T) (*Service, context.Context) {
+	t.Helper()
+	dsn := "file:billing_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"
+	db, err := gorm.Open(sqlite.Open(dsn), &gorm.Config{Logger: logger.Discard})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	sqlDB, _ := db.DB()
+	sqlDB.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(Models()...); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	next := uint64(0)
+	nextID := func() (uint64, error) { next++; return 700000 + next, nil }
+	store, err := NewStore(db, nextID)
+	if err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	service, err := NewService(Options{
+		Store: store,
+		Now:   func() time.Time { return time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC) },
+	})
+	if err != nil {
+		t.Fatalf("service: %v", err)
+	}
+	return service, context.Background()
+}
+
+// TestPlanLifecycle 验证套餐创建、重复编码拒绝与下架。
+func TestPlanLifecycle(t *testing.T) {
+	service, ctx := newTestService(t)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{
+		Code: "starter", Name: "入门版", Description: "适合小团队",
+		MonthlyPriceCents: 9900, SeatQuota: 20, AITokenQuota: 1000000,
+	})
+	if err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+	if plan.PlanCode != "starter" || plan.MonthlyPriceCents != 9900 || plan.Status != PlanActive {
+		t.Fatalf("plan = %+v", plan)
+	}
+	if plan.Description != "适合小团队" || plan.Currency != "CNY" {
+		t.Fatalf("plan extras = %+v", plan)
+	}
+	// 重复编码必须拒绝,否则会污染订阅引用。
+	if _, err := service.CreatePlan(ctx, CreatePlanInput{Code: "starter", Name: "重复"}); err == nil {
+		t.Fatal("重复套餐编码应被拒绝")
+	}
+	planID := mustParseID(t, plan.PlanID)
+	updated, err := service.UpdatePlan(ctx, planID, UpdatePlanInput{Status: PlanRetired})
+	if err != nil {
+		t.Fatalf("update plan: %v", err)
+	}
+	if updated.Status != PlanRetired {
+		t.Fatalf("status = %s", updated.Status)
+	}
+	// 价格调整应写回 limits_json。
+	price := uint64(12900)
+	repriced, err := service.UpdatePlan(ctx, planID, UpdatePlanInput{MonthlyPriceCents: &price})
+	if err != nil {
+		t.Fatalf("reprice: %v", err)
+	}
+	if repriced.MonthlyPriceCents != 12900 {
+		t.Fatalf("price = %d", repriced.MonthlyPriceCents)
+	}
+}
+
+// TestAssignSubscriptionClosesPreviousPeriod 验证换套餐时旧订阅期被关闭,
+// 历史保留,且下一期从生效日前一天结束。
+func TestAssignSubscriptionClosesPreviousPeriod(t *testing.T) {
+	service, ctx := newTestService(t)
+	starter, err := service.CreatePlan(ctx, CreatePlanInput{Code: "starter", Name: "入门版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	pro, err := service.CreatePlan(ctx, CreatePlanInput{Code: "pro", Name: "专业版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	starterID := mustParseID(t, starter.PlanID)
+	proID := mustParseID(t, pro.PlanID)
+
+	tenantID := uint64(9001)
+	first, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: starterID, StartsOn: "2027-01-01", EndsOn: "2027-06-30", BillingPeriod: PeriodMonthly,
+	})
+	if err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	if first.Status != SubscriptionActive || first.EndsOn == nil || *first.EndsOn != "2027-06-30" {
+		t.Fatalf("first = %+v", first)
+	}
+	// 升级到专业版,从 2027-03-01 开始:旧期应关闭在 2027-02-28。
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: proID, StartsOn: "2027-03-01",
+	}); err != nil {
+		t.Fatalf("reassign: %v", err)
+	}
+	history, err := service.History(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("history: %v", err)
+	}
+	if len(history) != 2 {
+		t.Fatalf("history = %d, want 2(保留历史)", len(history))
+	}
+	var superseded *SubscriptionView
+	for i := range history {
+		if history[i].Status == SubscriptionSuperseded {
+			superseded = &history[i]
+		}
+	}
+	if superseded == nil {
+		t.Fatalf("history = %+v", history)
+	}
+	if superseded.EndsOn == nil || *superseded.EndsOn != "2027-02-28" {
+		t.Fatalf("closed on = %v, want 2027-02-28", superseded.EndsOn)
+	}
+	current, err := service.CurrentSubscription(ctx, tenantID)
+	if err != nil {
+		t.Fatalf("current: %v", err)
+	}
+	if current.PlanCode != "pro" {
+		t.Fatalf("current plan = %s", current.PlanCode)
+	}
+}
+
+// TestRenewExtendsFromLaterOfNowOrEnd 验证续费从「今天」与「原结束日」的较晚者
+// 起算,避免重复购买已过去的月份。
+func TestRenewExtendsFromLaterOfNowOrEnd(t *testing.T) {
+	service, ctx := newTestService(t)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{Code: "pro", Name: "专业版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	tenantID := uint64(9002)
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: planID, StartsOn: "2026-01-01", EndsOn: "2026-12-31",
+	}); err != nil {
+		t.Fatalf("assign: %v", err)
+	}
+	// 当前时间 2027-01-15 已过期 > 2026-12-31,应从今天起算 12 个月到 2028-01-15。
+	renewed, err := service.Renew(ctx, tenantID, RenewInput{Months: 12})
+	if err != nil {
+		t.Fatalf("renew: %v", err)
+	}
+	if renewed.EndsOn == nil || *renewed.EndsOn != "2028-01-15" {
+		t.Fatalf("endsOn = %v, want 2028-01-15", renewed.EndsOn)
+	}
+	// 再续 6 个月应叠加在原结束日之上。
+	again, err := service.Renew(ctx, tenantID, RenewInput{Months: 6})
+	if err != nil {
+		t.Fatalf("renew again: %v", err)
+	}
+	if again.EndsOn == nil || *again.EndsOn != "2028-07-15" {
+		t.Fatalf("endsOn = %v, want 2028-07-15", again.EndsOn)
+	}
+}
+
+// TestAssignRejectsRetiredPlan 验证已下架套餐不能用于新订阅。
+func TestAssignRejectsRetiredPlan(t *testing.T) {
+	service, ctx := newTestService(t)
+	plan, err := service.CreatePlan(ctx, CreatePlanInput{Code: "legacy", Name: "旧版"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	planID := mustParseID(t, plan.PlanID)
+	if _, err := service.UpdatePlan(ctx, planID, UpdatePlanInput{Status: PlanRetired}); err != nil {
+		t.Fatalf("retire: %v", err)
+	}
+	if _, err := service.AssignSubscription(ctx, uint64(9003), AssignSubscriptionInput{PlanID: planID}); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("retired plan error = %v", err)
+	}
+}
+
+// TestCurrentSubscriptionMissingReturnsNotFound 验证未开通订阅时服务层返回
+// NOT_FOUND(而不是 500),前端据此显示"尚未开通订阅"。
+func TestCurrentSubscriptionMissingReturnsNotFound(t *testing.T) {
+	service, ctx := newTestService(t)
+	if _, err := service.CurrentSubscription(ctx, uint64(9100)); !apperr.Is(err, "RESOURCE_NOT_FOUND") {
+		t.Fatalf("error = %v, want RESOURCE_NOT_FOUND", err)
+	}
+}
+
+// mustParseID parses the numeric identifier produced by the view helpers.
+func mustParseID(t *testing.T, raw string) uint64 {
+	t.Helper()
+	value, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil {
+		t.Fatalf("parse id %q: %v", raw, err)
+	}
+	return value
+}
