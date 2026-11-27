@@ -24,7 +24,7 @@ func TestHTTPAnalyticsCatalogAndQuery(t *testing.T) {
 	for _, item := range items {
 		codes[stringField(t, item.(map[string]any), "code")] = true
 	}
-	for _, required := range []string{"workforce.headcount", "workforce.new_hires", "attendance.leave_days", "attendance.pending_leave"} {
+	for _, required := range []string{"workforce.headcount", "workforce.new_hires", "attendance.leave_days", "attendance.pending_leave", "payroll.cost", "recruitment.pipeline", "attendance.exceptions"} {
 		if !codes[required] {
 			t.Fatalf("catalog missing %s: %v", required, codes)
 		}
@@ -75,7 +75,7 @@ func TestHTTPAnalyticsCatalogAndQuery(t *testing.T) {
 	}
 	// Unauthorized metric codes are rejected with a validation error.
 	status, rejected := client.request(http.MethodPost, base+"/analytics/queries", map[string]any{
-		"metrics": []string{"payroll.cost"},
+		"metrics": []string{"not.a.real_metric"},
 	}, accessToken)
 	if status != http.StatusUnprocessableEntity {
 		t.Fatalf("unknown metric status = %d, body = %v", status, rejected)

@@ -318,3 +318,50 @@ func optionalDate(value string) (*time.Time, error) {
 	parsed = parsed.UTC()
 	return &parsed, nil
 }
+
+// PipelineStats aggregates the hiring funnel.
+type PipelineStats struct {
+	OpenRequisitions int
+	Applications     int
+	Interviews       int
+	Offers           int
+}
+
+// RecruitmentPipeline counts the current hiring funnel.
+func (s *Service) RecruitmentPipeline(ctx context.Context) (PipelineStats, error) {
+	stats := PipelineStats{}
+	requisitions, err := s.ListRequisitions(ctx, "")
+	if err != nil {
+		return PipelineStats{}, err
+	}
+	for _, requisition := range requisitions {
+		if requisition.Status == "open" || requisition.Status == "approved" {
+			stats.OpenRequisitions++
+		}
+	}
+	applications, err := s.ListApplications(ctx, 0, 0, "")
+	if err != nil {
+		return PipelineStats{}, err
+	}
+	stats.Applications = len(applications)
+	for _, application := range applications {
+		interviews, interviewErr := s.ListInterviews(ctx, mustDecodeApplicationID(application.ApplicationID))
+		if interviewErr != nil {
+			continue
+		}
+		stats.Interviews += len(interviews)
+		if application.Status == "offer" || application.Status == "offered" {
+			stats.Offers++
+		}
+	}
+	return stats, nil
+}
+
+// mustDecodeApplicationID decodes an application id, returning 0 when invalid.
+func mustDecodeApplicationID(raw string) uint64 {
+	decoded, err := ids.Decode(ids.Application, raw)
+	if err != nil {
+		return 0
+	}
+	return decoded
+}

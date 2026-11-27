@@ -6,6 +6,7 @@ package analytics
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sort"
 	"strings"
@@ -14,6 +15,8 @@ import (
 	"example.com/aihr/hrms/internal/ai"
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
+	"example.com/aihr/hrms/internal/hr/payroll"
+	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/tenant"
 )
@@ -27,6 +30,10 @@ const (
 	MetricPendingLeave = "attendance.pending_leave"
 	// MetricAITokens reports model token consumption, required by PRD SAAS-004.
 	MetricAITokens = "ai.tokens"
+	// PRD 5.1 数据分析细分:人力成本、招聘漏斗、考勤异常。
+	MetricPayrollCost          = "payroll.cost"
+	MetricRecruitmentPipeline  = "recruitment.pipeline"
+	MetricAttendanceExceptions = "attendance.exceptions"
 )
 
 // MetricDefinition describes one metric and how it is computed.
@@ -48,6 +55,9 @@ var Catalog = []MetricDefinition{
 	{Code: MetricLeaveDays, Name: "请假时长", Description: "期间内请假折算天数，按假期类型拆分", Unit: "天", Dimension: "leave_type", Source: "leave_applications", Permission: "analytics.metric.read"},
 	{Code: MetricPendingLeave, Name: "待审批请假", Description: "期间内仍待审批的请假申请数", Unit: "件", Dimension: "none", Source: "leave_applications", Permission: "analytics.metric.read"},
 	{Code: MetricAITokens, Name: "AI Token 用量", Description: "期间内模型调用消耗的输入与输出 Token，按日拆分", Unit: "Token", Dimension: "day", Source: "ai_usage_records", Permission: "analytics.metric.read"},
+	{Code: MetricPayrollCost, Name: "人力成本", Description: "期间内已发布工资单的应发合计，按月拆分", Unit: "元", Dimension: "month", Source: "payslips", Permission: "analytics.metric.read"},
+	{Code: MetricRecruitmentPipeline, Name: "招聘漏斗", Description: "进行中的招聘需求、申请、面试与 Offer 数量", Unit: "件", Dimension: "stage", Source: "requisitions, applications, interviews, offers", Permission: "analytics.metric.read"},
+	{Code: MetricAttendanceExceptions, Name: "考勤异常", Description: "期间内迟到、早退、缺勤的日结果条数", Unit: "次", Dimension: "none", Source: "attendance_daily_results", Permission: "analytics.metric.read"},
 }
 
 // WorkforceSource is the employee aggregate surface.
@@ -65,6 +75,21 @@ type AIUsageSource interface {
 	UsageStats(ctx context.Context, from, to time.Time) (ai.UsageStats, error)
 }
 
+// PayrollSource aggregates payroll amounts for the cost metric.
+type PayrollSource interface {
+	PayrollCost(ctx context.Context, from, to time.Time) (payroll.CostStats, error)
+}
+
+// RecruitmentSource aggregates the hiring funnel.
+type RecruitmentSource interface {
+	RecruitmentPipeline(ctx context.Context) (recruitment.PipelineStats, error)
+}
+
+// AttendanceSource aggregates attendance exceptions.
+type AttendanceSource interface {
+	AttendanceExceptionCount(ctx context.Context, from, to time.Time) (int, error)
+}
+
 // OrgDirectory resolves dimension labels.
 type OrgDirectory interface {
 	DepartmentName(ctx context.Context, tenantID, departmentID uint64) (string, bool)
@@ -72,20 +97,26 @@ type OrgDirectory interface {
 
 // Options configures the analytics service.
 type Options struct {
-	Workforce WorkforceSource
-	Leave     LeaveSource
-	AIUsage   AIUsageSource
-	Org       OrgDirectory
-	Log       *slog.Logger
+	Workforce   WorkforceSource
+	Leave       LeaveSource
+	AIUsage     AIUsageSource
+	Org         OrgDirectory
+	Payroll     PayrollSource
+	Recruitment RecruitmentSource
+	Attendance  AttendanceSource
+	Log         *slog.Logger
 }
 
 // Service implements the metric catalog and aggregate queries.
 type Service struct {
-	workforce WorkforceSource
-	leave     LeaveSource
-	aiUsage   AIUsageSource
-	org       OrgDirectory
-	log       *slog.Logger
+	workforce       WorkforceSource
+	leave           LeaveSource
+	aiUsage         AIUsageSource
+	org             OrgDirectory
+	payroll         PayrollSource
+	recruitment     RecruitmentSource
+	attendanceStats AttendanceSource
+	log             *slog.Logger
 }
 
 // NewService builds the analytics service.
@@ -97,7 +128,11 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{workforce: options.Workforce, leave: options.Leave, aiUsage: options.AIUsage, org: options.Org, log: logger}, nil
+	return &Service{
+		workforce: options.Workforce, leave: options.Leave, aiUsage: options.AIUsage, org: options.Org,
+		payroll: options.Payroll, recruitment: options.Recruitment, attendanceStats: options.Attendance,
+		log: logger,
+	}, nil
 }
 
 // Catalog returns the fixed metric catalog.
@@ -193,12 +228,12 @@ func (s *Service) Query(ctx context.Context, input QueryInput) (QueryResult, err
 		usage = aggregated
 	}
 	for _, definition := range selected {
-		result.Results = append(result.Results, s.compute(ctx, actor.TenantID, definition, workforce, leave, usage))
+		result.Results = append(result.Results, s.compute(ctx, actor.TenantID, definition, workforce, leave, usage, from, to))
 	}
 	return result, nil
 }
 
-func (s *Service) compute(ctx context.Context, tenantID uint64, definition MetricDefinition, workforce employee.WorkforceStats, leave attendance.LeaveStats, usage ai.UsageStats) MetricResult {
+func (s *Service) compute(ctx context.Context, tenantID uint64, definition MetricDefinition, workforce employee.WorkforceStats, leave attendance.LeaveStats, usage ai.UsageStats, from, to time.Time) MetricResult {
 	result := MetricResult{
 		Code: definition.Code, Name: definition.Name, Unit: definition.Unit,
 		Dimension: definition.Dimension, Points: []Point{},
@@ -261,6 +296,62 @@ func (s *Service) compute(ctx context.Context, tenantID uint64, definition Metri
 		result.Points = append(result.Points, Point{
 			Dimension: "status:pending", DimensionLabel: "待审批", Value: formatCount(int(leave.PendingCount)), Unit: definition.Unit,
 		})
+	case MetricPayrollCost:
+		if s.payroll == nil {
+			result.Total = "0"
+			result.CalculatedFrom = "未接入薪酬数据"
+			return result
+		}
+		stats, statsErr := s.payroll.PayrollCost(ctx, from, to)
+		if statsErr != nil {
+			result.Total = "0"
+			result.CalculatedFrom = "薪酬数据暂不可用"
+			return result
+		}
+		result.Total = formatCents(stats.GrossCents)
+		months := make([]string, 0, len(stats.ByMonthGrossCents))
+		for month := range stats.ByMonthGrossCents {
+			months = append(months, month)
+		}
+		sort.Strings(months)
+		for _, month := range months {
+			result.Points = append(result.Points, Point{Dimension: "month:" + month, DimensionLabel: month, Value: formatCents(stats.ByMonthGrossCents[month]), Unit: definition.Unit})
+		}
+		result.Caliber = fmt.Sprintf("已发布工资单 %d 份，按应发合计统计；不含单位承担的社保公积金", stats.PayslipCount)
+	case MetricRecruitmentPipeline:
+		if s.recruitment == nil {
+			result.Total = "0"
+			result.CalculatedFrom = "未接入招聘数据"
+			return result
+		}
+		pipeline, pipelineErr := s.recruitment.RecruitmentPipeline(ctx)
+		if pipelineErr != nil {
+			result.Total = "0"
+			result.CalculatedFrom = "招聘数据暂不可用"
+			return result
+		}
+		result.Points = []Point{
+			{Dimension: "stage:open", DimensionLabel: "招聘中需求", Value: formatCount(pipeline.OpenRequisitions), Unit: definition.Unit},
+			{Dimension: "stage:applied", DimensionLabel: "申请", Value: formatCount(pipeline.Applications), Unit: definition.Unit},
+			{Dimension: "stage:interview", DimensionLabel: "面试", Value: formatCount(pipeline.Interviews), Unit: definition.Unit},
+			{Dimension: "stage:offer", DimensionLabel: "Offer", Value: formatCount(pipeline.Offers), Unit: definition.Unit},
+		}
+		result.Total = formatCount(pipeline.Applications)
+		result.Caliber = "当前时点的漏斗快照，非区间累计"
+	case MetricAttendanceExceptions:
+		if s.attendanceStats == nil {
+			result.Total = "0"
+			result.CalculatedFrom = "未接入考勤数据"
+			return result
+		}
+		count, countErr := s.attendanceStats.AttendanceExceptionCount(ctx, from, to)
+		if countErr != nil {
+			result.Total = "0"
+			result.CalculatedFrom = "考勤数据暂不可用"
+			return result
+		}
+		result.Total = formatCount(count)
+		result.Caliber = "迟到、早退、缺勤的日结果条数之和"
 	}
 	return result
 }
@@ -313,4 +404,18 @@ func metricSelected(definitions []MetricDefinition, code string) bool {
 		}
 	}
 	return false
+}
+
+// SetMetricSources wires the optional metric sources used by the payroll cost,
+// recruitment pipeline and attendance exception metrics. They are injected
+// after construction because those domains are initialised later.
+func (s *Service) SetMetricSources(payrollSource PayrollSource, recruitmentSource RecruitmentSource, attendanceSource AttendanceSource) {
+	s.payroll = payrollSource
+	s.recruitment = recruitmentSource
+	s.attendanceStats = attendanceSource
+}
+
+// formatCents renders integer cents as a decimal amount string.
+func formatCents(value uint64) string {
+	return fmt.Sprintf("%d.%02d", value/100, value%100)
 }

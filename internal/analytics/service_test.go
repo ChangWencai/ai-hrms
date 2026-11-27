@@ -8,6 +8,8 @@ import (
 
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
+	"example.com/aihr/hrms/internal/hr/payroll"
+	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/tenant"
 )
@@ -163,5 +165,88 @@ func TestAnalyticsSourceErrorPropagates(t *testing.T) {
 	workforce.err = apperr.DependencyUnavailable
 	if _, err := service.Query(ctx, QueryInput{Metrics: []string{MetricHeadcount}}); err == nil {
 		t.Fatal("source error should propagate")
+	}
+}
+
+type stubPayroll struct{ stats payroll.CostStats }
+
+func (s stubPayroll) PayrollCost(context.Context, time.Time, time.Time) (payroll.CostStats, error) {
+	return s.stats, nil
+}
+
+type stubRecruitment struct{ stats recruitment.PipelineStats }
+
+func (s stubRecruitment) RecruitmentPipeline(context.Context) (recruitment.PipelineStats, error) {
+	return s.stats, nil
+}
+
+type stubAttendanceStats struct{ count int }
+
+func (s stubAttendanceStats) AttendanceExceptionCount(context.Context, time.Time, time.Time) (int, error) {
+	return s.count, nil
+}
+
+// TestNewMetricsCoverAnalysisAreas 验证 PRD 5.1 数据分析细分新增的三个人力成本、
+// 招聘漏斗与考勤异常指标能基于数据源算出结果。
+func TestNewMetricsCoverAnalysisAreas(t *testing.T) {
+	service, _, _, ctx := newTestService(t)
+	service.SetMetricSources(
+		stubPayroll{stats: payroll.CostStats{
+			GrossCents:        1500000,
+			DeductionCents:    150000,
+			NetCents:          1350000,
+			PayslipCount:      3,
+			ByMonthGrossCents: map[string]uint64{"2026-10": 700000, "2026-11": 800000},
+		}},
+		stubRecruitment{stats: recruitment.PipelineStats{OpenRequisitions: 4, Applications: 12, Interviews: 7, Offers: 2}},
+		stubAttendanceStats{count: 9},
+	)
+	result, err := service.Query(ctx, QueryInput{
+		Metrics:  []string{MetricPayrollCost, MetricRecruitmentPipeline, MetricAttendanceExceptions},
+		FromDate: "2026-10-01", ToDate: "2026-11-30",
+	})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if len(result.Results) != 3 {
+		t.Fatalf("results = %d", len(result.Results))
+	}
+	byCode := map[string]MetricResult{}
+	for _, item := range result.Results {
+		byCode[item.Code] = item
+	}
+	// 人力成本:15000.00 元,并按月拆分两个点。
+	cost := byCode[MetricPayrollCost]
+	if cost.Total != "15000.00" {
+		t.Fatalf("payroll cost total = %q", cost.Total)
+	}
+	if len(cost.Points) != 2 {
+		t.Fatalf("payroll cost points = %d", len(cost.Points))
+	}
+	// 招聘漏斗:四个阶段点,合计为申请数。
+	pipeline := byCode[MetricRecruitmentPipeline]
+	if len(pipeline.Points) != 4 || pipeline.Total != "12" {
+		t.Fatalf("pipeline = %+v", pipeline)
+	}
+	// 考勤异常:9 次。
+	if byCode[MetricAttendanceExceptions].Total != "9" {
+		t.Fatalf("exceptions = %q", byCode[MetricAttendanceExceptions].Total)
+	}
+}
+
+// TestNewMetricsDegradeWithoutSources 验证未接入数据源时指标返回 0 而不报错。
+func TestNewMetricsDegradeWithoutSources(t *testing.T) {
+	service, _, _, ctx := newTestService(t)
+	result, err := service.Query(ctx, QueryInput{
+		Metrics:  []string{MetricPayrollCost, MetricRecruitmentPipeline, MetricAttendanceExceptions},
+		FromDate: "2026-10-01", ToDate: "2026-11-30",
+	})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	for _, item := range result.Results {
+		if item.Total != "0" {
+			t.Fatalf("%s total = %q, want 0", item.Code, item.Total)
+		}
 	}
 }

@@ -534,3 +534,21 @@ func (s *Service) ListExceptionResults(ctx context.Context, fromDate, toDate str
 	}
 	return views, nil
 }
+
+// AttendanceExceptionCount counts late, early-leave and absent daily results.
+func (s *Service) AttendanceExceptionCount(ctx context.Context, from, to time.Time) (int, error) {
+	results, err := s.ListExceptionResults(ctx, from.Format("2006-01-02"), to.Format("2006-01-02"))
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, result := range results {
+		if result.Status == "late" || result.Status == "absent" || result.statusEarlyLeave() {
+			count++
+		}
+	}
+	return count, nil
+}
+
+// statusEarlyLeave reports whether the daily result is an early leave.
+func (v DailyResultView) statusEarlyLeave() bool { return v.Status == "early_leave" }

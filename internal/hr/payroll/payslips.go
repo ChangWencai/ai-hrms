@@ -3,6 +3,7 @@ package payroll
 import (
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -127,3 +128,71 @@ func (s *Service) payslipView(ctx context.Context, slip Payslip, employee RunEmp
 var _ = strings.TrimSpace
 var _ = time.Now
 var _ = gorm.ErrRecordNotFound
+
+// CostStats aggregates payroll amounts for a period.
+type CostStats struct {
+	GrossCents        uint64
+	DeductionCents    uint64
+	NetCents          uint64
+	PayslipCount      int
+	ByMonthGrossCents map[string]uint64
+}
+
+// PayrollCost sums published payslips inside the period.
+func (s *Service) PayrollCost(ctx context.Context, from, to time.Time) (CostStats, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return CostStats{}, err
+	}
+	_ = actor
+	slips, err := s.ListPayslips(ctx)
+	if err != nil {
+		return CostStats{}, err
+	}
+	stats := CostStats{ByMonthGrossCents: map[string]uint64{}}
+	for _, slip := range slips {
+		if slip.Status != PayslipPublished {
+			continue
+		}
+		monthStart := time.Date(int(slip.Year), time.Month(slip.Month), 1, 0, 0, 0, 0, time.UTC)
+		if monthStart.Before(time.Date(from.Year(), from.Month(), 1, 0, 0, 0, 0, time.UTC)) {
+			continue
+		}
+		if monthStart.After(to) {
+			continue
+		}
+		gross := cents(slip.Gross)
+		stats.GrossCents += gross
+		stats.DeductionCents += cents(slip.Deductions)
+		stats.NetCents += cents(slip.Net)
+		stats.PayslipCount++
+		stats.ByMonthGrossCents[monthStart.Format("2006-01")] += gross
+	}
+	return stats, nil
+}
+
+// cents parses a decimal amount string into integer cents.
+func cents(value string) uint64 {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return 0
+	}
+	parts := strings.SplitN(trimmed, ".", 2)
+	whole, err := strconv.ParseUint(parts[0], 10, 64)
+	if err != nil {
+		return 0
+	}
+	result := whole * 100
+	if len(parts) == 2 {
+		fraction := parts[1]
+		for len(fraction) < 2 {
+			fraction += "0"
+		}
+		fraction = fraction[:2]
+		fractionValue, fractionErr := strconv.ParseUint(fraction, 10, 64)
+		if fractionErr == nil {
+			result += fractionValue
+		}
+	}
+	return result
+}

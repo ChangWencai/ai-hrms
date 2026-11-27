@@ -540,6 +540,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.Payroll = payrollService
 	iamService.AddProvisioner(payrollService)
+	// PRD 5.1 数据分析细分:人力成本、招聘漏斗、考勤异常。
+	analyticsService.SetMetricSources(payrollService, recruitmentService, attendanceService)
 	payrollHandlers, err := payroll.NewHandlers(payrollService, iamService)
 	if err != nil {
 		return nil, err
