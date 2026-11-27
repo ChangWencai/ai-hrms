@@ -66,7 +66,7 @@ flowchart LR
 
 ### 2.4 分页、筛选与并发
 
-列表使用游标分页，默认 `pageSize=50`，最大 `pageSize=200`。`nextCursor` 是 base64 编码的偏移量，客户端应原样回传而不解析或构造；服务端接受 0 到 100000 的偏移，超出或格式不符返回 400。游标**不是权限边界**：越权访问由查询自身的租户与数据范围条件保证，构造出的游标只能在调用者本就有权访问的结果集内移动。默认稳定排序为 `createdAt DESC, id DESC`。
+列表接口分两种形态。**游标分页**用于可能持续增长、需要稳定翻页的集合:目前是成员列表(`GET /memberships`)、审计事件(`GET /audit/events`)与平台租户(`GET /v1/platform/tenants`),这三个接口默认 `pageSize=50`、最大 `pageSize=200`。**其余列表接口**返回有上限的 `items`,用 `limit` 控制条数(1 到 200,缺省 50),超出范围返回 400;这类接口不返回 `nextCursor`,需要更多数据时按筛选条件(时间区间、状态)分批查询。`nextCursor` 是 base64 编码的偏移量，客户端应原样回传而不解析或构造；服务端接受 0 到 100000 的偏移，超出或格式不符返回 400。游标**不是权限边界**：越权访问由查询自身的租户与数据范围条件保证，构造出的游标只能在调用者本就有权访问的结果集内移动。默认稳定排序为 `createdAt DESC, id DESC`。
 
 ```json
 {
@@ -268,7 +268,7 @@ AI API 的完整 MVP 路由如下。它们都相对于 `/v1/tenants/{tenantId}`�
 
 Workflow 完成或驳回时，考勤服务消费带有业务单据引用的实例结果事件，并在本领域事务更新申请与额度账本。审批通过时将预占额度转为已使用，申请置为 `approved`；拒绝或合法撤回时释放预占。对账本的 `reserve`、`consume`、`release` 操作按申请和动作幂等。Workflow 事件处理可延迟，客户端按领域 API 返回的最新状态区分 `submitted`、`pending_approval`、`approved`、`rejected` 与 `withdrawn`，不得把审批结论直接当成额度更新成功。
 
-`GET /leave-applications` 支持 `status`、`employmentId`、`createdBy`、`from`、`to` 和游标筛选。`GET /leave-applications/{applicationId}` 返回申请期间、分钟数、展示用天数、状态、Workflow 引用、业务生效结果和服务端计算的 `allowedActions`。本人查询由当前成员映射员工和用工关系，不能通过传入其他员工 ID 扩大范围。
+`GET /leave-applications` 支持 `status`、`employmentId`、`from`、`to` 筛选,单次最多返回 50 条,按创建时间倒序；**该接口当前不接受 `pageSize` 与 `cursor`,响应只含 `items`**,需要更多数据时按时间区间分批查询。`GET /leave-applications/{applicationId}` 返回申请期间、分钟数、展示用天数、状态、Workflow 引用、业务生效结果和服务端计算的 `allowedActions`。本人查询由当前成员映射员工和用工关系，不能通过传入其他员工 ID 扩大范围。
 
 `POST /leave-applications/{applicationId}/actions/withdraw` 只允许申请人在流程允许撤回且尚未终结时调用。请求需要 `Idempotency-Key` 和 `If-Match`。成功后在同一事务中撤回申请、释放预占额度并写入 Outbox 事件。已被审批或已生效的申请返回 `409 INVALID_STATE_TRANSITION`，不尝试反向修改已记账的假期流水。
 
