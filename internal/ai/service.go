@@ -413,8 +413,11 @@ type RunView struct {
 	PendingConfirmation *ConfirmationView `json:"pendingConfirmation,omitempty"`
 	ErrorCode           *string           `json:"errorCode,omitempty"`
 	AllowedActions      []string          `json:"allowedActions"`
-	CreatedAt           time.Time         `json:"createdAt"`
-	CompletedAt         *time.Time        `json:"completedAt,omitempty"`
+	// Agents 描述本次运行中各领域 Agent 的分工(多 Agent 协作)。
+	Agents       []AgentTaskView `json:"agents"`
+	Collaborated bool            `json:"collaborated"`
+	CreatedAt    time.Time       `json:"createdAt"`
+	CompletedAt  *time.Time      `json:"completedAt,omitempty"`
 }
 
 // ConfirmationView is the safe summary of a pending confirmation.
@@ -444,6 +447,30 @@ func (s *Service) runView(ctx context.Context, run Run) (RunView, error) {
 		CreatedAt:      run.CreatedAt,
 		CompletedAt:    run.CompletedAt,
 		ErrorCode:      run.ErrorCode,
+		Agents:         []AgentTaskView{},
+	}
+	// 多 Agent 协作分工记录在 run.routing 事件中,读取最近一条用于展示。
+	if events, eventErr := s.store.RunEvents(ctx, actor.TenantID, run.ID, 0, 100); eventErr == nil {
+		for _, event := range events {
+			if event.EventType != "run.routing" {
+				continue
+			}
+			var payload struct {
+				Agents       []AgentTaskView `json:"agents"`
+				Collaborated bool            `json:"collaborated"`
+			}
+			plain, decryptErr := s.cipher.Decrypt(event.PayloadCiphertext)
+			if decryptErr != nil {
+				continue
+			}
+			if json.Unmarshal(plain, &payload) != nil {
+				continue
+			}
+			if len(payload.Agents) > 0 {
+				view.Agents = payload.Agents
+				view.Collaborated = payload.Collaborated
+			}
+		}
 	}
 	switch run.Status {
 	case RunQueued, RunRunning:

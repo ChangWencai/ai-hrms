@@ -89,6 +89,22 @@ flowchart LR
 - Router 使用确定性规则和模型分类器的组合。租户、用户角色和 Tool 权限先构成可用能力集合，再交给模型做语义选择。
 - Router 无权提升权限。模型输出的 Agent 名称仅是候选路由结果，服务端必须确认 Agent 处于已发布状态，且其 Tool 白名单与当前调用者权限相交。
 - 一个 Run 只路由至一个领域 Agent。跨域请求先说明所需步骤，并让用户分开确认各业务动作；P0 不跨 Agent 编排。P2 再评估多 Agent 协作。
+
+### 3.3 P2 多 Agent 协作(已实现)
+
+P2 的多 Agent 协作在**同一 Run 内**按领域分工,不做自治式的 Agent 间对话:
+
+- 固定协作拓扑共 7 个 Agent:HR Master(编排)、Employee、Attendance、
+  Employee Service、Payroll、Performance、Training。
+- 路由按工具归属的领域确定性划分:工具编码前缀决定所属 Agent
+  (`employee.`、`attendance.`、`payroll.`、`performance.`、`training.`、
+  `knowledge.`/`notification.`);未归属具体领域的工具由 Employee Service 承接。
+- HR Master 固定作为编排方参与每一次 Run;当计划跨越两个以上领域时,
+  运行标记为协作运行(collaborated),分工写入 `run.routing` 事件,
+  可通过运行详情与事件流审计。
+- 权限与工具白名单的约束不变:协作不扩大任何 Agent 的可用工具集合,
+  L3 写操作仍需逐项人工确认。
+- 语义分类器与自治协作循环仍不在实现范围。
 - 不能可靠分类、缺少关键字段或资源对象不明确时，向用户询问澄清问题，不创建猜测性写操作。
 - 使用固定的模型与 Agent 版本完成一次 Run。配置发布不会改变已运行任务使用的版本。
 

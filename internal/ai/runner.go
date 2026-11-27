@@ -427,6 +427,19 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 		return planErr
 	}
 
+	// 多 Agent 协作:把计划中的工具调用归属到各领域 Agent。
+	// HR Master Agent 固定作为编排方;跨领域时在事件流中显式记录分工,
+	// 使一次运行的协作过程可审计。
+	agentTasks := routeAgents(plan.ToolCalls)
+	if eventErr := s.appendEvents(runCtx, nil, run.TenantID, run.ID, []eventSpec{
+		{Type: "run.routing", Data: map[string]any{
+			"agents":       agentTasks,
+			"collaborated": len(CollaborativeAgentCodes(agentTasks)) > 1,
+		}},
+	}); eventErr != nil {
+		return eventErr
+	}
+
 	stepNo := uint32(0)
 	stepID, idErr := s.store.NewID()
 	if idErr != nil {
