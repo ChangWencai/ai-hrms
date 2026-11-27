@@ -166,7 +166,61 @@ Qdrant 索引可由业务数据重建：服务内置后台对账任务每 30 秒
 会静态校验这些规则。
 
 
-## 6. 数据保留与到期清理
+## 6. 权限演进与回填
+
+权限码是跨前后端的契约，新增或调整时必须五步走完，任何一步遗漏都会造成
+"接口对所有人 403"或"菜单永久不可见"这类不报错的静默故障。
+
+### 7.1 新增一个权限码
+
+1. **登记目录**：在 `internal/platform/permission/catalog.go` 增加 `Code` 常量
+   与 `Catalog` 定义行（含资源、动作、描述、是否租户可授权）。
+2. **授予模板**：在 `RoleTemplates` 中把新码加到应具备该能力的角色模板；
+   新建租户会自动获得。
+3. **存量回填**：在 `ReconciliationGrants` 增加一条 `Source → Granted` 规则。
+   角色模板只在租户创建时应用，`Bootstrap` 只幂等插入权限码行，**不会**给
+   已有租户的角色补授权。缺少回填会让所有存量客户在部署瞬间失去能力。
+4. **处理器校验**：写接口必须校验写权限，不能复用读权限；自助场景才用
+   `read` 打底 + `write` 区分代他人办理。
+5. **前端门控**：路由、菜单、按钮的 `capability` 必须使用第 1 步的码。
+
+### 7.2 自动检查
+
+`make contracts-check` 会执行三项权限相关检查，任何一项失败都不应合并：
+
+| 检查 | 作用 |
+| --- | --- |
+| `check-permissions.mjs` | 处理器校验的码必须存在；目录中的码必须被引用 |
+| `check-web-capabilities.mjs` | 前端门控码必须存在于后端目录 |
+| `check-web-routes.mjs` | 视图必须被路由引用；菜单必须指向真实路由 |
+
+回填规则有机器可验证的证据：启动日志出现
+`backfilled permission grants` 且 `count` 等于需要补齐的授权条数。
+核对存量数据是否补齐可用：
+
+```sql
+SELECT COUNT(*) AS roles_with_read,
+       SUM(CASE WHEN act_grant.permission_id IS NULL THEN 1 ELSE 0 END) AS missing_act
+FROM (SELECT rp.tenant_id, rp.role_id FROM role_permissions rp
+      JOIN permissions p ON p.id = rp.permission_id
+      WHERE p.code = 'workflow.task.read') read_grant
+LEFT JOIN (SELECT rp.tenant_id, rp.role_id, rp.permission_id FROM role_permissions rp
+           JOIN permissions p ON p.id = rp.permission_id
+           WHERE p.code = 'workflow.task.act') act_grant
+  ON act_grant.tenant_id = read_grant.tenant_id AND act_grant.role_id = read_grant.role_id;
+```
+
+`missing_act` 必须为 0，否则说明回填未生效，需要检查启动流程是否在
+`Bootstrap` 之后调用了 `ReconcileRolePermissions`。
+
+### 7.3 保留码
+
+`platform.tenant.read`、`platform.tenant.manage`、`platform.usage.read` 由平台
+身份域（`platformScoped` 中间件）控制，不进入租户权限校验；
+`workflow.template.write` 暂无模板写入接口。四项在检查脚本中作为保留码
+白名单列出，新增保留码需同步更新该白名单并说明原因。
+
+## 7. 数据保留与到期清理
 
 数据库设计第 5 节要求「到期清理按数据类别配置」。服务在 worker 进程内周期性
 执行清理，周期由 `HR_RETENTION_INTERVAL` 控制（默认 600 秒，即 10 分钟），
@@ -198,7 +252,7 @@ Qdrant 索引可由业务数据重建：服务内置后台对账任务每 30 秒
 - 幂等记录与 AI 事件的过期时间由创建它们的服务写入，窗口长度见各域配置。
 
 
-## 7. 常见故障
+## 8. 常见故障
 
 | 现象 | 排查方向 |
 | --- | --- |
