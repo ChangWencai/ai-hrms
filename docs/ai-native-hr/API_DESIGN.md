@@ -196,7 +196,7 @@ AI API 的完整 MVP 路由如下。它们都相对于 `/v1/tenants/{tenantId}`�
 - `PUT /roles/{roleId}/data-scopes` 完整替换该角色的数据范围规则，使用 `resourceCode`、`scopeType` 和受控 `scopeConfig`。`scopeType` 仅允许 `self`、`department`、`organization` 或 `tenant`。客户端不能提交 SQL、任意过滤表达式或字段列表来扩大范围。
 - 字段权限由平台维护的权限目录表达，例如 `employee.phone.read`。首版不支持企业自定义任意字段策略。服务端按权限和数据范围裁剪响应字段，前端能力快照只用于显示，不构成授权凭据。
 - `GET/PATCH /settings` 只读写租户名称、时区、语言和日期格式等常规设置。`GET/PATCH /settings/ai` 返回和设置 `modelConfigId`、允许的数据分类及 AI 功能开关，不返回供应商密钥或 `secret_ref`。
-- `GET /audit/events` 支持 `from`、`to`、`actorMembershipId`、`actionCode`、`outcome`、`category` 和游标筛选。响应仅含有权限的脱敏摘要、资源引用、时间和关联 ID，不返回密文、完整 Prompt 或工具原始参数。
+- `GET /audit/events` 支持 `from`、`to`、`actorMembershipId`、`actionCode`、`outcome`、`category` 和游标筛选。`from`/`to` 需为 RFC 3339，且 `from` 不能晚于 `to`；`outcome` 取值为 `succeeded`、`failed`、`denied`；`actionCode` 精确匹配，`category` 按动作码前缀匹配（如 `employee` 匹配 `employee.*`），因此 `category` 传入未出现过的前缀会返回空列表而非报错。分页用 `pageSize`（1 到 200）与 `cursor`，`limit` 参数不被该接口识别。响应仅含有权限的脱敏摘要、资源引用、时间和关联 ID，不返回密文、完整 Prompt 或工具原始参数。
 - 通知列表只返回当前活动成员的通知，响应包含安全摘要和不透明业务深链。平台租户及用量接口仅接受平台身份，不通过租户成员令牌访问。
 
 #### P0 员工生命周期办理

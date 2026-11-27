@@ -211,7 +211,10 @@ func (s *Service) GetInstance(ctx context.Context, instanceID uint64, canReadAll
 
 func (s *Service) projection(ctx context.Context, tenantID uint64, instance Instance, nodeCode string) (nodeName, applicantName, subjectTitle string, summary []SummaryField) {
 	var variables instanceVariables
-	if err := s.decryptVariables(instance, &variables); err == nil {
+	if err := s.decryptVariables(instance, &variables); err != nil {
+		// 解密失败时降级为用节点编码展示,但必须留下日志:这通常意味着密钥轮换或密文损坏。
+		s.log.Warn("could not decrypt workflow variables for projection", "instanceId", instance.ID, "error", err)
+	} else {
 		for _, node := range variables.Nodes {
 			if node.Code == nodeCode {
 				nodeName = node.Name

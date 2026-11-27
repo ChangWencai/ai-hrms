@@ -528,7 +528,10 @@ func (s *Service) ListToolInvocations(ctx context.Context, status string, limit 
 			ids = append(ids, toolID)
 		}
 		var tools []Tool
-		if err := s.store.DB().WithContext(ctx).Where("tenant_id = ? AND id IN ?", actor.TenantID, ids).Find(&tools).Error; err == nil {
+		if err := s.store.DB().WithContext(ctx).Where("tenant_id = ? AND id IN ?", actor.TenantID, ids).Find(&tools).Error; err != nil {
+			// 工具编码查询失败时仍返回调用记录(编码显示为原始标识),但必须留下日志。
+			s.log.Warn("could not resolve tool codes for invocations", "count", len(ids), "error", err)
+		} else {
 			for _, tool := range tools {
 				toolCodes[tool.ID] = tool.ToolCode
 			}

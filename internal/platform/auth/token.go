@@ -157,19 +157,17 @@ func (i *Issuer) VerifyAccessToken(raw string) (AccessClaims, error) {
 		return AccessClaims{}, apperr.AuthenticationRequired
 	}
 	claims := &tokenClaims{}
-	parsed, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
+	if _, err := jwt.ParseWithClaims(raw, claims, func(token *jwt.Token) (any, error) {
 		if token.Method.Alg() != jwt.SigningMethodHS256.Alg() {
 			return nil, ErrInvalidToken
 		}
 		return i.key, nil
-	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithoutClaimsValidation())
-	if err != nil {
+	}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithoutClaimsValidation()); err != nil {
 		if errors.Is(err, jwt.ErrTokenExpired) {
 			return AccessClaims{}, ErrExpiredToken
 		}
 		return AccessClaims{}, ErrInvalidToken
 	}
-	_ = parsed
 	result, err := claims.toAccessClaims(i.now())
 	if err != nil {
 		if errors.Is(err, ErrExpiredToken) {
