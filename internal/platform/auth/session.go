@@ -28,6 +28,9 @@ type SessionStore interface {
 	Save(ctx context.Context, tokenHash string, session Session) error
 	Get(ctx context.Context, tokenHash string) (Session, error)
 	Delete(ctx context.Context, tokenHash string) error
+	// Consume 原子地取出并删除会话。令牌轮换必须走这里:先 Get 再 Delete
+	// 会让同一令牌的并发请求全部通过,形成刷新令牌双花。
+	Consume(ctx context.Context, tokenHash string) (Session, error)
 }
 
 // NewMemorySessionStore builds an in-process session store for tests and
@@ -78,6 +81,21 @@ func (s *MemorySessionStore) Delete(_ context.Context, tokenHash string) error {
 	defer s.mu.Unlock()
 	delete(s.entries, tokenHash)
 	return nil
+}
+
+// Consume atomically removes and returns a non-expired session.
+func (s *MemorySessionStore) Consume(_ context.Context, tokenHash string) (Session, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entry, ok := s.entries[tokenHash]
+	if !ok {
+		return Session{}, ErrSessionNotFound
+	}
+	delete(s.entries, tokenHash)
+	if !s.now().UTC().Before(entry.ExpiresAt) {
+		return Session{}, ErrSessionNotFound
+	}
+	return entry, nil
 }
 
 // RedisSessionStore stores refresh sessions in Redis with native expiry.
@@ -148,6 +166,28 @@ const maxVerificationAttempts = 5
 // 校验与计数在同一段 Lua 中完成,避免并发下计数丢失:
 // 命中即删除验证码并返回 1;未命中则把尝试次数加一,
 // 达到上限时删除验证码(CONSUMED)并返回 -1,让调用方拒绝该验证码。
+// Consume atomically removes and returns a non-expired session.
+//
+// 使用 GETDEL 保证「读取 + 删除」在 Redis 侧是单条命令,并发的同一令牌
+// 只有第一个请求能取到会话,其余都拿不到,从而阻止刷新令牌双花。
+func (s *RedisSessionStore) Consume(ctx context.Context, tokenHash string) (Session, error) {
+	payload, err := s.client.GetDel(ctx, s.prefix+tokenHash).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return Session{}, ErrSessionNotFound
+	}
+	if err != nil {
+		return Session{}, errors.New("could not read refresh session")
+	}
+	var session Session
+	if decodeErr := json.Unmarshal(payload, &session); decodeErr != nil {
+		return Session{}, ErrSessionNotFound
+	}
+	if !time.Now().UTC().Before(session.ExpiresAt) {
+		return Session{}, ErrSessionNotFound
+	}
+	return session, nil
+}
+
 func ConsumeVerificationCode(client redis.UniversalClient, key, codeHash string) (bool, error) {
 	const script = "local value = redis.call('GET', KEYS[1]); " +
 		"if value == false then return 0 end; " +

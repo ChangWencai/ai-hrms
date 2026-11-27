@@ -622,7 +622,9 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (SessionResp
 		return SessionResponse{}, apperr.AuthenticationRequired
 	}
 	tokenHash := auth.HashToken(refreshToken)
-	session, err := s.sessions.Get(ctx, tokenHash)
+	// 原子取出并删除旧会话:并发的同一刷新令牌只有第一个请求能拿到会话,
+	// 否则会出现一个令牌换出多个有效会话的令牌双花问题。
+	session, err := s.sessions.Consume(ctx, tokenHash)
 	if err != nil {
 		if errors.Is(err, auth.ErrSessionNotFound) {
 			return SessionResponse{}, apperr.AuthenticationRequired.WithDetail("登录已过期，请重新登录。")
@@ -631,7 +633,6 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (SessionResp
 	}
 	user, err := s.store.UserByID(ctx, session.UserID)
 	if err != nil || user.Status != StatusActive {
-		_ = s.sessions.Delete(ctx, tokenHash)
 		return SessionResponse{}, apperr.AuthenticationRequired
 	}
 	var (
@@ -641,12 +642,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (SessionResp
 	if session.MembershipID != 0 {
 		record, err := s.store.MembershipByID(ctx, session.TenantID, session.MembershipID)
 		if err != nil || record.Status != StatusActive {
-			_ = s.sessions.Delete(ctx, tokenHash)
 			return SessionResponse{}, apperr.AuthenticationRequired.WithDetail("成员关系已失效。")
 		}
 		tenantRecord, err := s.store.TenantByID(ctx, session.TenantID)
 		if err != nil || tenantRecord.Status != StatusActive {
-			_ = s.sessions.Delete(ctx, tokenHash)
 			return SessionResponse{}, apperr.PermissionDenied.WithDetail("企业已停用。")
 		}
 		membership = &record
@@ -656,12 +655,10 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (SessionResp
 	if err != nil {
 		return SessionResponse{}, err
 	}
-	response, newTokenHash, err := s.buildAndStoreSession(ctx, user, memberships, membership, tenantName)
+	response, _, err := s.buildAndStoreSession(ctx, user, memberships, membership, tenantName)
 	if err != nil {
 		return SessionResponse{}, err
 	}
-	_ = s.sessions.Delete(ctx, tokenHash)
-	_ = newTokenHash
 	return response, nil
 }
 
