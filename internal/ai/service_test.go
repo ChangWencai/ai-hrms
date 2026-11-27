@@ -155,6 +155,14 @@ func (stubPayroll) ListPayslips(context.Context) ([]payroll.PayslipView, error) 
 
 type stubPerformance struct{}
 
+func (s stubPerformance) GetReview(context.Context, uint64) (performance.ReviewView, error) {
+	return performance.ReviewView{
+		ReviewID: "prev_1", ReviewType: "self", Status: "draft", OverallRating: "A",
+		Ratings: []performance.RatingView{{SectionID: "psec_1", Title: "交付质量", Rating: "A"}},
+		Goals:   []performance.GoalView{{GoalID: "pgoal_1", Title: "完成核心模块", Status: "completed", Result: "按期上线"}},
+	}, nil
+}
+
 func (stubPerformance) ListReviews(context.Context, uint64, uint64, string, bool) ([]performance.ReviewView, error) {
 	return []performance.ReviewView{{ReviewID: "prev_1", Status: performance.ReviewAcknowledged, OverallRating: "A"}}, nil
 }
@@ -513,4 +521,44 @@ func TestEvaluateSuiteScoresToolSelection(t *testing.T) {
 	if _, err := env.service.EvaluateSuite(env.ctx, nil); err == nil {
 		t.Fatal("empty suite must be rejected")
 	}
+}
+
+// TestPerformanceAssistantTools 验证 PERF-006 四个生成工具都基于真实评价数据
+// 产出结构化文本,不伪造 HR 事实。
+func TestPerformanceAssistantTools(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	cases := map[string][]string{
+		ToolPerformanceGoalDraft:    {"目标", "交付质量"},
+		ToolPerformanceSelfOrganize: {"自评", "交付质量"},
+		ToolPerformanceFeedback:     {"反馈", "目标达成"},
+		ToolPerformanceOutline:      {"面谈", "提纲"},
+	}
+	for tool, wantSubstrings := range cases {
+		t.Run(tool, func(t *testing.T) {
+			call := ToolCall{Code: tool, Arguments: map[string]any{"reviewId": "prev_1"}}
+			spec, ok := findToolSpec(tool)
+			if !ok {
+				t.Fatalf("tool spec %s not registered", tool)
+			}
+			text, _, err := env.service.executeTool(env.ctx, call, spec, env.service.toolIDs(env.ctx, testTenantID))
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			for _, want := range wantSubstrings {
+				if !strings.Contains(text, want) {
+					t.Fatalf("%s output missing %q: %s", tool, want, text)
+				}
+			}
+		})
+	}
+}
+
+// findToolSpec 在工具目录中查找指定工具。
+func findToolSpec(code string) (ToolSpec, bool) {
+	for _, spec := range builtinTools() {
+		if spec.Code == code {
+			return spec, true
+		}
+	}
+	return ToolSpec{}, false
 }

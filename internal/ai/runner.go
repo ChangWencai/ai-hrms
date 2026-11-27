@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/hr/attendance"
+	"example.com/aihr/hrms/internal/hr/performance"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/idempotency"
@@ -1095,6 +1096,119 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 			rating = "尚未评定"
 		}
 		return fmt.Sprintf("你最近的绩效评价状态为 %s，总体等级 %s。", latest.Status, rating), nil, nil
+	case ToolPerformanceGoalDraft:
+		review, err := s.performanceReviewArg(ctx, call)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(review.Ratings) == 0 {
+			return "该评价模板没有评分维度,无法生成目标草稿;请先在模板中补充维度。", nil, nil
+		}
+		var builder strings.Builder
+		builder.WriteString("绩效目标草稿(依据评价模板维度生成,请修改后使用):\n")
+		for index, section := range review.Ratings {
+			fmt.Fprintf(&builder, "\n%d. %s\n   - 目标:提升「%s」相关产出,明确可衡量的结果\n   - 衡量:设定基线值与目标值,并约定检查节点", index+1, section.Title, section.Title)
+		}
+		builder.WriteString("\n\n说明:以上仅为结构草稿,具体指标需结合岗位职责填写。")
+		return builder.String(), nil, nil
+	case ToolPerformanceSelfOrganize:
+		review, err := s.performanceReviewArg(ctx, call)
+		if err != nil {
+			return "", nil, err
+		}
+		var builder strings.Builder
+		builder.WriteString("自评内容整理:\n")
+		if review.OverallRating != "" {
+			fmt.Fprintf(&builder, "\n- 自评等级:%s", review.OverallRating)
+		}
+		rated := 0
+		for _, section := range review.Ratings {
+			if section.Rating == "" {
+				continue
+			}
+			rated++
+			fmt.Fprintf(&builder, "\n- %s:%s", section.Title, section.Rating)
+			if section.Comments != "" {
+				fmt.Fprintf(&builder, "(说明:%s)", section.Comments)
+			}
+		}
+		if rated == 0 {
+			builder.WriteString("\n- 目前还没有填写任何维度评分。")
+		}
+		if len(review.Goals) > 0 {
+			builder.WriteString("\n\n目标进展:")
+			for _, goal := range review.Goals {
+				status := goal.Status
+				if status == "" {
+					status = "未填写"
+				}
+				fmt.Fprintf(&builder, "\n- %s(%s)", goal.Title, status)
+				if goal.Result != "" {
+					fmt.Fprintf(&builder, ",结果:%s", goal.Result)
+				}
+			}
+		}
+		return builder.String(), nil, nil
+	case ToolPerformanceFeedback:
+		review, err := s.performanceReviewArg(ctx, call)
+		if err != nil {
+			return "", nil, err
+		}
+		rating := review.OverallRating
+		if rating == "" {
+			rating = "尚未评定"
+		}
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "绩效反馈要点(评价状态 %s,总体等级 %s):", review.Status, rating)
+		achieved, pending := 0, 0
+		for _, goal := range review.Goals {
+			if goal.Status == "completed" {
+				achieved++
+			} else {
+				pending++
+			}
+		}
+		fmt.Fprintf(&builder, "\n- 目标达成:%d 项完成,%d 项未完成", achieved, pending)
+		for _, section := range review.Ratings {
+			if section.Rating == "" {
+				continue
+			}
+			fmt.Fprintf(&builder, "\n- %s 评价 %s", section.Title, section.Rating)
+		}
+		if review.Narrative != "" {
+			fmt.Fprintf(&builder, "\n- 评语:%s", review.Narrative)
+		}
+		return builder.String(), nil, nil
+	case ToolPerformanceOutline:
+		review, err := s.performanceReviewArg(ctx, call)
+		if err != nil {
+			return "", nil, err
+		}
+		var builder strings.Builder
+		builder.WriteString("绩效面谈提纲:\n")
+		builder.WriteString("\n1. 回顾目标完成情况")
+		if len(review.Goals) == 0 {
+			builder.WriteString(":本期没有登记目标,先确认目标是否需要补录。")
+		} else {
+			for _, goal := range review.Goals {
+				fmt.Fprintf(&builder, "\n   - %s(当前状态 %s)", goal.Title, goal.Status)
+			}
+		}
+		builder.WriteString("\n\n2. 反馈评价结果")
+		if review.OverallRating != "" {
+			fmt.Fprintf(&builder, ":总体等级 %s。", review.OverallRating)
+		} else {
+			builder.WriteString(":评价等级尚未确定,先沟通初评意见。")
+		}
+		for _, section := range review.Ratings {
+			if section.Rating != "" {
+				fmt.Fprintf(&builder, "\n   - %s:%s", section.Title, section.Rating)
+			}
+		}
+		builder.WriteString("\n\n3. 讨论待改进项:就已完成的评价内容确认差距与原因。")
+		builder.WriteString("\n\n4. 商定下期目标与支持:结合本期结果约定下一周期目标与所需支持。")
+		builder.WriteString("\n\n5. 记录面谈结论:在评价的「面谈」中登记小结、共识与后续计划。")
+		return builder.String(), nil, nil
 	case ToolTrainingSelf:
 		if s.training == nil {
 			return "", nil, apperr.DependencyUnavailable
@@ -1183,4 +1297,31 @@ func toolDateRange(arguments map[string]any) (string, string) {
 		from = now.AddDate(0, 0, -6).Format("2006-01-02")
 	}
 	return from, to
+}
+
+// performanceReviewArg 解析工具参数里的 reviewId 并读取评价。
+//
+// 生成类工具只读取评价数据做结构化整理,不写入任何业务数据。
+func (s *Service) performanceReviewArg(ctx context.Context, call ToolCall) (performance.ReviewView, error) {
+	if s.performance == nil {
+		return performance.ReviewView{}, apperr.DependencyUnavailable
+	}
+	raw, _ := call.Arguments["reviewId"].(string)
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		// 未指定评价时取最近一条本人评价,便于员工直接使用。
+		reviews, err := s.performance.ListReviews(ctx, 0, 0, "", true)
+		if err != nil {
+			return performance.ReviewView{}, err
+		}
+		if len(reviews) == 0 {
+			return performance.ReviewView{}, apperr.NotFound
+		}
+		return reviews[0], nil
+	}
+	reviewID, decodeErr := ids.Decode(ids.PerfReview, trimmed)
+	if decodeErr != nil {
+		return performance.ReviewView{}, apperr.Validation(apperr.FieldError{Field: "reviewId", Code: "INVALID_ID", Message: "评价标识格式不正确。"})
+	}
+	return s.performance.GetReview(ctx, reviewID)
 }

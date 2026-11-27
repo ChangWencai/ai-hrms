@@ -52,6 +52,27 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{"cycleId": "string"},
 		},
 		{
+			// PERF-006:只读取评价并生成草稿,不写入业务数据。
+			Code: ToolPerformanceGoalDraft, DisplayName: "生成绩效目标草稿", Description: "依据评价模板维度生成目标草稿，需人工修改后使用",
+			PermissionCode: "performance.review.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"reviewId": "string"},
+		},
+		{
+			Code: ToolPerformanceSelfOrganize, DisplayName: "整理自评内容", Description: "汇总本人已填评分与目标结果，整理成自评草稿",
+			PermissionCode: "performance.review.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"reviewId": "string"},
+		},
+		{
+			Code: ToolPerformanceFeedback, DisplayName: "总结绩效反馈", Description: "汇总评价等级与目标达成情况，生成反馈要点",
+			PermissionCode: "performance.review.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"reviewId": "string"},
+		},
+		{
+			Code: ToolPerformanceOutline, DisplayName: "生成面谈提纲", Description: "结合目标达成与评价内容生成绩效面谈提纲",
+			PermissionCode: "performance.review.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"reviewId": "string"},
+		},
+		{
 			Code: ToolTrainingSelf, DisplayName: "查询本人培训", Description: "读取本人培训报名与完成情况",
 			PermissionCode: "training.course.read", RiskLevel: RiskL1,
 			InputSchema: map[string]any{},

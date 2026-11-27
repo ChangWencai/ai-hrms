@@ -35,10 +35,15 @@ const (
 	ToolAdjustmentSubmit     = "attendance.adjustment_request.submit"
 	ToolPayslipSelf          = "payroll.payslip.get_self"
 	ToolPerformanceSelf      = "performance.review.get_self"
-	ToolTrainingSelf         = "training.enrollment.list_self"
-	DefaultAgentCode         = "hr_assistant"
-	TaskTypeGeneral          = "hr.assistant"
-	confirmationTokenTTL     = 10 * time.Minute
+	// PERF-006 AI 绩效助手:目标草稿、自评整理、反馈总结、面谈提纲。
+	ToolPerformanceGoalDraft    = "performance.goal_draft.generate"
+	ToolPerformanceSelfOrganize = "performance.self_review.organize"
+	ToolPerformanceFeedback     = "performance.feedback.summarize"
+	ToolPerformanceOutline      = "performance.interview.outline.generate"
+	ToolTrainingSelf            = "training.enrollment.list_self"
+	DefaultAgentCode            = "hr_assistant"
+	TaskTypeGeneral             = "hr.assistant"
+	confirmationTokenTTL        = 10 * time.Minute
 )
 
 // Identity is the IAM surface used by the runtime.
@@ -71,6 +76,8 @@ type PayrollGateway interface {
 // PerformanceGateway exposes the caller's performance reviews to AI tools.
 type PerformanceGateway interface {
 	ListReviews(ctx context.Context, cycleID, employmentID uint64, status string, selfOnly bool) ([]performance.ReviewView, error)
+	// GetReview 供 PERF-006 生成类工具按评价标识读取单条评价。
+	GetReview(ctx context.Context, reviewID uint64) (performance.ReviewView, error)
 }
 
 // TrainingGateway exposes the caller's training enrollments to AI tools.
