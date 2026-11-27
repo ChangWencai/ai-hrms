@@ -2,6 +2,7 @@ package attendance
 
 import (
 	"context"
+	"math/rand"
 	"sort"
 	"time"
 
@@ -131,15 +132,38 @@ func (s *Service) CalculateDaily(ctx context.Context, input CalculateDailyInput)
 // calculateDailyFor computes one day inside its own transaction.
 func (s *Service) calculateDailyFor(ctx context.Context, tenantID, employmentID uint64, workDate time.Time) (AttendanceDailyResult, error) {
 	var result AttendanceDailyResult
-	err := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// Correction numbers come from MAX(correction_no)+1; two concurrent
+	// recalculations of the same employment-day read the same maximum and the
+	// loser hits the unique index. Retrying re-reads the maximum.
+	var err error
+	for attempt := 0; attempt < 6; attempt++ {
+		if attempt > 0 {
+			// Jittered backoff: concurrent writers would otherwise retry in lockstep
+			// and keep colliding on the same correction number.
+			sleepWithJitter(ctx, attempt)
+		}
+		err = s.calculateDailyAttempt(ctx, tenantID, employmentID, workDate, &result)
+		if err == nil || !isRetryableWriteError(err) {
+			break
+		}
+	}
+	if err != nil {
+		s.log.Warn("debug daily calculation failed", "error", err.Error(), "employmentId", employmentID)
+		return AttendanceDailyResult{}, apperr.From(err)
+	}
+	return result, nil
+}
+
+// calculateDailyAttempt performs one calculation attempt inside a transaction.
+func (s *Service) calculateDailyAttempt(ctx context.Context, tenantID, employmentID uint64, workDate time.Time, result *AttendanceDailyResult) error {
+	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		record, calcErr := s.calculateDailyInTx(ctx, tx, tenantID, employmentID, workDate)
 		if calcErr != nil {
 			return calcErr
 		}
-		result = record
+		*result = record
 		return nil
 	})
-	return result, err
 }
 
 // calculateDailyInTx performs the calculation using the tx connection only.
@@ -386,12 +410,25 @@ func (s *Service) CalculateMonthly(ctx context.Context, input CalculateMonthlyIn
 			return nil, idErr
 		}
 		summary.ID = id
-		version, versionErr := s.store.NextSummaryVersion(ctx, actor.TenantID, employmentID, input.Year, input.Month)
-		if versionErr != nil {
-			return nil, apperr.From(versionErr)
+		// Source versions come from MAX(source_version)+1. Concurrent monthly runs
+		// read the same maximum, so retry the allocation on a unique conflict
+		// instead of failing the whole batch.
+		var createErr error
+		for attempt := 0; attempt < 6; attempt++ {
+			if attempt > 0 {
+				sleepWithJitter(ctx, attempt)
+			}
+			version, versionErr := s.store.NextSummaryVersion(ctx, actor.TenantID, employmentID, input.Year, input.Month)
+			if versionErr != nil {
+				return nil, apperr.From(versionErr)
+			}
+			summary.SourceVersion = version
+			createErr = s.store.CreateMonthlySummary(ctx, summary)
+			if createErr == nil || !isRetryableWriteError(createErr) {
+				break
+			}
 		}
-		summary.SourceVersion = version
-		if createErr := s.store.CreateMonthlySummary(ctx, summary); createErr != nil {
+		if createErr != nil {
 			return nil, apperr.From(createErr)
 		}
 		views = append(views, monthlySummaryView(summary))
@@ -454,5 +491,18 @@ func monthlySummaryView(record AttendanceMonthlySummary) MonthlySummaryView {
 		WorkedMinutes: record.WorkedMinutes, OvertimeMinutes: record.OvertimeMinutes,
 		LeaveMinutes: record.LeaveMinutes, ExceptionDays: record.ExceptionDays,
 		Status: record.Status, ClosedAt: record.ClosedAt,
+	}
+}
+
+// sleepWithJitter waits a short randomised interval before a retry so concurrent
+// writers do not retry in lockstep and collide again.
+func sleepWithJitter(ctx context.Context, attempt int) {
+	base := time.Duration(attempt) * 5 * time.Millisecond
+	jitter := time.Duration(rand.Int63n(int64(5 * time.Millisecond)))
+	timer := time.NewTimer(base + jitter)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+	case <-timer.C:
 	}
 }

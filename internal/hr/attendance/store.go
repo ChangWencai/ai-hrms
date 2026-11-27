@@ -872,3 +872,27 @@ func (s *Store) MonthlySummaries(ctx context.Context, tenantID uint64, year, mon
 	}
 	return records, nil
 }
+
+// isRetryableWriteError reports whether a write failed for a reason that a retry
+// can resolve. Number allocation from an aggregate (MAX(...)+1) races with other
+// writers: the loser either hits the unique index or, when both transactions hold
+// locks, a deadlock or lock-wait timeout. All three are transient.
+func isRetryableWriteError(err error) bool {
+	if err == nil {
+		return false
+	}
+	message := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"duplicate entry",
+		"unique constraint failed",
+		"duplicate key",
+		"deadlock",
+		"lock wait timeout",
+		"database is locked",
+	} {
+		if strings.Contains(message, marker) {
+			return true
+		}
+	}
+	return false
+}
