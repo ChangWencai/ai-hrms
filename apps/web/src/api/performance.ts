@@ -68,3 +68,35 @@ export function confirmPerformanceGoal(tenantId: string, goalId: string): Promis
   )
 }
 
+
+/** 绩效面谈记录 */
+export interface InterviewNote {
+  noteId: string
+  reviewId: string
+  interviewedAt: string
+  summary?: string
+  agreements?: string
+  nextSteps?: string
+  createdAt: string
+}
+
+/** 查询某条评价的面谈记录 */
+export function listInterviewNotes(tenantId: string, reviewId: string): Promise<{ items: InterviewNote[] }> {
+  return apiGet<{ items: InterviewNote[] }>(
+    tenantPath(tenantId, '/performance/reviews/' + encodeURIComponent(reviewId) + '/interview-notes'),
+  )
+}
+
+/** 追加一条面谈记录 */
+export function addInterviewNote(
+  tenantId: string,
+  reviewId: string,
+  body: { interviewedAt?: string; summary?: string; agreements?: string; nextSteps?: string },
+): Promise<{ items: InterviewNote[] }> {
+  return apiPost<{ items: InterviewNote[] }>(
+    tenantPath(tenantId, '/performance/reviews/' + encodeURIComponent(reviewId) + '/interview-notes'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+

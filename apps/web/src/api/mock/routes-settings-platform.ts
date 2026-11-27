@@ -700,3 +700,34 @@ define('POST', '/v1/tenants/:tenantId/performance/goals/:goalId/actions/confirm'
   return ok({ goals: tenant.dataset.performanceGoals ?? [] })
 })
 
+
+define('GET', '/v1/tenants/:tenantId/performance/reviews/:reviewId/interview-notes', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'performance.review.read')
+  const items = (tenant.dataset.interviewNotes ?? []).filter((item) => item.reviewId === ctx.params.reviewId)
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/performance/reviews/:reviewId/interview-notes', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'performance.review.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const summary = String(body.summary ?? '')
+  const agreements = String(body.agreements ?? '')
+  const nextSteps = String(body.nextSteps ?? '')
+  if (!summary && !agreements && !nextSteps) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '面谈小结、达成的共识与后续计划至少填写一项。')
+  }
+  const record = {
+    noteId: createEntityId('pnote'),
+    reviewId: ctx.params.reviewId,
+    interviewedAt: String(body.interviewedAt ?? new Date().toISOString().slice(0, 10)),
+    summary,
+    agreements,
+    nextSteps,
+    createdAt: new Date().toISOString(),
+  }
+  tenant.dataset.interviewNotes = [...(tenant.dataset.interviewNotes ?? []), record]
+  return created({ items: tenant.dataset.interviewNotes })
+})
+

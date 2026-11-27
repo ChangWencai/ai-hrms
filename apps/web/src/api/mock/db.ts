@@ -172,6 +172,7 @@ export interface TenantDataset {
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
   trainingSessions?: { sessionId: string; courseId: string; courseTitle?: string; sessionCode: string; startsAt: string; endsAt: string; timezone: string; capacity?: number; enrolled: number; status: string; createdAt: string }[]
   performanceTemplates?: { templateId: string; code: string; name: string; versionNo: number; status: string; sections: unknown[]; createdAt: string }[]
+  interviewNotes?: { noteId: string; reviewId: string; interviewedAt: string; summary: string; agreements: string; nextSteps: string; createdAt: string }[]
   performanceGoals?: { goalId: string; title: string; status: string; result?: string }[]
   shifts?: { shiftId: string; code: string; name: string; startLocalTime: string; endLocalTime: string; crossesMidnight: boolean; breakMinutes: number; timezone: string; status: string; workMinutes: number }[]
   shiftSchedules?: { scheduleId: string; employmentId: string; shiftId: string; workDate: string; slot: string; status: string }[]

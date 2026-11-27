@@ -21,6 +21,54 @@ const goalSaving = ref(false)
 const activeReview = ref<PerformanceReview | null>(null)
 const goalDraft = ref({ goalId: '', result: '' })
 
+// 面谈记录:一次评价可有多条,只追加不覆盖。
+const noteVisible = ref(false)
+const noteReviewId = ref('')
+const noteSaving = ref(false)
+const notes = ref<performanceApi.InterviewNote[]>([])
+const noteForm = ref({ interviewedAt: '', summary: '', agreements: '', nextSteps: '' })
+
+async function openNotes(review: PerformanceReview): Promise<void> {
+  noteReviewId.value = review.reviewId
+  noteForm.value = { interviewedAt: new Date().toISOString().slice(0, 10), summary: '', agreements: '', nextSteps: '' }
+  noteVisible.value = true
+  await loadNotes()
+}
+
+async function loadNotes(): Promise<void> {
+  try {
+    notes.value = (await performanceApi.listInterviewNotes(tenantId.value, noteReviewId.value)).items
+  } catch (caught) {
+    localError.value = toApiError(caught)
+    notes.value = []
+  }
+}
+
+async function saveNote(): Promise<void> {
+  if (noteSaving.value) return
+  const form = noteForm.value
+  if (!form.summary.trim() && !form.agreements.trim() && !form.nextSteps.trim()) {
+    localError.value = toApiError(new Error('面谈小结、达成的共识与后续计划至少填写一项'))
+    return
+  }
+  noteSaving.value = true
+  try {
+    const result = await performanceApi.addInterviewNote(tenantId.value, noteReviewId.value, {
+      interviewedAt: form.interviewedAt || undefined,
+      summary: form.summary || undefined,
+      agreements: form.agreements || undefined,
+      nextSteps: form.nextSteps || undefined,
+    })
+    notes.value = result.items
+    noteForm.value = { interviewedAt: form.interviewedAt, summary: '', agreements: '', nextSteps: '' }
+    ElMessage.success('面谈记录已保存')
+  } catch (caught) {
+    localError.value = toApiError(caught)
+  } finally {
+    noteSaving.value = false
+  }
+}
+
 function openGoals(review: PerformanceReview): void {
   activeReview.value = review
   goalDraft.value = { goalId: '', result: '' }
@@ -154,9 +202,10 @@ onMounted(load)
           <el-table-column prop="reviewType" label="类型" width="100" />
           <el-table-column prop="status" label="状态" width="120" />
           <el-table-column prop="overallRating" label="总体等级" width="100" />
-          <el-table-column label="操作" width="100">
+          <el-table-column label="操作" width="150">
             <template #default="{ row }">
               <el-button link type="primary" @click="openGoals(row)">目标</el-button>
+              <el-button link type="primary" @click="openNotes(row)">面谈</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -214,6 +263,36 @@ onMounted(load)
       </el-form>
       <template #footer>
         <el-button @click="goalVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="noteVisible" title="绩效面谈记录" width="600px">
+      <el-alert type="info" :closable="false" show-icon title="面谈记录只追加不覆盖，历史会谈内容会一直保留。" />
+      <el-table :data="notes" size="small" class="note-table">
+        <el-table-column prop="interviewedAt" label="日期" width="120" />
+        <el-table-column prop="summary" label="小结" min-width="140" />
+        <el-table-column prop="agreements" label="共识" min-width="140" />
+        <el-table-column prop="nextSteps" label="后续" min-width="140" />
+      </el-table>
+      <el-form label-width="90px" class="note-form">
+        <el-form-item label="面谈日期">
+          <el-input v-model="noteForm.interviewedAt" placeholder="YYYY-MM-DD" style="width: 160px" />
+        </el-form-item>
+        <el-form-item label="面谈小结">
+          <el-input v-model="noteForm.summary" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="达成共识">
+          <el-input v-model="noteForm.agreements" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item label="后续计划">
+          <el-input v-model="noteForm.nextSteps" type="textarea" :rows="2" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="noteSaving" @click="saveNote">保存记录</el-button>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="noteVisible = false">关闭</el-button>
       </template>
     </el-dialog>
 </template>
