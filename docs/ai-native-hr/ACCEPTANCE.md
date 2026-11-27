@@ -626,3 +626,48 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 真实模型网关调用、邮件与短信通道、监控看板需外部服务与凭据；
 审计表分区归档、接口级全局限流、Element Plus 按需引入已给出方向未实施；
 Docker 镜像首次构建需在内存充足（≥4 GB）的主机上完成验证。
+## 18. PRD 缺口补齐（第 1–2 轮）
+
+按 PRD 逐条比对后确认的缺失功能,本阶段已全部补齐。
+
+### 18.1 员工异动(ORG-005,P0)
+
+**缺口**:job_assignments 表已按「保留历史」设计,但没有任何接口能创建新任职或关闭旧任职,员工入职后无法调岗、晋升或更换直属上级。
+
+**实现**:新增 POST /v1/tenants/{tenantId}/employments/{employmentId}/assignments,权限 employee.lifecycle.manage。一次事务内关闭旧任职(valid_to = 生效日前一天)、创建新任职、写 employment_events 与审计。校验覆盖:用工关系未结束、变动原因六选一、生效日晚于当前任职起始日、目标部门与岗位须启用、不得把本人设为上级、未变化时拒绝办理。前端在人员详情页「任职历史」卡片新增「办理异动」对话框。
+
+### 18.2 排班管理前端(ATT-003,P1)
+
+**缺口**:shifts 与 shift-schedules 四个接口与前端 API 层均已就绪,但无任何页面调用。
+
+**实现**:新增排班管理页,两个标签页——班次(列表与新建,含跨天标记、休息分钟、工时)与排班记录(从班次行发起排班,支持多选员工与日期区间,按区间查询结果)。门控 attendance.policy.read。
+
+### 18.3 调休配置(ATT-005,P1)
+
+**缺口**:加班申请支持 compensationType=pay|time_off,但选择调休的加班**审批通过后不产生任何余额**——只改状态,不建账户不记账本,员工选了调休却拿不到假期。
+
+**实现**:内置假期类型新增 comp_time(调休);加班审批通过且补偿方式为 time_off 时,按批准分钟数入账调休账户——以(用工关系、调休类型、当月起)定位账户,不存在则创建,增加 granted_minutes 并写账本条目(来源 overtime_time_off)。幂等键 leave:overtime:<申请ID>,重复投递事件因唯一键冲突被拒。租户未预置调休类型时只记 warn 不阻断审批。
+
+### 18.4 AI 考勤助手补卡(ATT-007,P1)
+
+**核对修正**:上一轮评估称「AI 异常分析未实现」,实际已实现——工具名为 attendance.exceptions.analyze,会汇总迟到/早退/缺勤并生成可读报告;「发起请假」也已具备(L3 带确认)。真正缺失的只有「发起补卡」。
+
+**实现**:新增工具 attendance.adjustment_request.submit,L3 风险等级(与请假提交一致,需人工确认),输入 punchType/punchAt/reason,调用现有 SubmitAdjustment 服务,幂等键 ai-run-adjust:<类型>:<时间>。
+
+### 18.5 验证
+
+| 检查 | 结果 |
+| --- | --- |
+| \`go test ./...\` | 通过(新增异动 3 项、调休入账 1 项测试) |
+| \`make check\` | 通过,lint 0 issues |
+| \`make db-check\` | 校验通过,214 implemented / 214 documented |
+| \`make contracts-check\` | 6 项通过(路由 216、路径 166) |
+| 前端 | vue-tsc 无错误、31 个文件 97 项测试通过、vite build 成功 |
+| 冒烟 | 7 / 7 通过 |
+
+### 18.6 仍未补齐(明确属 P2 或需外部条件)
+
+- 多 Agent 协作、主动风险提醒(P2,无相关代码)
+- SaaS 订阅、账单(PRD 明确「扩展在平台空间」,不属首版)
+- 绩效/培训的 PRD 细项中未覆盖部分(如绩效目标制定与调整、培训考试)尚未逐条核对
+- 真实模型网关、邮件短信通道、监控看板需外部服务
