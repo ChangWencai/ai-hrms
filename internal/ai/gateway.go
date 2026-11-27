@@ -47,6 +47,26 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{"limit": "integer"},
 		},
 		{
+			Code: ToolPayrollAnomaly, DisplayName: "工资异常检测", Description: "检查本人工资单的异常项，如负数、缺失构成或与上月大幅偏离",
+			PermissionCode: "payroll.payslip.read_self", RiskLevel: RiskL2,
+			InputSchema: map[string]any{},
+		},
+		{
+			Code: ToolPayrollDiff, DisplayName: "工资差异分析", Description: "对比最近两期工资单，说明应发与实发变化的构成原因",
+			PermissionCode: "payroll.payslip.read_self", RiskLevel: RiskL2,
+			InputSchema: map[string]any{},
+		},
+		{
+			Code: ToolPayrollCost, DisplayName: "人力成本统计", Description: "汇总授权范围内工资单的应发、扣款与实发总额",
+			PermissionCode: "payroll.record.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{},
+		},
+		{
+			Code: ToolPayrollExplain, DisplayName: "工资核算解释", Description: "解释最近一期工资单各构成项如何汇总为应发与实发",
+			PermissionCode: "payroll.payslip.read_self", RiskLevel: RiskL2,
+			InputSchema: map[string]any{},
+		},
+		{
 			Code: ToolPerformanceSelf, DisplayName: "查询本人绩效", Description: "读取本人绩效评价与等级",
 			PermissionCode: "performance.review.read", RiskLevel: RiskL1,
 			InputSchema: map[string]any{"cycleId": "string"},

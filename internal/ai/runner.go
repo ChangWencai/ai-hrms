@@ -10,10 +10,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"example.com/aihr/hrms/internal/hr/attendance"
+	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/performance"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -1092,6 +1094,107 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		}
 		latest := slips[0]
 		return fmt.Sprintf("你最近一期工资单（%s）实发 %s %s，应发 %s，扣款 %s。", latest.GeneratedAt.Format("2006-01-02"), latest.Net, latest.Currency, latest.Gross, latest.Deductions), nil, nil
+	case ToolPayrollAnomaly:
+		slips, err := s.payrollSlips(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(slips) == 0 {
+			return "暂未查询到已发布的工资单。", nil, nil
+		}
+		latest := slips[0]
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "工资异常检测(%d 年 %d 月,实发 %s %s):", latest.Year, latest.Month, latest.Net, latest.Currency)
+		issues := 0
+		for _, component := range latest.Components {
+			amount, parseErr := strconv.ParseFloat(component.Amount, 64)
+			if parseErr == nil && amount <= 0 {
+				fmt.Fprintf(&builder, "\n- 构成项「%s」金额为 %s,请确认是否为占位或录入错误。", component.Name, component.Amount)
+				issues++
+			}
+		}
+		if len(latest.Components) == 0 {
+			builder.WriteString("\n- 工资单没有任何构成项,应发与扣款缺少明细支撑。")
+			issues++
+		}
+		if issues == 0 {
+			builder.WriteString("\n- 未发现明显异常项(无负数金额、构成项完整)。")
+		}
+		builder.WriteString("\n\n说明:仅检查金额正负与构成完整性,不校验个税与社保政策是否正确;如需核对请查阅薪酬档案。")
+		return builder.String(), nil, nil
+	case ToolPayrollDiff:
+		slips, err := s.payrollSlips(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(slips) < 2 {
+			return "需要至少两期工资单才能做差异分析。", nil, nil
+		}
+		current, previous := slips[0], slips[1]
+		currentGross, currentErr := strconv.ParseFloat(current.Gross, 64)
+		previousGross, previousErr := strconv.ParseFloat(previous.Gross, 64)
+		if currentErr != nil || previousErr != nil {
+			return "工资单金额格式异常，无法计算差异。", nil, nil
+		}
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "工资差异分析(%d 年 %d 月 对比 %d 年 %d 月):", current.Year, current.Month, previous.Year, previous.Month)
+		fmt.Fprintf(&builder, "\n- 应发:%s → %s(变化 %+.2f)", previous.Gross, current.Gross, currentGross-previousGross)
+		fmt.Fprintf(&builder, "\n- 实发:%s → %s", previous.Net, current.Net)
+		if len(current.Components) > 0 {
+			builder.WriteString("\n- 当期构成项:")
+			for _, component := range current.Components {
+				fmt.Fprintf(&builder, " %s %s;", component.Name, component.Amount)
+			}
+		}
+		builder.WriteString("\n\n说明:差异只说明金额变化,不判断变化是否合理;奖金、补发与考勤扣款等需结合业务单据核对。")
+		return builder.String(), nil, nil
+	case ToolPayrollCost:
+		slips, err := s.payrollSlips(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(slips) == 0 {
+			return "暂未查询到可统计的工资单。", nil, nil
+		}
+		grossTotal, deductionsTotal, netTotal := 0.0, 0.0, 0.0
+		counted := 0
+		for _, slip := range slips {
+			gross, grossErr := strconv.ParseFloat(slip.Gross, 64)
+			deductions, deductionsErr := strconv.ParseFloat(slip.Deductions, 64)
+			net, netErr := strconv.ParseFloat(slip.Net, 64)
+			if grossErr != nil || deductionsErr != nil || netErr != nil {
+				continue
+			}
+			grossTotal += gross
+			deductionsTotal += deductions
+			netTotal += net
+			counted++
+		}
+		currency := slips[0].Currency
+		return fmt.Sprintf("人力成本统计(授权范围内 %d 份工资单):应发合计 %.2f %s,扣款合计 %.2f %s,实发合计 %.2f %s。\n\n说明:统计范围取决于当前身份的薪酬数据权限;不含企业承担部分(如社保公积金单位缴纳)。",
+			counted, grossTotal, currency, deductionsTotal, currency, netTotal, currency), nil, nil
+	case ToolPayrollExplain:
+		slips, err := s.payrollSlips(ctx)
+		if err != nil {
+			return "", nil, err
+		}
+		if len(slips) == 0 {
+			return "暂未查询到已发布的工资单。", nil, nil
+		}
+		latest := slips[0]
+		var builder strings.Builder
+		fmt.Fprintf(&builder, "工资核算解释(%d 年 %d 月):", latest.Year, latest.Month)
+		if len(latest.Components) == 0 {
+			builder.WriteString("\n- 该期工资单没有构成项明细,无法解释核算过程。")
+		} else {
+			builder.WriteString("\n- 构成项:")
+			for _, component := range latest.Components {
+				fmt.Fprintf(&builder, "\n  · %s(%s):%s", component.Name, component.Type, component.Amount)
+			}
+		}
+		fmt.Fprintf(&builder, "\n- 汇总:应发 %s,扣款 %s,实发 %s(%s)。", latest.Gross, latest.Deductions, latest.Net, latest.Currency)
+		builder.WriteString("\n\n说明:以上依据工资单已存储的构成项与金额,可解释「由哪些项组成」;个税与社保的具体计算规则不在此回答范围内。")
+		return builder.String(), nil, nil
 	case ToolPerformanceSelf:
 		if s.performance == nil {
 			return "", nil, apperr.DependencyUnavailable
@@ -1579,4 +1682,16 @@ func mustDecodeDocumentID(raw string) uint64 {
 		return 0
 	}
 	return decoded
+}
+
+// payrollSlips loads the caller's payslips, newest first (PAY-005).
+func (s *Service) payrollSlips(ctx context.Context) ([]payroll.PayslipView, error) {
+	if s.payroll == nil {
+		return nil, apperr.DependencyUnavailable
+	}
+	slips, err := s.payroll.ListPayslips(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return slips, nil
 }

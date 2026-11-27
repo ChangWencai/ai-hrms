@@ -35,7 +35,12 @@ const (
 	ToolLeaveSubmit          = "attendance.leave_request.submit"
 	ToolAdjustmentSubmit     = "attendance.adjustment_request.submit"
 	ToolPayslipSelf          = "payroll.payslip.get_self"
-	ToolPerformanceSelf      = "performance.review.get_self"
+	// PAY-005 AI 薪酬助手:异常检测、差异分析、人力成本统计与核算解释。
+	ToolPayrollAnomaly  = "payroll.anomaly.detect"
+	ToolPayrollDiff     = "payroll.change.analyze"
+	ToolPayrollCost     = "payroll.cost.summarize"
+	ToolPayrollExplain  = "payroll.calculation.explain"
+	ToolPerformanceSelf = "performance.review.get_self"
 	// PERF-006 AI 绩效助手:目标草稿、自评整理、反馈总结、面谈提纲。
 	ToolPerformanceGoalDraft    = "performance.goal_draft.generate"
 	ToolPerformanceSelfOrganize = "performance.self_review.organize"

@@ -177,7 +177,27 @@ func iamBootstrap() iam.TenantBootstrap {
 type stubPayroll struct{}
 
 func (stubPayroll) ListPayslips(context.Context) ([]payroll.PayslipView, error) {
-	return []payroll.PayslipView{{PayslipID: "slip_1", Status: "published", Gross: "17000.00", Deductions: "1500.50", Net: "15499.50", Currency: "CNY", GeneratedAt: time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC)}}, nil
+	return []payroll.PayslipView{
+		{
+			PayslipID: "slip_2", Status: "published", Year: 2026, Month: 3,
+			Gross: "17000.00", Deductions: "1500.50", Net: "15499.50", Currency: "CNY",
+			Components: []payroll.CompensationComponent{
+				{Code: "base", Name: "基本工资", Type: "earning", Amount: "15000.00"},
+				{Code: "bonus", Name: "绩效奖金", Type: "earning", Amount: "2000.00"},
+				{Code: "tax", Name: "个人所得税", Type: "deduction", Amount: "1500.50"},
+			},
+			GeneratedAt: time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC),
+		},
+		{
+			PayslipID: "slip_1", Status: "published", Year: 2026, Month: 2,
+			Gross: "15000.00", Deductions: "1200.00", Net: "13800.00", Currency: "CNY",
+			Components: []payroll.CompensationComponent{
+				{Code: "base", Name: "基本工资", Type: "earning", Amount: "15000.00"},
+				{Code: "tax", Name: "个人所得税", Type: "deduction", Amount: "1200.00"},
+			},
+			GeneratedAt: time.Date(2026, 2, 28, 0, 0, 0, 0, time.UTC),
+		},
+	}, nil
 }
 
 type stubPerformance struct{}
@@ -656,5 +676,34 @@ func TestCandidateMatchTool(t *testing.T) {
 	// 需求中的关键词应出现在匹配结果中。
 	if !strings.Contains(text, "MySQL") {
 		t.Fatalf("output should mention matched keyword: %s", text)
+	}
+}
+
+// TestPayrollAssistantTools 验证 PAY-005 四类薪酬助手能力都基于真实工资单
+// 数据输出,并显式说明结论边界。
+func TestPayrollAssistantTools(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	cases := map[string][]string{
+		ToolPayrollAnomaly: {"工资异常检测"},
+		ToolPayrollDiff:    {"工资差异分析", "应发"},
+		ToolPayrollCost:    {"人力成本统计", "合计"},
+		ToolPayrollExplain: {"工资核算解释", "基本工资"},
+	}
+	for tool, wantSubstrings := range cases {
+		t.Run(tool, func(t *testing.T) {
+			spec, ok := findToolSpec(tool)
+			if !ok {
+				t.Fatalf("tool spec %s not registered", tool)
+			}
+			text, _, err := env.service.executeTool(env.ctx, ToolCall{Code: tool, Arguments: map[string]any{}}, spec, env.service.toolIDs(env.ctx, testTenantID))
+			if err != nil {
+				t.Fatalf("execute: %v", err)
+			}
+			for _, want := range wantSubstrings {
+				if !strings.Contains(text, want) {
+					t.Fatalf("%s output missing %q: %s", tool, want, text)
+				}
+			}
+		})
 	}
 }
