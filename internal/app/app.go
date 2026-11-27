@@ -429,8 +429,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	analyticsService, err := analytics.NewService(analytics.Options{
 		Workforce: employeeService,
 		Leave:     attendanceService,
-		Org:       orgService,
-		Log:       log,
+		// AI usage feeds the SAAS-004 token metric.
+		AIUsage: aiService,
+		Org:     orgService,
+		Log:     log,
 	})
 	if err != nil {
 		return nil, err

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"example.com/aihr/hrms/internal/ai"
 	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -24,6 +25,8 @@ const (
 	MetricExits        = "workforce.exits"
 	MetricLeaveDays    = "attendance.leave_days"
 	MetricPendingLeave = "attendance.pending_leave"
+	// MetricAITokens reports model token consumption, required by PRD SAAS-004.
+	MetricAITokens = "ai.tokens"
 )
 
 // MetricDefinition describes one metric and how it is computed.
@@ -44,6 +47,7 @@ var Catalog = []MetricDefinition{
 	{Code: MetricExits, Name: "离职人数", Description: "期间内离职人数，按月拆分", Unit: "人", Dimension: "month", Source: "employments", Permission: "analytics.metric.read"},
 	{Code: MetricLeaveDays, Name: "请假时长", Description: "期间内请假折算天数，按假期类型拆分", Unit: "天", Dimension: "leave_type", Source: "leave_applications", Permission: "analytics.metric.read"},
 	{Code: MetricPendingLeave, Name: "待审批请假", Description: "期间内仍待审批的请假申请数", Unit: "件", Dimension: "none", Source: "leave_applications", Permission: "analytics.metric.read"},
+	{Code: MetricAITokens, Name: "AI Token 用量", Description: "期间内模型调用消耗的输入与输出 Token，按日拆分", Unit: "Token", Dimension: "day", Source: "ai_usage_records", Permission: "analytics.metric.read"},
 }
 
 // WorkforceSource is the employee aggregate surface.
@@ -56,6 +60,11 @@ type LeaveSource interface {
 	LeaveStats(ctx context.Context, from, to time.Time) (attendance.LeaveStats, error)
 }
 
+// AIUsageSource aggregates model token consumption for the AI metric.
+type AIUsageSource interface {
+	UsageStats(ctx context.Context, from, to time.Time) (ai.UsageStats, error)
+}
+
 // OrgDirectory resolves dimension labels.
 type OrgDirectory interface {
 	DepartmentName(ctx context.Context, tenantID, departmentID uint64) (string, bool)
@@ -65,6 +74,7 @@ type OrgDirectory interface {
 type Options struct {
 	Workforce WorkforceSource
 	Leave     LeaveSource
+	AIUsage   AIUsageSource
 	Org       OrgDirectory
 	Log       *slog.Logger
 }
@@ -73,6 +83,7 @@ type Options struct {
 type Service struct {
 	workforce WorkforceSource
 	leave     LeaveSource
+	aiUsage   AIUsageSource
 	org       OrgDirectory
 	log       *slog.Logger
 }
@@ -86,7 +97,7 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{workforce: options.Workforce, leave: options.Leave, org: options.Org, log: logger}, nil
+	return &Service{workforce: options.Workforce, leave: options.Leave, aiUsage: options.AIUsage, org: options.Org, log: logger}, nil
 }
 
 // Catalog returns the fixed metric catalog.
@@ -173,13 +184,21 @@ func (s *Service) Query(ctx context.Context, input QueryInput) (QueryResult, err
 	if leaveErr != nil {
 		return QueryResult{}, apperr.From(leaveErr)
 	}
+	var usage ai.UsageStats
+	if metricSelected(selected, MetricAITokens) && s.aiUsage != nil {
+		aggregated, usageErr := s.aiUsage.UsageStats(ctx, from, to)
+		if usageErr != nil {
+			return QueryResult{}, apperr.From(usageErr)
+		}
+		usage = aggregated
+	}
 	for _, definition := range selected {
-		result.Results = append(result.Results, s.compute(ctx, actor.TenantID, definition, workforce, leave))
+		result.Results = append(result.Results, s.compute(ctx, actor.TenantID, definition, workforce, leave, usage))
 	}
 	return result, nil
 }
 
-func (s *Service) compute(ctx context.Context, tenantID uint64, definition MetricDefinition, workforce employee.WorkforceStats, leave attendance.LeaveStats) MetricResult {
+func (s *Service) compute(ctx context.Context, tenantID uint64, definition MetricDefinition, workforce employee.WorkforceStats, leave attendance.LeaveStats, usage ai.UsageStats) MetricResult {
 	result := MetricResult{
 		Code: definition.Code, Name: definition.Name, Unit: definition.Unit,
 		Dimension: definition.Dimension, Points: []Point{},
@@ -229,6 +248,14 @@ func (s *Service) compute(ctx context.Context, tenantID uint64, definition Metri
 			})
 		}
 		result.Total = leave.TotalDays
+	case MetricAITokens:
+		for _, day := range usage.Daily {
+			result.Points = append(result.Points, Point{
+				Dimension: "day:" + day.Date, DimensionLabel: day.Date,
+				Value: formatCount(int(day.InputTokens + day.OutputTokens)), Unit: definition.Unit,
+			})
+		}
+		result.Total = formatCount(int(usage.InputTokens + usage.OutputTokens))
 	case MetricPendingLeave:
 		result.Total = formatCount(int(leave.PendingCount))
 		result.Points = append(result.Points, Point{
@@ -276,4 +303,14 @@ func parseDate(value string, fallback time.Time) (time.Time, error) {
 		return time.Time{}, err
 	}
 	return parsed.UTC(), nil
+}
+
+// metricSelected reports whether one of the requested definitions is present.
+func metricSelected(definitions []MetricDefinition, code string) bool {
+	for _, definition := range definitions {
+		if definition.Code == code {
+			return true
+		}
+	}
+	return false
 }
