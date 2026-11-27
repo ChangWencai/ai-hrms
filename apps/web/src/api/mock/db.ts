@@ -164,6 +164,7 @@ export interface TenantDataset {
   aiEvaluations?: { runId: string; suiteCode: string; datasetVersion: string; modelCode: string; status: string; metrics?: { caseCount?: number; passRate?: number; averageScore?: number }; createdAt: string }[]
   aiGuardrails?: { eventId: string; runId?: string; eventType: string; policyCode: string; decision: string; summary?: string; createdAt: string }[]
   aiUsage?: { occurredAt: string; inputTokens: number; outputTokens: number }[]
+  notificationSettings?: Record<string, boolean>
   aiToolInvocations?: { invocationId: string; toolCode: string; permissionCode: string; permissionDecision: string; riskLevel: string; status: string; errorCode?: string; createdAt: string }[]
   aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]
 }
@@ -219,6 +220,10 @@ const HR_CAPABILITIES = [
   'ai.audit.read',
   'ai.evaluation.manage',
   'analytics.metric.read',
+  // 通知配置:后端 hr_admin 具备 settings.read,写权限属企业管理员;
+  // mock 用同一能力集演示设置页,故一并授予读写。
+  'tenant.settings.read',
+  'tenant.settings.write',
   'recruitment.requisition.read',
   'recruitment.requisition.write',
   'recruitment.candidate.read',

@@ -94,6 +94,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
         { label: '成员', to: base + '/settings/members', capability: 'tenant.member.write' },
         { label: '角色与权限', to: base + '/settings/roles', capability: 'tenant.role.write' },
         { label: 'AI 配置', to: base + '/settings/ai', capability: 'tenant.ai_config.write' },
+        { label: '通知配置', to: base + '/settings/notifications', capability: 'tenant.settings.write' },
         { label: 'AI 审计', to: base + '/audit/ai', capability: 'ai.audit.read' },
       ],
     },

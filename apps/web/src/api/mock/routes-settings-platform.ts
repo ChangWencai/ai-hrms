@@ -240,3 +240,36 @@ define('GET', '/v1/platform/tenants/:tenantId', (ctx) => {
   if (!tenant) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
   return ok(tenant)
 })
+
+define('GET', '/v1/tenants/:tenantId/settings/notifications', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'tenant.settings.read')
+  return ok({ items: notificationSettingsOf(tenant) })
+})
+
+define('PATCH', '/v1/tenants/:tenantId/settings/notifications', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'tenant.settings.write')
+  const body = (ctx.body ?? {}) as { categories?: { categoryCode?: string; enabled?: boolean }[] }
+  const known = new Set(['task_assigned', 'instance_result'])
+  for (const item of body.categories ?? []) {
+    if (!item.categoryCode || !known.has(item.categoryCode)) {
+      throw new MockProblem(422, 'VALIDATION_FAILED', '未知的通知分类：' + String(item.categoryCode))
+    }
+  }
+  tenant.dataset.notificationSettings = {
+    ...(tenant.dataset.notificationSettings ?? {}),
+    ...Object.fromEntries((body.categories ?? []).map((item) => [String(item.categoryCode), Boolean(item.enabled)])),
+  }
+  return ok({ items: notificationSettingsOf(tenant) })
+})
+
+/** 通知分类开关的当前状态,缺失表示启用 */
+function notificationSettingsOf(tenant: { dataset: { notificationSettings?: Record<string, boolean> } }) {
+  const states = tenant.dataset.notificationSettings ?? {}
+  return [
+    { categoryCode: 'task_assigned', label: '待办提醒', description: '有待办需要我处理时通知我', enabled: states.task_assigned ?? true },
+    { categoryCode: 'instance_result', label: '审批结果', description: '我提交的申请被通过、拒绝或撤销时通知我', enabled: states.instance_result ?? true },
+  ]
+}
+

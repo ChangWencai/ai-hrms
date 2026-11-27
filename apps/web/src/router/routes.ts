@@ -167,6 +167,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'tenant.role.write', title: '角色与权限', group: '设置', layout: 'enterprise' },
   },
   {
+    path: 'settings/notifications',
+    name: 'settings-notifications',
+    component: () => import('@/views/settings/NotificationSettingsView.vue'),
+    meta: { capability: 'tenant.settings.write', title: '通知配置', group: '设置', layout: 'enterprise' },
+  },
+  {
     path: 'settings/ai',
     name: 'settings-ai',
     component: () => import('@/views/settings/AiSettingsView.vue'),
