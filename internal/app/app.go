@@ -787,11 +787,15 @@ func (a *App) Routes() []rest.Route {
 		"/v1/tenants/:tenantId/ai/conversations/:conversationId/runs": {},
 	}
 	idempotencyMiddleware := httpx.Idempotent(a.Idempotency, a.Connections.DB, nil)
+	// 所有有副作用的租户请求都要经过审计边界:契约中 211 条路由声明 x-audited,
+	// 但此前仅少量服务方法真正写审计行。中间件按请求补记一条 http:<METHOD>:<path>
+	// 事件,与幂等操作码同构,便于交叉排查。
+	auditWrites := httpx.AuditWrites(a.Audit, a.log, nil)
 	tenant := func(method, path string, handler http.HandlerFunc) rest.Route {
 		if _, selfManaged := selfIdempotent[path]; selfManaged {
-			return route(method, path, handler, authenticated, tenantScoped, tenantPath)
+			return route(method, path, handler, authenticated, tenantScoped, tenantPath, auditWrites)
 		}
-		return route(method, path, handler, authenticated, tenantScoped, tenantPath, idempotencyMiddleware)
+		return route(method, path, handler, authenticated, tenantScoped, tenantPath, idempotencyMiddleware, auditWrites)
 	}
 	user := func(method, path string, handler http.HandlerFunc) rest.Route {
 		return route(method, path, handler, authenticated)
