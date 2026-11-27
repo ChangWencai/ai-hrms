@@ -272,3 +272,29 @@ func (s *Store) Release(ctx context.Context, tx *gorm.DB, tenantID, recordID uin
 	}
 	return nil
 }
+
+// PurgeExpired deletes idempotency records whose window has elapsed. They are
+// pure operational bookkeeping: keeping them forever grows the table without
+// benefit, and the retention policy requires expiry cleanup.
+func (s *Store) PurgeExpired(ctx context.Context, db *gorm.DB, limit int) (int64, error) {
+	if db == nil {
+		return 0, errors.New("idempotency purge requires a database")
+	}
+	if limit <= 0 || limit > 5000 {
+		limit = 500
+	}
+	var ids []uint64
+	if err := db.WithContext(ctx).Model(&Record{}).
+		Where("expires_at < ?", s.now().UTC()).
+		Limit(limit).Pluck("id", &ids).Error; err != nil {
+		return 0, errors.New("could not read expired idempotency records")
+	}
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	result := db.WithContext(ctx).Where("id IN ?", ids).Delete(&Record{})
+	if result.Error != nil {
+		return 0, errors.New("could not delete expired idempotency records")
+	}
+	return result.RowsAffected, nil
+}

@@ -676,6 +676,25 @@ func (a *App) RunBackground(ctx context.Context) {
 			}
 		}
 	}
+	// Retention cleanup: the database design requires expiry cleanup per data
+	// category. Without this loop expired idempotency records, run events, memory
+	// items and past-retention conversations accumulate indefinitely.
+	go func() {
+		interval := a.Config.Runtime.RetentionInterval
+		if interval <= 0 {
+			interval = 10 * time.Minute
+		}
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				a.purgeExpiredData(ctx)
+			}
+		}
+	}()
 	if a.AI != nil {
 		go func() {
 			ticker := time.NewTicker(time.Second)
@@ -1045,3 +1064,29 @@ func (a *App) Ready(worker bool) bool {
 }
 
 var _ = apperr.Internal
+
+// purgeExpiredData applies the retention rules of every owning domain. Each
+// domain deletes its own tables so cross-domain table access stays out of the app
+// layer; failures are logged and never stop the loop.
+func (a *App) purgeExpiredData(ctx context.Context) {
+	if a.Idempotency != nil && a.Connections != nil && a.Connections.DB != nil {
+		if removed, err := a.Idempotency.PurgeExpired(ctx, a.Connections.DB, 500); err != nil {
+			a.log.Warn("could not purge expired idempotency records", "error", err.Error())
+		} else if removed > 0 {
+			a.log.Info("purged expired idempotency records", "count", removed)
+		}
+	}
+	if a.AI == nil {
+		return
+	}
+	stats, err := a.AI.PurgeExpired(ctx, 500)
+	if err != nil {
+		a.log.Warn("could not purge expired ai data", "error", err.Error())
+		return
+	}
+	if stats.RunEvents+stats.MemoryItems+stats.Messages+stats.Conversations > 0 {
+		a.log.Info("purged expired ai data",
+			"runEvents", stats.RunEvents, "memoryItems", stats.MemoryItems,
+			"messages", stats.Messages, "conversations", stats.Conversations)
+	}
+}

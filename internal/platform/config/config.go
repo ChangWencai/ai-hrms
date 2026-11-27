@@ -111,6 +111,9 @@ type Runtime struct {
 	// "api" (default), "worker" or "both". Local development runs a single API
 	// process, production usually dedicates the worker to consumption.
 	ConsumerRole string
+
+	// RetentionInterval controls how often expired data is purged.
+	RetentionInterval time.Duration
 }
 
 // FromEnvironment builds and validates configuration. Worker mode selects the
@@ -176,9 +179,10 @@ func FromEnvironment(worker bool) (Config, error) {
 	cfg.populateVectorStore()
 	cfg.populateModel()
 	cfg.Runtime = Runtime{
-		OutboxInterval: seconds("HR_OUTBOX_INTERVAL", 5),
-		ConsumerRole:   strings.ToLower(value("HR_CONSUMER_ROLE", "api")),
-		RunBatchSize:   integer("HR_RUN_BATCH_SIZE", 20),
+		OutboxInterval:    seconds("HR_OUTBOX_INTERVAL", 5),
+		RetentionInterval: seconds("HR_RETENTION_INTERVAL", 600),
+		ConsumerRole:      strings.ToLower(value("HR_CONSUMER_ROLE", "api")),
+		RunBatchSize:      integer("HR_RUN_BATCH_SIZE", 20),
 	}
 	cfg.DevMailbox = boolean("HR_DEV_MAILBOX", false)
 	cfg.PlatformBootstrapPhone = os.Getenv("HR_PLATFORM_BOOTSTRAP_PHONE")

@@ -3,6 +3,7 @@ package idempotency
 import (
 	"context"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -188,5 +189,48 @@ func TestLookupCompletedReturnsRequestHash(t *testing.T) {
 	// A different request body must not be considered equal.
 	if HashesEqual(completed.RequestHash, HashRequest([]byte("POST kb beta"))) {
 		t.Fatal("different request content must not match the stored hash")
+	}
+}
+
+// TestPurgeExpiredRemovesOnlyClosedWindows guards the idempotency cleanup: rows
+// past expires_at are deleted while rows still inside their window survive.
+func TestPurgeExpiredRemovesOnlyClosedWindows(t *testing.T) {
+	store, db := newTestStore(t)
+	ctx := context.Background()
+	const tenantID = uint64(9201)
+	hash := HashRequest([]byte("POST x"))
+
+	insert := func(key string, expiresAt time.Time) {
+		if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			_, reserveErr := store.Reserve(ctx, tx, Request{
+				TenantID: tenantID, ActorMembershipID: 1,
+				OperationCode: "http:POST:/v1/x", Key: key, RequestHash: hash,
+			})
+			return reserveErr
+		}); err != nil {
+			t.Fatalf("reserve %s: %v", key, err)
+		}
+		if err := db.WithContext(ctx).Model(&Record{}).
+			Where("tenant_id = ? AND idempotency_key = ?", tenantID, key).
+			Update("expires_at", expiresAt).Error; err != nil {
+			t.Fatalf("set expiry %s: %v", key, err)
+		}
+	}
+	insert("expired-key", time.Now().UTC().Add(-time.Hour))
+	insert("active-key", time.Now().UTC().Add(time.Hour))
+
+	removed, err := store.PurgeExpired(ctx, db, 100)
+	if err != nil {
+		t.Fatalf("purge: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	var remaining []Record
+	if err := db.WithContext(ctx).Where("tenant_id = ?", tenantID).Find(&remaining).Error; err != nil {
+		t.Fatalf("list records: %v", err)
+	}
+	if len(remaining) != 1 || remaining[0].IdempotencyKey != "active-key" {
+		t.Fatalf("remaining = %+v", remaining)
 	}
 }
