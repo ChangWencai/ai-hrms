@@ -58,6 +58,13 @@ func (s *stubAttendance) SubmitLeave(context.Context, attendance.SubmitLeaveInpu
 	return attendance.LeaveApplicationView{ApplicationNo: "LA-2026-TEST", Status: attendance.LeaveSubmitted}, nil
 }
 
+func (s *stubAttendance) SubmitAdjustment(context.Context, attendance.SubmitAdjustmentInput, attendance.RequestMeta) (attendance.AttendanceAdjustmentView, error) {
+	s.submitted++
+	return attendance.AttendanceAdjustmentView{
+		AdjustmentID: "adj_1", RequestedPunchType: "in", Status: "submitted",
+	}, nil
+}
+
 func (s *stubAttendance) ListPunches(context.Context, uint64, string, string, int) ([]attendance.PunchView, error) {
 	return []attendance.PunchView{{
 		PunchID: "pun_1", PunchType: "in", PunchedAt: time.Date(2026, 12, 1, 1, 0, 0, 0, time.UTC),

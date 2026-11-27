@@ -32,6 +32,7 @@ const (
 	ToolAttendanceExceptions = "attendance.exceptions.analyze"
 	ToolLeavePreview         = "attendance.leave_request.preview"
 	ToolLeaveSubmit          = "attendance.leave_request.submit"
+	ToolAdjustmentSubmit     = "attendance.adjustment_request.submit"
 	ToolPayslipSelf          = "payroll.payslip.get_self"
 	ToolPerformanceSelf      = "performance.review.get_self"
 	ToolTrainingSelf         = "training.enrollment.list_self"
@@ -58,6 +59,8 @@ type AttendanceGateway interface {
 	SubmitLeave(ctx context.Context, input attendance.SubmitLeaveInput, meta attendance.RequestMeta) (attendance.LeaveApplicationView, error)
 	ListPunches(ctx context.Context, employmentID uint64, fromDate, toDate string, limit int) ([]attendance.PunchView, error)
 	ListDailyResults(ctx context.Context, employmentID uint64, fromDate, toDate string) ([]attendance.DailyResultView, error)
+	// SubmitAdjustment 供「提交补卡申请」工具使用(L3 写操作,需人工确认)。
+	SubmitAdjustment(ctx context.Context, input attendance.SubmitAdjustmentInput, meta attendance.RequestMeta) (attendance.AttendanceAdjustmentView, error)
 }
 
 // PayrollGateway exposes the caller's payslips to AI tools.

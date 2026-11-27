@@ -61,6 +61,12 @@ func builtinTools() []ToolSpec {
 			PermissionCode: "attendance.leave.create_self", RiskLevel: RiskL3,
 			InputSchema: map[string]any{"leaveTypeCode": "string", "startAt": "string", "endAt": "string", "reason": "string"},
 		},
+		{
+			// 补卡属于写操作且会影响考勤结算,与请假提交同为 L3:必须人工确认。
+			Code: ToolAdjustmentSubmit, DisplayName: "提交补卡申请", Description: "为漏打卡创建补卡申请，须用户确认后执行",
+			PermissionCode: "attendance.adjustment.create_self", RiskLevel: RiskL3,
+			InputSchema: map[string]any{"punchType": "string", "punchAt": "string", "reason": "string"},
+		},
 	}
 }
 

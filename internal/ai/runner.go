@@ -1050,6 +1050,21 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		}
 		return fmt.Sprintf("已提交请假申请 %s，当前状态 %s，审批通过后额度才会转为已用。",
 			application.ApplicationNo, application.Status), nil, nil
+	case ToolAdjustmentSubmit:
+		if s.attendance == nil {
+			return "", nil, apperr.DependencyUnavailable
+		}
+		punchType, _ := call.Arguments["punchType"].(string)
+		punchAt, _ := call.Arguments["punchAt"].(string)
+		reason, _ := call.Arguments["reason"].(string)
+		adjustment, err := s.attendance.SubmitAdjustment(ctx, attendance.SubmitAdjustmentInput{
+			PunchType: punchType, PunchAt: punchAt, Reason: reason,
+		}, attendance.RequestMeta{IdempotencyKey: fmt.Sprintf("ai-run-adjust:%s:%s", punchType, punchAt)})
+		if err != nil {
+			return "", nil, err
+		}
+		return fmt.Sprintf("已提交补卡申请 %s（补 %s），当前状态 %s，审批通过后考勤结果会重新结算。",
+			adjustment.AdjustmentID, adjustment.RequestedPunchType, adjustment.Status), nil, nil
 	case ToolPayslipSelf:
 		if s.payroll == nil {
 			return "", nil, apperr.DependencyUnavailable
