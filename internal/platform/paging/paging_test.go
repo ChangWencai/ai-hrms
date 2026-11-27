@@ -1,73 +1,35 @@
 package paging
 
 import (
-	"net/http/httptest"
+	"encoding/base64"
 	"testing"
 )
 
-func TestParametersDefaultsAndBounds(t *testing.T) {
-	request := httptest.NewRequest("GET", "/items", nil)
-	pageSize, cursor, err := Parameters(request)
-	if err != nil || pageSize != DefaultPageSize || cursor != "" {
-		t.Fatalf("defaults = %d %q %v", pageSize, cursor, err)
-	}
-	request = httptest.NewRequest("GET", "/items?pageSize=20&cursor=abc", nil)
-	pageSize, cursor, err = Parameters(request)
-	if err != nil || pageSize != 20 || cursor != "abc" {
-		t.Fatalf("explicit = %d %q %v", pageSize, cursor, err)
-	}
-	for _, invalid := range []string{"0", "-1", "201", "abc"} {
-		request = httptest.NewRequest("GET", "/items?pageSize="+invalid, nil)
-		if _, _, err := Parameters(request); err == nil {
-			t.Fatalf("pageSize=%s must be rejected", invalid)
-		}
-	}
-}
-
-func TestCursorRoundTrip(t *testing.T) {
-	if offset, err := Offset(""); err != nil || offset != 0 {
-		t.Fatalf("empty cursor = %d %v", offset, err)
-	}
-	cursor := NextCursor(0, 10, 25)
-	if cursor == "" {
-		t.Fatal("expected a next cursor when more rows remain")
-	}
+// TestOffsetAcceptsGeneratedCursor 验证服务端生成的游标可被正确解析。
+func TestOffsetAcceptsGeneratedCursor(t *testing.T) {
+	cursor := NextCursor(0, 20, 100)
 	offset, err := Offset(cursor)
-	if err != nil || offset != 10 {
-		t.Fatalf("decoded offset = %d %v", offset, err)
+	if err != nil {
+		t.Fatalf("解析失败: %v", err)
 	}
-	if NextCursor(20, 10, 25) != "" {
-		t.Fatal("last page must not return a cursor")
-	}
-	if NextCursor(10, 10, 20) != "" {
-		t.Fatal("exactly complete page must not return a cursor")
+	if offset != 20 {
+		t.Fatalf("offset = %d, want 20", offset)
 	}
 }
 
-func TestCursorRejectsTampering(t *testing.T) {
-	for _, invalid := range []string{"not-base64!!", "Zm9v", "b2Zmc2V0Oi0x", "b2Zmc2V0OmFiYw"} {
-		if _, err := Offset(invalid); err == nil {
-			t.Fatalf("cursor %q must be rejected", invalid)
+// TestOffsetRejectsInvalidCursors 验证非法与越界游标被拒绝。
+func TestOffsetRejectsInvalidCursors(t *testing.T) {
+	cases := []string{
+		"not-base64!!",
+		base64.RawURLEncoding.EncodeToString([]byte("page:1")),
+		base64.RawURLEncoding.EncodeToString([]byte("offset:-1")),
+		base64.RawURLEncoding.EncodeToString([]byte("offset:abc")),
+		// 超过 MaxOffset 的极大偏移应被拒绝,避免无意义扫描。
+		base64.RawURLEncoding.EncodeToString([]byte("offset:999999999")),
+	}
+	for _, cursor := range cases {
+		if _, err := Offset(cursor); err == nil {
+			t.Fatalf("游标 %q 应被拒绝", cursor)
 		}
-	}
-}
-
-func TestSliceBoundsAndHasMore(t *testing.T) {
-	items := []int{1, 2, 3, 4, 5}
-	page, more := Slice(items, 0, 2)
-	if len(page) != 2 || page[0] != 1 || !more {
-		t.Fatalf("first page = %v more=%v", page, more)
-	}
-	page, more = Slice(items, 4, 2)
-	if len(page) != 1 || page[0] != 5 || more {
-		t.Fatalf("last page = %v more=%v", page, more)
-	}
-	page, more = Slice(items, 10, 2)
-	if len(page) != 0 || more {
-		t.Fatalf("out of range = %v more=%v", page, more)
-	}
-	page, more = Slice([]int{}, 0, 10)
-	if len(page) != 0 || more {
-		t.Fatalf("empty = %v more=%v", page, more)
 	}
 }

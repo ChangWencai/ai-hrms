@@ -1,6 +1,9 @@
-// Package paging implements opaque offset cursors for list endpoints. The
-// cursor is server-generated so clients cannot inject arbitrary offsets into
-// authorization-scoped queries.
+// Package paging implements offset cursors for list endpoints.
+//
+// 游标是 base64 编码的 offset,客户端可以自行构造。因此这里不把它当作安全边界:
+// 越权访问由查询本身的租户与数据范围条件保证,而不是由游标不可伪造保证。
+// 引入大小上限是为了拒绝明显异常的值(负数、超出 MaxOffset),避免调用方
+// 用极大偏移做无意义扫描。
 package paging
 
 import (
@@ -11,6 +14,9 @@ import (
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 )
+
+// MaxOffset 限制游标可表达的偏移量,避免构造极大偏移造成无意义扫描。
+const MaxOffset = 100000
 
 // DefaultPageSize and MaxPageSize bound list requests.
 const (
@@ -46,7 +52,7 @@ func Offset(cursor string) (int, error) {
 		return 0, apperr.BadRequest.WithDetail("分页游标格式不正确。")
 	}
 	offset, err := strconv.Atoi(strings.TrimPrefix(raw, "offset:"))
-	if err != nil || offset < 0 {
+	if err != nil || offset < 0 || offset > MaxOffset {
 		return 0, apperr.BadRequest.WithDetail("分页游标格式不正确。")
 	}
 	return offset, nil
