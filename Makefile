@@ -126,3 +126,4 @@ contracts-check:
 	node scripts/contracts/check.mjs
 	node scripts/contracts/check-web-api.mjs
 	node scripts/contracts/check-web-capabilities.mjs
+	node scripts/contracts/check-web-routes.mjs
