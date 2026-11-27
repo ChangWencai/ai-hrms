@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 210,
-    "routesFromTable": 125,
+    "routesTotal": 211,
+    "routesFromTable": 126,
     "routesFromProse": 85,
     "events": 23,
     "protoServices": 4,
@@ -2957,6 +2957,20 @@
       "summary": "驳回证明申请",
       "source": "table",
       "domain": "员工",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/workflows/instances/{instanceId}/actions",
+      "operationId": "listWorkflowInstanceActions",
+      "tag": "workflow",
+      "summary": "查询流程实例的审批动作历史",
+      "source": "table",
+      "domain": "工作流",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

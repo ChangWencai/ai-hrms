@@ -178,3 +178,22 @@ func (h *Handlers) RetryStart(w http.ResponseWriter, r *http.Request) {
 		"status":     instance.Status,
 	})
 }
+
+// ListInstanceActions handles
+// GET /v1/tenants/{tenantId}/workflows/instances/{instanceId}/actions.
+func (h *Handlers) ListInstanceActions(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "workflow.task.read") {
+		return
+	}
+	instanceID, err := ids.Decode(ids.WorkflowInst, httpx.PathParam(r, "instanceId"))
+	if err != nil {
+		httpx.WriteError(w, r, apperr.NotFound)
+		return
+	}
+	items, err := h.service.ListInstanceActions(r.Context(), instanceID, h.canReadAll(r))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}

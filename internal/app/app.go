@@ -1028,6 +1028,7 @@ func (a *App) Routes() []rest.Route {
 		// Workflow tasks, instances and templates.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/tasks", a.WorkflowHandlers.ListTasks),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/instances/:instanceId", a.WorkflowHandlers.GetInstance),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/instances/:instanceId/actions", a.WorkflowHandlers.ListInstanceActions),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/tasks/:taskId/actions/act", a.WorkflowHandlers.ActOnTask),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/workflows/templates", a.WorkflowHandlers.ListTemplates),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/workflows/instances/actions/retry-start", a.WorkflowHandlers.RetryStart),

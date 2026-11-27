@@ -341,3 +341,88 @@ func (s *Service) RecordRecoveryAudit(ctx context.Context, tenantID uint64, acto
 		return nil
 	})
 }
+
+// ActionView is one append-only workflow action, exposed for traceability.
+type ActionView struct {
+	ActionID        string    `json:"actionId"`
+	ActionCode      string    `json:"actionCode"`
+	ActionLabel     string    `json:"actionLabel"`
+	TaskID          *string   `json:"taskId,omitempty"`
+	ActorMembership *string   `json:"actorMembershipId,omitempty"`
+	HasComment      bool      `json:"hasComment"`
+	ReasonCode      string    `json:"reasonCode,omitempty"`
+	ActedAt         time.Time `json:"actedAt"`
+}
+
+// ListInstanceActions returns the append-only action log of one instance. The
+// actions are written on start, blocked, approve, reject and cancel, but were not
+// readable through the API, so approval history could not be audited.
+func (s *Service) ListInstanceActions(ctx context.Context, instanceID uint64, canReadAll bool) ([]ActionView, error) {
+	actor, err := tenant.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	instance, err := s.store.InstanceByID(ctx, actor.TenantID, instanceID)
+	if err != nil {
+		return nil, err
+	}
+	if !canReadAll && !s.isParticipant(ctx, instance, actor.MembershipID) {
+		return nil, apperr.NotFound
+	}
+	actions, err := s.store.ActionsForInstance(ctx, actor.TenantID, instance.ID)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]ActionView, 0, len(actions))
+	for _, action := range actions {
+		views = append(views, actionView(action))
+	}
+	return views, nil
+}
+
+func actionView(action Action) ActionView {
+	view := ActionView{
+		ActionID:    ids.Encode(ids.WorkflowAction, action.ID),
+		ActionCode:  action.ActionCode,
+		ActionLabel: actionLabel(action.ActionCode),
+		HasComment:  len(action.CommentCiphertext) > 0,
+		ActedAt:     action.ActedAt,
+	}
+	if action.WorkflowTaskID != nil {
+		taskID := ids.Encode(ids.WorkflowTask, *action.WorkflowTaskID)
+		view.TaskID = &taskID
+	}
+	if action.ActorMembershipID != nil {
+		membership := ids.Encode(ids.Membership, *action.ActorMembershipID)
+		view.ActorMembership = &membership
+	}
+	// Business reason codes are safe to expose; comment text is encrypted at rest
+	// and intentionally not decrypted here.
+	if len(action.PayloadJSON) > 0 {
+		var payload map[string]any
+		if err := json.Unmarshal(action.PayloadJSON, &payload); err == nil {
+			if code, ok := payload["reasonCode"].(string); ok {
+				view.ReasonCode = code
+			}
+		}
+	}
+	return view
+}
+
+// actionLabel renders a human-readable label for an action code.
+func actionLabel(code string) string {
+	switch code {
+	case ActionStart:
+		return "发起"
+	case ActionApprove:
+		return "同意"
+	case ActionReject:
+		return "驳回"
+	case ActionCancel:
+		return "撤销"
+	case ActionBlocked:
+		return "阻塞"
+	default:
+		return code
+	}
+}
