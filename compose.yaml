@@ -21,6 +21,7 @@ services:
       - ./migrations/0007_knowledge_acl_version.sql:/docker-entrypoint-initdb.d/07-knowledge-acl-version.sql:ro
       - ./migrations/0008_lifecycle_workflow_start_error.sql:/docker-entrypoint-initdb.d/08-lifecycle-workflow-start-error.sql:ro
       - ./migrations/0009_certificate_requests.sql:/docker-entrypoint-initdb.d/09-certificate-requests.sql:ro
+      - ./migrations/0010_idempotency_response_body.sql:/docker-entrypoint-initdb.d/10-idempotency-response-body.sql:ro
       - ./deployments/docker/mysql/90-accounts.sh:/docker-entrypoint-initdb.d/90-accounts.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$HR_WORKER_PASSWORD mysql --protocol=tcp -h127.0.0.1 -uhr_worker hrms -Ne 'SELECT tenant_id FROM outbox_events LIMIT 0'"]

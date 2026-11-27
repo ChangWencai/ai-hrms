@@ -746,8 +746,21 @@ func (a *App) Routes() []rest.Route {
 	route := func(method, path string, handler http.HandlerFunc, middlewares ...httpx.Middleware) rest.Route {
 		return rest.Route{Method: method, Path: path, Handler: httpx.Chain(handler, middlewares...)}
 	}
+	// Endpoints that reserve the idempotency key inside their own business
+	// transaction must not be wrapped again, or the key would be claimed twice.
+	selfIdempotent := map[string]struct{}{
+		"/v1/tenants/:tenantId/leave-applications":                    {},
+		"/v1/tenants/:tenantId/overtime-applications":                 {},
+		"/v1/tenants/:tenantId/business-trip-applications":            {},
+		"/v1/tenants/:tenantId/attendance-adjustments":                {},
+		"/v1/tenants/:tenantId/ai/conversations/:conversationId/runs": {},
+	}
+	idempotencyMiddleware := httpx.Idempotent(a.Idempotency, a.Connections.DB, nil)
 	tenant := func(method, path string, handler http.HandlerFunc) rest.Route {
-		return route(method, path, handler, authenticated, tenantScoped, tenantPath)
+		if _, selfManaged := selfIdempotent[path]; selfManaged {
+			return route(method, path, handler, authenticated, tenantScoped, tenantPath)
+		}
+		return route(method, path, handler, authenticated, tenantScoped, tenantPath, idempotencyMiddleware)
 	}
 	user := func(method, path string, handler http.HandlerFunc) rest.Route {
 		return route(method, path, handler, authenticated)

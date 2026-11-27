@@ -20,19 +20,21 @@ var ErrInProgress = apperr.New(409, "IDEMPOTENCY_IN_PROGRESS", "Request in progr
 
 // Record is one idempotency record.
 type Record struct {
-	TenantID          uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
-	ID                uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
-	ActorMembershipID *uint64   `gorm:"column:actor_membership_id"`
-	OperationCode     string    `gorm:"column:operation_code;size:96;not null"`
-	IdempotencyKey    string    `gorm:"column:idempotency_key;size:128;not null"`
-	RequestHash       []byte    `gorm:"column:request_hash;type:binary(32);not null"`
-	ResponseStatus    *uint16   `gorm:"column:response_status"`
-	ResponseRefType   *string   `gorm:"column:response_ref_type;size:48"`
-	ResponseRefID     *uint64   `gorm:"column:response_ref_id"`
-	Status            string    `gorm:"column:status;size:24;not null;default:processing"`
-	ExpiresAt         time.Time `gorm:"column:expires_at;not null"`
-	CreatedAt         time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt         time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	TenantID            uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	ID                  uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
+	ActorMembershipID   *uint64   `gorm:"column:actor_membership_id"`
+	OperationCode       string    `gorm:"column:operation_code;size:96;not null"`
+	IdempotencyKey      string    `gorm:"column:idempotency_key;size:128;not null"`
+	RequestHash         []byte    `gorm:"column:request_hash;type:binary(32);not null"`
+	ResponseStatus      *uint16   `gorm:"column:response_status"`
+	ResponseRefType     *string   `gorm:"column:response_ref_type;size:48"`
+	ResponseRefID       *uint64   `gorm:"column:response_ref_id"`
+	ResponseBody        []byte    `gorm:"column:response_body;type:mediumblob"`
+	ResponseContentType *string   `gorm:"column:response_content_type;size:64"`
+	Status              string    `gorm:"column:status;size:24;not null;default:processing"`
+	ExpiresAt           time.Time `gorm:"column:expires_at;not null"`
+	CreatedAt           time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt           time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName binds the model to the baseline table.
@@ -190,3 +192,74 @@ func derefUint64(value *uint64) uint64 {
 }
 
 var _ = types.UUID{}
+
+// CompletedResponse is a stored response that can be replayed verbatim.
+type CompletedResponse struct {
+	Status      int
+	ContentType string
+	Body        []byte
+	Found       bool
+}
+
+// LookupCompleted returns the stored response for a completed key, if any.
+func (s *Store) LookupCompleted(ctx context.Context, db *gorm.DB, tenantID uint64, operationCode, key string) (CompletedResponse, error) {
+	if db == nil {
+		return CompletedResponse{}, errors.New("idempotency lookup requires a database")
+	}
+	var record Record
+	err := db.WithContext(ctx).
+		Where("tenant_id = ? AND operation_code = ? AND idempotency_key = ?", tenantID, operationCode, key).
+		First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return CompletedResponse{}, nil
+	}
+	if err != nil {
+		return CompletedResponse{}, errors.New("could not read idempotency record")
+	}
+	if record.Status != "completed" || record.ResponseStatus == nil {
+		return CompletedResponse{}, nil
+	}
+	return CompletedResponse{
+		Status:      int(*record.ResponseStatus),
+		ContentType: derefString(record.ResponseContentType),
+		Body:        record.ResponseBody,
+		Found:       true,
+	}, nil
+}
+
+// StoreResponse records the response of the first successful execution so a
+// retried request can replay it instead of repeating the side effect.
+func (s *Store) StoreResponse(ctx context.Context, tx *gorm.DB, tenantID, recordID uint64, status int, contentType string, body []byte) error {
+	if tx == nil {
+		return errors.New("idempotency response storage requires a transaction")
+	}
+	updates := map[string]any{
+		"status":                "completed",
+		"response_status":       status,
+		"response_body":         body,
+		"response_content_type": contentType,
+	}
+	result := tx.WithContext(ctx).Model(&Record{}).
+		Where("tenant_id = ? AND id = ?", tenantID, recordID).
+		Updates(updates)
+	if result.Error != nil {
+		return errors.New("could not store idempotency response")
+	}
+	if result.RowsAffected == 0 {
+		return errors.New("idempotency record was not found")
+	}
+	return nil
+}
+
+// Release removes a reservation whose handler failed, so the client can retry.
+func (s *Store) Release(ctx context.Context, tx *gorm.DB, tenantID, recordID uint64) error {
+	if tx == nil {
+		return errors.New("idempotency release requires a transaction")
+	}
+	if err := tx.WithContext(ctx).
+		Where("tenant_id = ? AND id = ?", tenantID, recordID).
+		Delete(&Record{}).Error; err != nil {
+		return errors.New("could not release idempotency record")
+	}
+	return nil
+}

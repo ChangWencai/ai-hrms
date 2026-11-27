@@ -1,0 +1,145 @@
+package idempotency
+
+import (
+	"context"
+	"testing"
+
+	"gorm.io/gorm"
+)
+
+// TestStoreAndReplayResponse guards the generic API idempotency path: the first
+// response must be stored so a retried request replays it verbatim instead of
+// repeating the side effect (creating a second record).
+func TestStoreAndReplayResponse(t *testing.T) {
+	store, db := newTestStore(t)
+	ctx := context.Background()
+	const tenantID = uint64(9101)
+	const operation = "http:POST:/v1/tenants/:tenantId/candidates"
+	const key = "idem-key-1"
+	body := []byte(`{"code":"x"}`)
+	hash := HashRequest([]byte("POST /v1/tenants/:tenantId/candidates " + string(body)))
+
+	var reservation Reservation
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		reserved, reserveErr := store.Reserve(ctx, tx, Request{
+			TenantID: tenantID, ActorMembershipID: 1,
+			OperationCode: operation, Key: key, RequestHash: hash,
+		})
+		if reserveErr != nil {
+			return reserveErr
+		}
+		reservation = reserved
+		return nil
+	}); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	if reservation.Replay {
+		t.Fatal("first reservation must not be a replay")
+	}
+
+	// Nothing is replayable until the response is stored.
+	completed, err := store.LookupCompleted(ctx, db, tenantID, operation, key)
+	if err != nil {
+		t.Fatalf("lookup before store: %v", err)
+	}
+	if completed.Found {
+		t.Fatal("response must not be replayable before it is stored")
+	}
+
+	responseBody := []byte(`{"candidateId":"cand_1"}`)
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return store.StoreResponse(ctx, tx, tenantID, reservation.RecordID, 201, "application/json", responseBody)
+	}); err != nil {
+		t.Fatalf("store response: %v", err)
+	}
+
+	completed, err = store.LookupCompleted(ctx, db, tenantID, operation, key)
+	if err != nil {
+		t.Fatalf("lookup: %v", err)
+	}
+	if !completed.Found || completed.Status != 201 {
+		t.Fatalf("completed = %+v", completed)
+	}
+	if string(completed.Body) != string(responseBody) {
+		t.Fatalf("body = %q, want %q", completed.Body, responseBody)
+	}
+	if completed.ContentType != "application/json" {
+		t.Fatalf("content type = %q", completed.ContentType)
+	}
+
+	// Replaying the same key reports a replay, and the stored body is unchanged.
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		replayed, replayErr := store.Reserve(ctx, tx, Request{
+			TenantID: tenantID, ActorMembershipID: 1,
+			OperationCode: operation, Key: key, RequestHash: hash,
+		})
+		if replayErr != nil {
+			return replayErr
+		}
+		if !replayed.Replay {
+			t.Fatal("second reservation must be a replay")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("reserve replay: %v", err)
+	}
+
+	// A retried request with a different body must not replay the old response.
+	reuseErr := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, reserveErr := store.Reserve(ctx, tx, Request{
+			TenantID: tenantID, ActorMembershipID: 1,
+			OperationCode: operation, Key: key,
+			RequestHash: HashRequest([]byte("POST /v1/tenants/:tenantId/candidates other")),
+		})
+		return reserveErr
+	})
+	if reuseErr == nil {
+		t.Fatal("reusing a key with a different body must fail")
+	}
+}
+
+// TestReleaseAllowsRetryAfterFailure guards the 5xx path: a failed attempt must
+// release its reservation so the client can retry with the same key.
+func TestReleaseAllowsRetryAfterFailure(t *testing.T) {
+	store, db := newTestStore(t)
+	ctx := context.Background()
+	const tenantID = uint64(9102)
+	const operation = "http:POST:/v1/tenants/:tenantId/roles"
+	hash := HashRequest([]byte("POST roles"))
+
+	var reservation Reservation
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		reserved, reserveErr := store.Reserve(ctx, tx, Request{
+			TenantID: tenantID, ActorMembershipID: 1,
+			OperationCode: operation, Key: "k-fail", RequestHash: hash,
+		})
+		if reserveErr != nil {
+			return reserveErr
+		}
+		reservation = reserved
+		return nil
+	}); err != nil {
+		t.Fatalf("reserve: %v", err)
+	}
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		return store.Release(ctx, tx, tenantID, reservation.RecordID)
+	}); err != nil {
+		t.Fatalf("release: %v", err)
+	}
+	// After release the same key can be claimed again without a replay.
+	if err := db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		again, againErr := store.Reserve(ctx, tx, Request{
+			TenantID: tenantID, ActorMembershipID: 1,
+			OperationCode: operation, Key: "k-fail", RequestHash: hash,
+		})
+		if againErr != nil {
+			return againErr
+		}
+		if again.Replay {
+			t.Fatal("released key must be claimable again, not replayed")
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("re-reserve: %v", err)
+	}
+}
