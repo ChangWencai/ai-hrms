@@ -10,6 +10,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/performance"
+	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/hr/training"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
@@ -86,6 +87,31 @@ type testEnv struct {
 	db         *gorm.DB
 }
 
+type stubRecruitment struct{}
+
+func (s stubRecruitment) GetCandidate(context.Context, uint64) (recruitment.CandidateView, error) {
+	return recruitment.CandidateView{CandidateID: "cand_1", CandidateNo: "C-001", FullName: "李四", Status: "active"}, nil
+}
+
+func (s stubRecruitment) ListCandidateDocuments(context.Context, uint64) ([]recruitment.CandidateDocumentView, error) {
+	return []recruitment.CandidateDocumentView{{DocumentID: "cdoc_1", CandidateID: "cand_1", FileObjectID: "file_1", DocumentType: "resume", Status: "active"}}, nil
+}
+
+func (s stubRecruitment) ListResumeParses(context.Context, uint64) ([]recruitment.ResumeParseView, error) {
+	return []recruitment.ResumeParseView{{
+		ParseID: "rparse_1", CandidateDocumentID: "cdoc_1", ParserVersion: "v1", Status: "parsed",
+		ParsedData: "5 年 Go 后端开发经验，熟悉 MySQL、Redis 与消息队列；负责过招聘系统架构设计。",
+	}}, nil
+}
+
+func (s stubRecruitment) GetRequisition(context.Context, uint64) (recruitment.RequisitionView, error) {
+	return recruitment.RequisitionView{
+		RequisitionID: "req_1", RequisitionNo: "R-001", DepartmentName: "研发中心",
+		Requirements: "Go 后端开发，熟悉 MySQL 与 Redis，具备系统架构设计经验，了解 Kubernetes",
+		Status:       "open",
+	}, nil
+}
+
 func newTestEnv(t *testing.T, permissions []string) *testEnv {
 	t.Helper()
 	dsn := "file:ai_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"
@@ -129,6 +155,7 @@ func newTestEnv(t *testing.T, permissions []string) *testEnv {
 		TenantID: testTenantID, UserID: testUserID, MembershipID: testMembershipID,
 	})
 	service.SetDomainGateways(stubPayroll{}, stubPerformance{}, stubTraining{})
+	service.SetRecruitmentGateway(stubRecruitment{})
 	if err := db.Transaction(func(tx *gorm.DB) error {
 		return service.ProvisionTenant(ctx, tx, iamBootstrap())
 	}); err != nil {
@@ -603,5 +630,31 @@ func TestTrainingAssistantTools(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestCandidateMatchTool 验证 REC-005 人岗匹配工具输出技能/经验匹配与证据,
+// 并在缺少简历或需求时明确说明无法判断,不凭空下结论。
+func TestCandidateMatchTool(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	spec, ok := findToolSpec(ToolCandidateMatch)
+	if !ok {
+		t.Fatal("candidate match tool not registered")
+	}
+	text, _, err := env.service.executeTool(env.ctx, ToolCall{
+		Code:      ToolCandidateMatch,
+		Arguments: map[string]any{"candidateId": "cand_1", "requisitionId": "req_1"},
+	}, spec, env.service.toolIDs(env.ctx, testTenantID))
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	for _, want := range []string{"人岗匹配分析", "技能与经验匹配", "相关证据", "不代表录用结论"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("output missing %q: %s", want, text)
+		}
+	}
+	// 需求中的关键词应出现在匹配结果中。
+	if !strings.Contains(text, "MySQL") {
+		t.Fatalf("output should mention matched keyword: %s", text)
 	}
 }

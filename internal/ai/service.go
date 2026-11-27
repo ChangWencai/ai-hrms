@@ -13,6 +13,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/performance"
+	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/hr/training"
 	"example.com/aihr/hrms/internal/knowledge"
 	"example.com/aihr/hrms/internal/platform/apperr"
@@ -45,9 +46,11 @@ const (
 	// (制度学习与知识问答由 knowledge.search 覆盖)。
 	ToolTrainingRecommend = "training.course.recommend"
 	ToolTrainingSummary   = "training.content.summarize"
-	DefaultAgentCode      = "hr_assistant"
-	TaskTypeGeneral       = "hr.assistant"
-	confirmationTokenTTL  = 10 * time.Minute
+	// REC-005 人岗匹配:基于简历解析结果与岗位要求做辅助分析。
+	ToolCandidateMatch   = "recruitment.candidate_match"
+	DefaultAgentCode     = "hr_assistant"
+	TaskTypeGeneral      = "hr.assistant"
+	confirmationTokenTTL = 10 * time.Minute
 )
 
 // Identity is the IAM surface used by the runtime.
@@ -82,6 +85,14 @@ type PerformanceGateway interface {
 	ListReviews(ctx context.Context, cycleID, employmentID uint64, status string, selfOnly bool) ([]performance.ReviewView, error)
 	// GetReview 供 PERF-006 生成类工具按评价标识读取单条评价。
 	GetReview(ctx context.Context, reviewID uint64) (performance.ReviewView, error)
+}
+
+// RecruitmentGateway exposes candidate and requisition data to AI tools.
+type RecruitmentGateway interface {
+	GetCandidate(ctx context.Context, candidateID uint64) (recruitment.CandidateView, error)
+	ListCandidateDocuments(ctx context.Context, candidateID uint64) ([]recruitment.CandidateDocumentView, error)
+	ListResumeParses(ctx context.Context, candidateDocumentID uint64) ([]recruitment.ResumeParseView, error)
+	GetRequisition(ctx context.Context, requisitionID uint64) (recruitment.RequisitionView, error)
 }
 
 // TrainingGateway exposes the caller's training enrollments to AI tools.
@@ -124,6 +135,7 @@ type Service struct {
 	payroll     PayrollGateway
 	performance PerformanceGateway
 	training    TrainingGateway
+	recruitment RecruitmentGateway
 	gateway     ModelGateway
 	log         *slog.Logger
 	now         func() time.Time
@@ -173,6 +185,12 @@ func (s *Service) SetDomainGateways(payrollGateway PayrollGateway, performanceGa
 	s.payroll = payrollGateway
 	s.performance = performanceGateway
 	s.training = trainingGateway
+}
+
+// SetRecruitmentGateway wires the recruitment surface used by REC-005
+// 人岗匹配. It is a separate setter so existing callers keep their signature.
+func (s *Service) SetRecruitmentGateway(gateway RecruitmentGateway) {
+	s.recruitment = gateway
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {

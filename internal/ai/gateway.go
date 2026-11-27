@@ -89,6 +89,12 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{},
 		},
 		{
+			// REC-005:只读候选人与岗位数据做匹配分析,不产生录用决定。
+			Code: ToolCandidateMatch, DisplayName: "人岗匹配分析", Description: "对比候选人简历解析结果与岗位要求，给出技能与经验匹配情况及证据",
+			PermissionCode: "recruitment.candidate.read", RiskLevel: RiskL2,
+			InputSchema: map[string]any{"candidateId": "string", "requisitionId": "string"},
+		},
+		{
 			Code: ToolLeaveSubmit, DisplayName: "提交请假申请", Description: "创建请假申请并预占额度，须用户确认后执行",
 			PermissionCode: "attendance.leave.create_self", RiskLevel: RiskL3,
 			InputSchema: map[string]any{"leaveTypeCode": "string", "startAt": "string", "endAt": "string", "reason": "string"},

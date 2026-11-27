@@ -1331,6 +1331,8 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		}
 		builder.WriteString("。")
 		return builder.String(), nil, nil
+	case ToolCandidateMatch:
+		return s.candidateMatch(ctx, call)
 	default:
 		return "", nil, apperr.New(422, "UNKNOWN_TOOL", "Unknown tool", "未知的 AI 工具。")
 	}
@@ -1428,4 +1430,153 @@ func (s *Service) performanceReviewArg(ctx context.Context, call ToolCall) (perf
 		return performance.ReviewView{}, apperr.Validation(apperr.FieldError{Field: "reviewId", Code: "INVALID_ID", Message: "评价标识格式不正确。"})
 	}
 	return s.performance.GetReview(ctx, reviewID)
+}
+
+// candidateMatch 对比候选人简历解析结果与招聘需求要求,输出技能/经验匹配
+// 情况与证据(REC-005)。
+//
+// 只做基于既有文本的结构化比对,不预测录用结果,也不输出对个人的
+// 主观评价;无法判断时明确说明缺少依据。
+func (s *Service) candidateMatch(ctx context.Context, call ToolCall) (string, []CitationView, error) {
+	if s.recruitment == nil {
+		return "", nil, apperr.DependencyUnavailable
+	}
+	candidateRaw, _ := call.Arguments["candidateId"].(string)
+	requisitionRaw, _ := call.Arguments["requisitionId"].(string)
+	candidateID, decodeErr := ids.Decode(ids.Candidate, strings.TrimSpace(candidateRaw))
+	if decodeErr != nil {
+		return "", nil, apperr.Validation(apperr.FieldError{Field: "candidateId", Code: "INVALID_ID", Message: "候选人标识格式不正确。"})
+	}
+	requisitionID, decodeErr := ids.Decode(ids.Requisition, strings.TrimSpace(requisitionRaw))
+	if decodeErr != nil {
+		return "", nil, apperr.Validation(apperr.FieldError{Field: "requisitionId", Code: "INVALID_ID", Message: "招聘需求标识格式不正确。"})
+	}
+	candidate, err := s.recruitment.GetCandidate(ctx, candidateID)
+	if err != nil {
+		return "", nil, err
+	}
+	requisition, err := s.recruitment.GetRequisition(ctx, requisitionID)
+	if err != nil {
+		return "", nil, err
+	}
+	documents, err := s.recruitment.ListCandidateDocuments(ctx, candidateID)
+	if err != nil {
+		return "", nil, err
+	}
+	resumeText := ""
+	for _, document := range documents {
+		parses, parseErr := s.recruitment.ListResumeParses(ctx, mustDecodeDocumentID(document.DocumentID))
+		if parseErr != nil {
+			continue
+		}
+		for _, parsed := range parses {
+			if strings.TrimSpace(parsed.ParsedData) != "" {
+				resumeText = parsed.ParsedData
+				break
+			}
+		}
+		if resumeText != "" {
+			break
+		}
+	}
+	title := candidate.FullName
+	if title == "" {
+		title = candidate.CandidateNo
+	}
+	if resumeText == "" {
+		return fmt.Sprintf("候选人 %s 暂无已解析的简历内容，无法给出技能与经验匹配结论。请先上传简历并完成解析后再分析。", title), nil, nil
+	}
+	requirements := strings.TrimSpace(requisition.Requirements)
+	if requirements == "" {
+		return fmt.Sprintf("招聘需求 %s 未填写任职要求，缺少比对依据，无法给出匹配结论。", requisition.RequisitionNo), nil, nil
+	}
+	keywords := keywordTokens(requirements)
+	loweredResume := strings.ToLower(resumeText)
+	matched := make([]string, 0, len(keywords))
+	missing := make([]string, 0, len(keywords))
+	for _, keyword := range keywords {
+		if strings.Contains(loweredResume, strings.ToLower(keyword)) {
+			matched = append(matched, keyword)
+		} else {
+			missing = append(missing, keyword)
+		}
+	}
+	var builder strings.Builder
+	fmt.Fprintf(&builder, "候选人 %s 与招聘需求 %s(%s)的人岗匹配分析：", title, requisition.RequisitionNo, requisition.DepartmentName)
+	builder.WriteString("\n\n技能与经验匹配：")
+	if len(matched) == 0 {
+		builder.WriteString("\n- 在简历中未找到与需求关键词直接对应的描述。")
+	} else {
+		fmt.Fprintf(&builder, "\n- 简历中出现需求中的 %d 项关键词：%s", len(matched), strings.Join(matched, "、"))
+	}
+	if len(missing) > 0 {
+		fmt.Fprintf(&builder, "\n- 简历中未出现的关键词：%s", strings.Join(missing, "、"))
+	}
+	builder.WriteString("\n\n相关证据(引自简历解析结果)：")
+	evidenceShown := 0
+	for _, keyword := range matched {
+		if evidenceShown >= 5 {
+			break
+		}
+		if index := strings.Index(loweredResume, strings.ToLower(keyword)); index >= 0 {
+			start := index - 30
+			if start < 0 {
+				start = 0
+			}
+			end := index + len(keyword) + 30
+			if end > len(resumeText) {
+				end = len(resumeText)
+			}
+			fmt.Fprintf(&builder, "\n- …%s…", strings.TrimSpace(resumeText[start:end]))
+			evidenceShown++
+		}
+	}
+	if evidenceShown == 0 {
+		builder.WriteString("\n- 暂无可引用的证据片段。")
+	}
+	builder.WriteString("\n\n说明：以上为基于简历文本与需求关键词的辅助比对，不代表录用结论；关键词缺失也可能源于简历表述差异，需人工复核。")
+	return builder.String(), nil, nil
+}
+
+// keywordTokens extracts comparable tokens from requirement text.
+func keywordTokens(requirements string) []string {
+	separators := []string{"\n", "，", ",", "、", "；", ";", "。", " ", "\t", "/", "|"}
+	tokens := []string{requirements}
+	for _, separator := range separators {
+		next := make([]string, 0, len(tokens)*2)
+		for _, token := range tokens {
+			for _, part := range strings.Split(token, separator) {
+				trimmed := strings.TrimSpace(part)
+				if len([]rune(trimmed)) >= 2 && len([]rune(trimmed)) <= 24 {
+					next = append(next, trimmed)
+				}
+			}
+		}
+		if len(next) > 0 {
+			tokens = next
+		}
+	}
+	seen := map[string]struct{}{}
+	unique := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		if _, ok := seen[token]; ok {
+			continue
+		}
+		seen[token] = struct{}{}
+		unique = append(unique, token)
+		if len(unique) >= 12 {
+			break
+		}
+	}
+	return unique
+}
+
+// mustDecodeDocumentID decodes a candidate document identifier, returning 0 when
+// the value is not a valid identifier.
+func mustDecodeDocumentID(raw string) uint64 {
+	decoded, err := ids.Decode(ids.CandidateDocument, raw)
+	if err != nil {
+		return 0
+	}
+	return decoded
 }
