@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/store"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -118,6 +119,11 @@ func (s *Store) conn(tx *gorm.DB) *gorm.DB {
 // CreateCourse inserts a course.
 func (s *Store) CreateCourse(tx *gorm.DB, record Course) error {
 	if err := s.conn(tx).Create(&record).Error; err != nil {
+		// A unique violation means another request created the same code
+		// concurrently; report a conflict instead of a server error.
+		if store.IsDuplicate(err) {
+			return apperr.New(409, "TRAINING_COURSE_EXISTS", "Course exists", "课程代码已存在。")
+		}
 		return errors.New("could not create training course")
 	}
 	return nil
