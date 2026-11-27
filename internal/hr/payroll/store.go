@@ -290,6 +290,18 @@ func (s *Store) CreateRunEmployee(tx *gorm.DB, record RunEmployee) error {
 	return nil
 }
 
+// CreateRunEmployees inserts run employees in batches. Payroll runs touch every
+// enrolled employee, so per-row inserts make the transaction O(n) round trips.
+func (s *Store) CreateRunEmployees(tx *gorm.DB, records []RunEmployee) error {
+	if len(records) == 0 {
+		return nil
+	}
+	if err := s.conn(tx).CreateInBatches(&records, 200).Error; err != nil {
+		return errors.New("could not create payroll run employees")
+	}
+	return nil
+}
+
 // CreateResultItems inserts result items.
 func (s *Store) CreateResultItems(tx *gorm.DB, rows []ResultItem) error {
 	if len(rows) == 0 {
@@ -320,6 +332,17 @@ func (s *Store) ResultItemsByEmployees(ctx context.Context, tenantID uint64, emp
 }
 
 // ---------------------------------------------------------------- payslips
+
+// CreatePayslips inserts payslips in batches for one payroll run.
+func (s *Store) CreatePayslips(tx *gorm.DB, records []Payslip) error {
+	if len(records) == 0 {
+		return nil
+	}
+	if err := s.conn(tx).CreateInBatches(&records, 200).Error; err != nil {
+		return errors.New("could not create payslips")
+	}
+	return nil
+}
 
 // CreatePayslip inserts a payslip.
 func (s *Store) CreatePayslip(tx *gorm.DB, record Payslip) error {

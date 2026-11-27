@@ -392,25 +392,25 @@ func (s *Service) RunCalculation(ctx context.Context, input RunCalculationInput)
 				resultRows = append(resultRows, row)
 			}
 		}
-		for _, row := range employeeRows {
-			if createErr := s.store.CreateRunEmployee(tx, row); createErr != nil {
-				return createErr
-			}
+		if createErr := s.store.CreateRunEmployees(tx, employeeRows); createErr != nil {
+			return createErr
 		}
 		if createErr := s.store.CreateResultItems(tx, resultRows); createErr != nil {
 			return createErr
 		}
+		payslips := make([]Payslip, 0, len(employeeIDs))
 		for _, employeeID := range employeeIDs {
 			slipID, idErr := s.store.NewID()
 			if idErr != nil {
 				return idErr
 			}
-			if createErr := s.store.CreatePayslip(tx, Payslip{
+			payslips = append(payslips, Payslip{
 				TenantID: actor.TenantID, ID: slipID, PayrollRunEmployeeID: employeeID,
 				Status: PayslipGenerated, GeneratedAt: now,
-			}); createErr != nil {
-				return createErr
-			}
+			})
+		}
+		if createErr := s.store.CreatePayslips(tx, payslips); createErr != nil {
+			return createErr
 		}
 		if updateErr := s.store.UpdateRun(tx, actor.TenantID, runID, map[string]any{
 			"status": RunCalculated, "completed_at": now,
