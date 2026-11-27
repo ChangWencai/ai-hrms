@@ -172,9 +172,11 @@ make image-build-worker   # worker 镜像 aihr/hrms-event-worker
 ## 5. 迁移与升级
 
 1. 备份数据库（见 4.1）。
-2. 按编号顺序应用 `migrations/` 中未执行的 SQL（迁移只允许新增列/表，必须保持幂等可重放）。
+2. 按编号顺序应用 `migrations/` 中**尚未执行**的 SQL。迁移只允许新增列或新建表，且每条只应用一次:MySQL 8 的 `ALTER TABLE ... ADD COLUMN` 不支持 `IF NOT EXISTS`，重复应用会因列已存在而失败。因此必须记录已执行到哪个编号;若误重放，报 `Duplicate column` 属于预期，跳过该条继续即可，不会造成数据损坏。
 3. 部署新版本二进制或镜像。
 4. 等待 `/readyz` 就绪，观察 5xx 比例与事件积压。
+
+已执行编号请记录在部署清单或迁移台账中（例如记录到 `schema_migrations` 表或发布单），不要依赖「跑一遍看是否报错」来判断是否需要执行。
 
 迁移必须递增编号、以分号结尾，且只能引用基线中存在的表；`make db-check`
 会静态校验这些规则。
