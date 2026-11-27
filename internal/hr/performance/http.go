@@ -356,3 +356,20 @@ func (h *Handlers) AddGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusCreated, view)
 }
+
+// CloseCycle handles POST /v1/tenants/{tenantId}/performance/cycles/{cycleId}/actions/close.
+func (h *Handlers) CloseCycle(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "performance.review.write") {
+		return
+	}
+	cycleID, ok := pathID(w, r, "cycleId", ids.PerfCycle)
+	if !ok {
+		return
+	}
+	view, err := h.service.CloseCycle(r.Context(), cycleID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}

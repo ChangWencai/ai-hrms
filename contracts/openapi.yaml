@@ -5781,6 +5781,36 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/PerformanceCycleCreateRequest"
+  /v1/tenants/{tenantId}/performance/cycles/{cycleId}/actions/close:
+    post:
+      tags: [performance]
+      summary: 关闭绩效周期并归档结果
+      operationId: closePerformanceCycle
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/performance/cycles/{cycleId}/actions/open:
     post:
       tags: [performance]

@@ -427,3 +427,36 @@ func parseDate(value string) (time.Time, error) {
 }
 
 var _ = sort.Strings
+
+// CloseCycle closes an open cycle, archiving its reviews and results. Reopening
+// is intentionally not allowed: archived cycles are historical records.
+func (s *Service) CloseCycle(ctx context.Context, cycleID uint64) (CycleView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return CycleView{}, err
+	}
+	record, err := s.store.CycleByID(ctx, actor.TenantID, cycleID)
+	if err != nil {
+		return CycleView{}, apperr.From(err)
+	}
+	if record.Status == CycleClosed {
+		return s.cycleView(ctx, record)
+	}
+	if record.Status != CycleOpen {
+		return CycleView{}, apperr.InvalidState.WithDetail("只有进行中的绩效周期可以关闭归档。")
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateCycle(tx, actor.TenantID, cycleID, map[string]any{"status": CycleClosed}); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "performance.cycle.close", "performance_cycle", cycleID)
+	})
+	if err != nil {
+		return CycleView{}, apperr.From(err)
+	}
+	updated, err := s.store.CycleByID(ctx, actor.TenantID, cycleID)
+	if err != nil {
+		return CycleView{}, apperr.From(err)
+	}
+	return s.cycleView(ctx, updated)
+}

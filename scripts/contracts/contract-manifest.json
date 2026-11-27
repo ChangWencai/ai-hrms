@@ -14,8 +14,8 @@
     ]
   },
   "counts": {
-    "routesTotal": 205,
-    "routesFromTable": 120,
+    "routesTotal": 206,
+    "routesFromTable": 121,
     "routesFromProse": 85,
     "events": 15,
     "protoServices": 4,
@@ -2891,6 +2891,20 @@
       "ifMatch": false,
       "successStatuses": [
         202
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/cycles/{cycleId}/actions/close",
+      "operationId": "closePerformanceCycle",
+      "tag": "performance",
+      "summary": "关闭绩效周期并归档结果",
+      "source": "table",
+      "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     }
   ],

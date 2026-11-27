@@ -887,6 +887,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/cycles", a.PerformanceHandlers.ListCycles),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/cycles", a.PerformanceHandlers.CreateCycle),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/cycles/:cycleId/actions/open", a.PerformanceHandlers.OpenCycle),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/cycles/:cycleId/actions/close", a.PerformanceHandlers.CloseCycle),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/cycles/:cycleId/distribution", a.PerformanceHandlers.Distribution),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/templates", a.PerformanceHandlers.ListTemplates),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/templates", a.PerformanceHandlers.CreateTemplate),
