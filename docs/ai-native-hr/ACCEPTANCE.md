@@ -889,3 +889,32 @@ P0–P2 中可落地的功能需求已全部实现。剩余项均为**非目标�
 - 真实模型网关、邮件/短信投递、OCR:需外部服务与凭据
 - 订阅到期的主动推送:需要调度设施,当前以「临期标记 + 平台查询」替代
 - 自治式多 Agent 协作与语义分类器:设计文档明确不在当前实现范围
+## 23. 订阅到期提醒改为主动推送（第 8 轮）
+
+### 23.1 背景：修正上一轮的降级实现
+
+上一轮实现 SAAS-003 时,「到期提醒」只做到「临期标记 + 平台查询」,并在文档中标注为降级实现。本轮补成真正的主动推送。
+
+### 23.2 实现
+
+| 层次 | 内容 |
+| --- | --- |
+| iam | 新增 `MembershipIDsForRoleCode` 与 `OwnerMembershipIDs`,按角色码定位租户 owner |
+| billing | 新增 `OwnerSource`/`Notifier` 窄接口与 `SetReminderSources`;依赖缺失时扫描返回 0 而不报错 |
+| 提醒逻辑 | `RemindExpiringSubscriptions`:扫描临期订阅 → 解析 owner → 通知域发站内信(模板 `billing.subscription.expiring`,深链 `/settings/subscription`) |
+| 去重 | 按「租户 + 模板 + 当天」去重,同日重复扫描不会重复打扰 |
+| 调度 | 应用内 6 小时周期任务调用扫描 |
+
+### 23.3 验证
+
+- 单元测试:临期订阅给 2 个 owner 各发 1 条;同日第二次扫描发送数为 **0**(去重生效);未注入依赖时返回 0 不报错
+- 端到端:注册新租户 → 订阅 `trial`、14 天后到期、`expiringSoon=true`、`daysUntilExpiry=14`
+- `go test ./...` 全绿、`make check` lint 0 issues、`make db-check` 通过、冒烟 7/7
+
+### 23.4 过程中修正的两个测试问题
+
+去重测试最初未通过,先后排查出两个原因:
+1. stub notifier 未写入 `notifications` 行 → 去重查询无记录可查;
+2. stub 写真实时间,而服务用测试时钟 2027-01-15 → `created_at` 落在去重窗口之前,永远判定"未发送"。
+
+让 stub 复用同一测试时钟后通过。这两个都是「测试替身与生产语义不一致」导致的假失败,不是产品缺陷。
