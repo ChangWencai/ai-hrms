@@ -880,7 +880,9 @@ type issueCertificateRequest struct {
 // IssueCertificate handles
 // POST /v1/tenants/{tenantId}/certificate-requests/{requestId}/actions/issue.
 func (h *Handlers) IssueCertificate(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "employee.document.read") {
+	// Issuing a certificate is a write operation on employee records; viewing
+	// documents must not imply the ability to issue them.
+	if !h.require(w, r, "employee.document.write") {
 		return
 	}
 	requestID, ok := pathID(w, r, "requestId", ids.CertificateRequest)
@@ -906,7 +908,7 @@ type rejectCertificateRequest struct {
 // RejectCertificate handles
 // POST /v1/tenants/{tenantId}/certificate-requests/{requestId}/actions/reject.
 func (h *Handlers) RejectCertificate(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "employee.document.read") {
+	if !h.require(w, r, "employee.document.write") {
 		return
 	}
 	requestID, ok := pathID(w, r, "requestId", ids.CertificateRequest)

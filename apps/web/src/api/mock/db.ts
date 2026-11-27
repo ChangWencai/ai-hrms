@@ -218,6 +218,7 @@ const HR_CAPABILITIES = [
   'tenant.role.write',
   'tenant.ai_config.write',
   'ai.audit.read',
+  'ai.evaluation.manage',
   'analytics.metric.read',
   'recruitment.requisition.read',
   'recruitment.requisition.write',

@@ -37,6 +37,7 @@ const (
 	EmployeePhoneRead        Code = "employee.phone.read"
 	EmployeeSensitiveRead    Code = "employee.sensitive.read"
 	EmployeeDocumentRead     Code = "employee.document.read"
+	EmployeeDocumentWrite    Code = "employee.document.write"
 	EmployeeLifecycleRead    Code = "employee.lifecycle.read"
 	EmployeeLifecycleManage  Code = "employee.lifecycle.manage"
 	EmployeeLifecycleApprove Code = "employee.lifecycle.approve"
@@ -84,9 +85,10 @@ const (
 	KnowledgeDocumentRead  Code = "knowledge.document.read"
 	KnowledgeDocumentWrite Code = "knowledge.document.write"
 
-	AIUse        Code = "ai.use"
-	AIAuditRead  Code = "ai.audit.read"
-	AIMemorySelf Code = "ai.memory.manage"
+	AIUse              Code = "ai.use"
+	AIAuditRead        Code = "ai.audit.read"
+	AIEvaluationManage Code = "ai.evaluation.manage"
+	AIMemorySelf       Code = "ai.memory.manage"
 
 	AnalyticsMetricRead Code = "analytics.metric.read"
 
@@ -139,6 +141,7 @@ var Catalog = []Definition{
 	{EmployeePhoneRead, "employee.phone", "read", "查看员工联系电话", true},
 	{EmployeeSensitiveRead, "employee.sensitive", "read", "查看加密敏感档案字段", true},
 	{EmployeeDocumentRead, "employee.document", "read", "查看员工合同与附件", true},
+	{EmployeeDocumentWrite, "employee.document", "write", "签发与管理员工证明材料", true},
 	{EmployeeLifecycleRead, "employee.lifecycle", "read", "查看入转离办理", true},
 	{EmployeeLifecycleManage, "employee.lifecycle", "manage", "办理员工入转离", true},
 	{EmployeeLifecycleApprove, "employee.lifecycle", "approve", "审批员工入转离", true},
@@ -183,6 +186,7 @@ var Catalog = []Definition{
 	{KnowledgeDocumentWrite, "knowledge.document", "write", "上传、发布和撤权知识文档", true},
 	{AIUse, "ai", "use", "使用 AI 工作台", true},
 	{AIAuditRead, "ai.audit", "read", "查看 AI 运行审计", true},
+	{AIEvaluationManage, "ai.evaluation", "manage", "运行与登记 AI 评测", true},
 	{AIMemorySelf, "ai.memory", "manage", "管理本人偏好记忆", false},
 	{AnalyticsMetricRead, "analytics.metric", "read", "查询授权指标", true},
 	{PayrollRecordRead, "payroll.record", "read", "查看薪酬档案与核算", true},
@@ -276,7 +280,7 @@ var RoleTemplates = []RoleTemplate{
 			AttendanceShiftRead, AttendanceShiftWrite, AttendanceScheduleRead, AttendanceScheduleWrite,
 			WorkflowTemplateRead, WorkflowTemplateWrite, WorkflowInstanceRead, WorkflowTaskRead, WorkflowTaskAct,
 			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
-			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
+			AIUse, AIAuditRead, AIEvaluationManage, AnalyticsMetricRead, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeTenant},
 	},
@@ -287,7 +291,7 @@ var RoleTemplates = []RoleTemplate{
 			OrgLegalEntityRead, OrgDepartmentRead, OrgDepartmentWrite, OrgPositionRead, OrgPositionWrite,
 			OrgJobLevelRead, OrgJobLevelWrite,
 			EmployeeProfileRead, EmployeeProfileWrite, EmployeePhoneRead, EmployeeSensitiveRead,
-			EmployeeDocumentRead, EmployeeLifecycleRead, EmployeeLifecycleManage,
+			EmployeeDocumentRead, EmployeeDocumentWrite, EmployeeLifecycleRead, EmployeeLifecycleManage,
 			EmployeeContractRead, EmployeeContractWrite,
 			RecruitmentRequisitionRead, RecruitmentRequisitionWrite, RecruitmentCandidateRead, RecruitmentCandidateWrite,
 			AttendancePolicyRead, AttendanceRecordRead, AttendanceLeaveTypeRead, AttendanceLeaveTypeWrite,
@@ -297,7 +301,7 @@ var RoleTemplates = []RoleTemplate{
 			AttendanceShiftRead, AttendanceShiftWrite, AttendanceScheduleRead, AttendanceScheduleWrite,
 			WorkflowTemplateRead, WorkflowInstanceRead, WorkflowTaskRead, WorkflowTaskAct, WorkflowStartRecover,
 			KnowledgeBaseRead, KnowledgeBaseWrite, KnowledgeDocumentRead, KnowledgeDocumentWrite,
-			AIUse, AIAuditRead, AnalyticsMetricRead, NotificationRead,
+			AIUse, AIAuditRead, AIEvaluationManage, AnalyticsMetricRead, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeTenant},
 	},
@@ -305,7 +309,7 @@ var RoleTemplates = []RoleTemplate{
 		Code: "hr_specialist", Name: "HR 专员", Description: "按授权范围办理具体 HR 业务",
 		Permissions: []Code{
 			OrgDepartmentRead, OrgPositionRead,
-			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage, EmployeeDocumentRead,
+			EmployeeProfileRead, EmployeeLifecycleRead, EmployeeLifecycleManage, EmployeeDocumentRead, EmployeeDocumentWrite,
 			AttendanceRecordRead, AttendanceLeaveRead, AttendanceLeaveApprove,
 			AttendanceOvertimeRead, AttendanceOvertimeApprove, AttendanceTripRead, AttendanceTripApprove,
 			AttendanceAdjustmentRead, AttendanceAdjustmentApprove,
@@ -357,4 +361,6 @@ var ReconciliationGrants = []struct {
 	Granted Code
 }{
 	{Source: WorkflowTaskRead, Granted: WorkflowTaskAct},
+	{Source: EmployeeDocumentRead, Granted: EmployeeDocumentWrite},
+	{Source: AIAuditRead, Granted: AIEvaluationManage},
 }

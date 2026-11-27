@@ -462,7 +462,7 @@ type recordEvaluationRequest struct {
 
 // RecordEvaluation handles POST /v1/tenants/{tenantId}/ai/evaluations.
 func (h *Handlers) RecordEvaluation(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "ai.audit.read") {
+	if !h.require(w, r, "ai.evaluation.manage") {
 		return
 	}
 	var body recordEvaluationRequest
@@ -506,7 +506,7 @@ type runEvaluationRequest struct {
 
 // RunEvaluation plans every case and records the scored run.
 func (h *Handlers) RunEvaluation(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "ai.audit.read") {
+	if !h.require(w, r, "ai.evaluation.manage") {
 		return
 	}
 	var body runEvaluationRequest
