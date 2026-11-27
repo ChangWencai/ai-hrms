@@ -373,6 +373,22 @@ func (s *Store) UpdateRun(tx *gorm.DB, tenantID, id uint64, updates map[string]a
 	return nil
 }
 
+// ClaimRun atomically moves a run into the running state. It returns false when
+// another process already claimed it, which is what keeps the API and the worker
+// from executing the same run twice (double model calls and double billing).
+// A running row may be re-claimed only when it is stale, so a crashed process does
+// not strand its work.
+func (s *Store) ClaimRun(tx *gorm.DB, tenantID, id uint64, now time.Time, staleBefore time.Time) (bool, error) {
+	result := s.conn(tx).Model(&Run{}).
+		Where("tenant_id = ? AND id = ? AND (status = ? OR (status = ? AND (started_at IS NULL OR started_at < ?)))",
+			tenantID, id, RunQueued, RunRunning, staleBefore).
+		Updates(map[string]any{"status": RunRunning, "started_at": now})
+	if result.Error != nil {
+		return false, errors.New("could not claim ai run")
+	}
+	return result.RowsAffected == 1, nil
+}
+
 // QueuedRuns lists runs awaiting execution across all tenants.
 func (s *Store) QueuedRuns(ctx context.Context, limit int) ([]Run, error) {
 	if limit <= 0 || limit > 50 {

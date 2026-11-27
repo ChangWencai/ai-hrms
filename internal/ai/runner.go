@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -280,6 +281,13 @@ func (s *Service) appendEvents(ctx context.Context, tx *gorm.DB, tenantID, runID
 
 // ProcessRunsOnce executes queued runs. The API background loop and the worker
 // process call it; the inbox-style status guard makes double processing safe.
+// staleRunAge is how long a running run may stay untouched before another process
+// may take it over.
+const staleRunAge = 2 * time.Minute
+
+// errRunClaimLost means another process claimed the run first.
+var errRunClaimLost = errors.New("ai run already claimed")
+
 func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 	runs, err := s.store.QueuedRuns(ctx, 5)
 	if err != nil {
@@ -294,6 +302,9 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 			}
 		}
 		if execErr := s.executeRun(ctx, run); execErr != nil {
+			if errors.Is(execErr, errRunClaimLost) {
+				continue
+			}
 			s.log.Error("ai run failed", "runId", run.ID, "error", execErr.Error())
 			_ = s.store.UpdateRun(nil, run.TenantID, run.ID, map[string]any{
 				"status":       RunFailed,
@@ -328,11 +339,12 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 	runCtx := s.runContext(ctx, run)
 	now := s.now().UTC()
 	err := s.store.DB().WithContext(runCtx).Transaction(func(tx *gorm.DB) error {
-		if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{
-			"status":     RunRunning,
-			"started_at": now,
-		}); updateErr != nil {
-			return updateErr
+		claimed, claimErr := s.store.ClaimRun(tx, run.TenantID, run.ID, now, now.Add(-staleRunAge))
+		if claimErr != nil {
+			return claimErr
+		}
+		if !claimed {
+			return errRunClaimLost
 		}
 		return s.appendEvents(runCtx, tx, run.TenantID, run.ID, []eventSpec{
 			{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunRunning, "occurredAt": now.Format(time.RFC3339)}},
