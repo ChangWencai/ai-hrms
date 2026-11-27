@@ -186,6 +186,14 @@ func templateName(subjectType string) string {
 		return "转正审批（直属上级 → 人事）"
 	case SubjectOffboardingCase:
 		return "离职审批（直属上级 → 人事）"
+	case SubjectJobRequisition:
+		return "招聘需求审批（用人部门负责人 → 人事）"
+	case SubjectOvertimeApplication:
+		return "加班审批（直属上级 → 人事）"
+	case SubjectBusinessTripApplication:
+		return "出差审批（直属上级 → 人事）"
+	case SubjectAttendanceAdjustment:
+		return "补卡审批（直属上级 → 人事）"
 	default:
 		return subjectType
 	}

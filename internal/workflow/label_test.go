@@ -21,10 +21,13 @@ func TestSubjectTypeLabelCoversAttendanceRequests(t *testing.T) {
 			t.Fatalf("subjectTypeLabel(%q) = %q, want %q", subjectType, got, want)
 		}
 	}
-	// Every built-in template must also have a label.
+	// Every built-in template must also have a label and a human-readable name.
 	for subjectType := range builtinTemplates() {
 		if subjectTypeLabel(subjectType) == subjectType {
 			t.Fatalf("built-in template %q has no display label", subjectType)
+		}
+		if templateName(subjectType) == subjectType {
+			t.Fatalf("built-in template %q has no human-readable name", subjectType)
 		}
 	}
 }

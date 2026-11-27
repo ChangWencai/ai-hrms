@@ -16,10 +16,13 @@ const ConsumerCode = "workflow.submission"
 
 // submittedEventTypes are the business submission events the engine consumes.
 var submittedEventTypes = map[string]string{
-	"com.aihr.attendance.leave_application.submitted.v1": SubjectLeaveApplication,
-	"com.aihr.employee.onboarding_case.submitted.v1":     SubjectOnboardingCase,
-	"com.aihr.employee.probation_review.submitted.v1":    SubjectProbationReview,
-	"com.aihr.employee.offboarding_case.submitted.v1":    SubjectOffboardingCase,
+	"com.aihr.attendance.leave_application.submitted.v1":         SubjectLeaveApplication,
+	"com.aihr.attendance.overtime_application.submitted.v1":      SubjectOvertimeApplication,
+	"com.aihr.attendance.business_trip_application.submitted.v1": SubjectBusinessTripApplication,
+	"com.aihr.attendance.attendance_adjustment.submitted.v1":     SubjectAttendanceAdjustment,
+	"com.aihr.employee.onboarding_case.submitted.v1":             SubjectOnboardingCase,
+	"com.aihr.employee.probation_review.submitted.v1":            SubjectProbationReview,
+	"com.aihr.employee.offboarding_case.submitted.v1":            SubjectOffboardingCase,
 }
 
 type submittedPayload struct {
