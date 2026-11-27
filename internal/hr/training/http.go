@@ -162,7 +162,9 @@ func (h *Handlers) ListEnrollments(w http.ResponseWriter, r *http.Request) {
 	if !h.require(w, r, "training.course.read") {
 		return
 	}
-	items, err := h.service.ListEnrollments(r.Context())
+	// Operators holding the course write permission review records across their scope.
+	allVisible := authz.Require(r.Context(), h.authorizer, "training.course.write") == nil
+	items, err := h.service.ListEnrollmentRecords(r.Context(), allVisible)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -201,7 +203,10 @@ func (h *Handlers) Enroll(w http.ResponseWriter, r *http.Request) {
 		}
 		employmentID = decoded
 	}
-	view, err := h.service.Enroll(r.Context(), EnrollInput{SessionID: sessionID, EmploymentID: employmentID})
+	// Operators holding the course write permission may assign any employee inside
+	// their visibility; everyone else can only enroll themselves.
+	allowOthers := authz.Require(r.Context(), h.authorizer, "training.course.write") == nil
+	view, err := h.service.Enroll(r.Context(), EnrollInput{SessionID: sessionID, EmploymentID: employmentID, AllowOthers: allowOthers})
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -231,7 +236,9 @@ func (h *Handlers) CompleteEnrollment(w http.ResponseWriter, r *http.Request) {
 		}
 		body = decoded
 	}
-	view, err := h.service.CompleteEnrollment(r.Context(), enrollmentID, CompleteEnrollmentInput(body))
+	input := CompleteEnrollmentInput{Result: body.Result}
+	input.AllowOthers = authz.Require(r.Context(), h.authorizer, "training.course.write") == nil
+	view, err := h.service.CompleteEnrollment(r.Context(), enrollmentID, input)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

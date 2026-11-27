@@ -166,4 +166,38 @@ func TestHTTPAttendanceApprovalClosedLoop(t *testing.T) {
 	if decided["approvedMinutes"] == nil || decided["approvedMinutes"].(float64) != 180 {
 		t.Fatalf("approved minutes = %v, want 180", decided["approvedMinutes"])
 	}
+
+	// The approved overtime must reach the attendance reporting pipeline: a daily
+	// result anchors the employment in the month, then the monthly summary rolls
+	// up the approved overtime minutes.
+	status, daily := client.request(http.MethodPost, base+"/attendance/daily-results:calculate", map[string]any{
+		"employmentId": employmentID, "workDate": "2026-12-05",
+	}, ownerToken)
+	if status != http.StatusCreated {
+		t.Fatalf("calculate daily result status = %d body = %v", status, daily)
+	}
+	status, monthly := client.request(http.MethodPost, base+"/attendance/monthly-summaries:calculate", map[string]any{
+		"year": 2026, "month": 12,
+	}, ownerToken)
+	if status != http.StatusCreated {
+		t.Fatalf("calculate monthly summary status = %d body = %v", status, monthly)
+	}
+	status, summaries := client.request(http.MethodGet, base+"/attendance/monthly-summaries?year=2026&month=12", nil, ownerToken)
+	if status != http.StatusOK {
+		t.Fatalf("list monthly summaries status = %d body = %v", status, summaries)
+	}
+	var summary map[string]any
+	for _, item := range summaries["items"].([]any) {
+		candidate := item.(map[string]any)
+		if candidate["employmentId"] == employmentID {
+			summary = candidate
+			break
+		}
+	}
+	if summary == nil {
+		t.Fatalf("monthly summary missing for employment %s: %v", employmentID, summaries["items"])
+	}
+	if summary["overtimeMinutes"] == nil || summary["overtimeMinutes"].(float64) != 180 {
+		t.Fatalf("monthly overtime minutes = %v, want 180", summary["overtimeMinutes"])
+	}
 }

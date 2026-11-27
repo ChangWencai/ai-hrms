@@ -371,6 +371,9 @@ func (s *Service) sessionView(ctx context.Context, record Session) (SessionView,
 type EnrollInput struct {
 	SessionID    uint64
 	EmploymentID uint64
+	// AllowOthers lets an operator holding training.course.write enroll another
+	// employee; self-service callers must leave it false.
+	AllowOthers bool
 }
 
 // Enroll registers a participant for a scheduled session.
@@ -396,7 +399,7 @@ func (s *Service) Enroll(ctx context.Context, input EnrollInput) (EnrollmentView
 			return EnrollmentView{}, apperr.PermissionDenied.WithDetail("当前成员未关联员工档案，无法报名培训。")
 		}
 		employmentID = selfIDs[0]
-	} else {
+	} else if !input.AllowOthers {
 		selfIDs, selfErr := s.employment.SelfEmploymentIDs(ctx)
 		if selfErr != nil {
 			return EnrollmentView{}, apperr.From(selfErr)
@@ -410,6 +413,23 @@ func (s *Service) Enroll(ctx context.Context, input EnrollInput) (EnrollmentView
 		}
 		if !allowed {
 			return EnrollmentView{}, apperr.PermissionDenied.WithDetail("只能为本人的用工关系报名。")
+		}
+	} else {
+		// Operator assignment: the employment must still be inside the actor's
+		// payroll visibility, so an operator cannot enroll arbitrary employees.
+		inScope, scopeErr := s.employment.PayrollEmployments(ctx)
+		if scopeErr != nil {
+			return EnrollmentView{}, apperr.From(scopeErr)
+		}
+		visible := false
+		for _, candidate := range inScope {
+			if candidate.EmploymentID == employmentID {
+				visible = true
+				break
+			}
+		}
+		if !visible {
+			return EnrollmentView{}, apperr.NotFound
 		}
 	}
 	enrollmentID, err := s.store.NewID()
@@ -473,14 +493,38 @@ func (s *Service) Enroll(ctx context.Context, input EnrollInput) (EnrollmentView
 }
 
 // ListEnrollments lists the caller's enrollments.
+// ListEnrollments lists the caller's own enrollments.
 func (s *Service) ListEnrollments(ctx context.Context) ([]EnrollmentView, error) {
+	return s.listEnrollments(ctx, false)
+}
+
+// ListEnrollmentRecords lists enrollments for operators (all visible) or the
+// caller only, depending on the caller's permission.
+func (s *Service) ListEnrollmentRecords(ctx context.Context, allVisible bool) ([]EnrollmentView, error) {
+	return s.listEnrollments(ctx, allVisible)
+}
+
+func (s *Service) listEnrollments(ctx context.Context, allVisible bool) ([]EnrollmentView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
 		return nil, err
 	}
-	employmentIDs, err := s.employment.SelfEmploymentIDs(ctx)
-	if err != nil {
-		return nil, apperr.From(err)
+	var employmentIDs []uint64
+	if allVisible {
+		// Operators holding training.course.write review records across their scope.
+		scope, scopeErr := s.employment.PayrollEmployments(ctx)
+		if scopeErr != nil {
+			return nil, apperr.From(scopeErr)
+		}
+		for _, employment := range scope {
+			employmentIDs = append(employmentIDs, employment.EmploymentID)
+		}
+	} else {
+		self, selfErr := s.employment.SelfEmploymentIDs(ctx)
+		if selfErr != nil {
+			return nil, apperr.From(selfErr)
+		}
+		employmentIDs = self
 	}
 	records, err := s.store.EnrollmentsByEmployments(ctx, actor.TenantID, employmentIDs)
 	if err != nil {
@@ -500,6 +544,9 @@ func (s *Service) ListEnrollments(ctx context.Context) ([]EnrollmentView, error)
 // CompleteEnrollmentInput records the completion of a training.
 type CompleteEnrollmentInput struct {
 	Result string
+	// AllowOthers lets an operator holding training.course.write record completion
+	// for another employee; self-service callers must leave it false.
+	AllowOthers bool
 }
 
 // CompleteEnrollment marks the caller's enrollment completed with optional result.
@@ -515,19 +562,21 @@ func (s *Service) CompleteEnrollment(ctx context.Context, enrollmentID uint64, i
 	if record.EnrollmentStatus == EnrollmentCancelled {
 		return EnrollmentView{}, apperr.InvalidState.WithDetail("已取消的报名不能完成。")
 	}
-	employmentIDs, err := s.employment.SelfEmploymentIDs(ctx)
-	if err != nil {
-		return EnrollmentView{}, apperr.From(err)
-	}
-	owned := false
-	for _, employmentID := range employmentIDs {
-		if employmentID == record.EmploymentID {
-			owned = true
-			break
+	if !input.AllowOthers {
+		employmentIDs, selfErr := s.employment.SelfEmploymentIDs(ctx)
+		if selfErr != nil {
+			return EnrollmentView{}, apperr.From(selfErr)
 		}
-	}
-	if !owned {
-		return EnrollmentView{}, apperr.NotFound
+		owned := false
+		for _, employmentID := range employmentIDs {
+			if employmentID == record.EmploymentID {
+				owned = true
+				break
+			}
+		}
+		if !owned {
+			return EnrollmentView{}, apperr.NotFound
+		}
 	}
 	now := s.now().UTC()
 	updates := map[string]any{"enrollment_status": EnrollmentCompleted, "completed_at": now}
