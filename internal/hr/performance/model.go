@@ -32,7 +32,9 @@ const (
 
 // Goal status values.
 const (
-	GoalDraft       = "draft"
+	GoalDraft = "draft"
+	// GoalConfirmed 表示直属主管已确认目标,员工可开始执行。
+	GoalConfirmed   = "confirmed"
 	GoalCompleted   = "completed"
 	GoalNotAchieved = "not_achieved"
 )

@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 216,
+    "routesTotal": 218,
     "routesFromTable": 129,
-    "routesFromProse": 87,
+    "routesFromProse": 89,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -1883,6 +1883,34 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/performance/goals/{goalId}",
+      "operationId": "updatePerformanceGoal",
+      "tag": "performance",
+      "summary": "调整绩效目标或记录进度",
+      "source": "prose",
+      "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/goals/{goalId}/actions/confirm",
+      "operationId": "confirmPerformanceGoal",
+      "tag": "performance",
+      "summary": "主管确认绩效目标",
+      "source": "prose",
+      "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {

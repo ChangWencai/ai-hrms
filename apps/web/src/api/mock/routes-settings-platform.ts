@@ -676,3 +676,27 @@ define('POST', '/v1/tenants/:tenantId/shift-schedules', (ctx) => {
   return created({ items })
 })
 
+
+define('PATCH', '/v1/tenants/:tenantId/performance/goals/:goalId', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'performance.review.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const goal = (tenant.dataset.performanceGoals ?? []).find((item) => item.goalId === ctx.params.goalId)
+  if (!goal) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '目标不存在。')
+  if (goal.status === 'confirmed' && (body.title || body.description || body.target)) {
+    throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '目标已确认,不能再修改标题、描述或目标值。')
+  }
+  if (body.title) goal.title = String(body.title)
+  if (body.result) goal.result = String(body.result)
+  return ok({ goals: tenant.dataset.performanceGoals ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/performance/goals/:goalId/actions/confirm', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'performance.review.write')
+  const goal = (tenant.dataset.performanceGoals ?? []).find((item) => item.goalId === ctx.params.goalId)
+  if (!goal) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '目标不存在。')
+  goal.status = 'confirmed'
+  return ok({ goals: tenant.dataset.performanceGoals ?? [] })
+})
+

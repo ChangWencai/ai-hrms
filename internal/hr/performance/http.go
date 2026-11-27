@@ -373,3 +373,52 @@ func (h *Handlers) CloseCycle(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+// ---------------------------------------------------------------- goals
+
+type updateGoalRequest struct {
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Target      string `json:"target"`
+	Result      string `json:"result"`
+}
+
+// UpdateGoal handles PATCH /v1/tenants/{tenantId}/performance/goals/{goalId}.
+func (h *Handlers) UpdateGoal(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "performance.review.write") {
+		return
+	}
+	goalID, ok := pathID(w, r, "goalId", ids.PerfGoal)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[updateGoalRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.UpdateGoal(r.Context(), goalID, GoalUpdateInput{
+		Title: body.Title, Description: body.Description, Target: body.Target, Result: body.Result,
+	})
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+// ConfirmGoal handles POST /v1/tenants/{tenantId}/performance/goals/{goalId}/actions/confirm.
+func (h *Handlers) ConfirmGoal(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "performance.review.write") {
+		return
+	}
+	goalID, ok := pathID(w, r, "goalId", ids.PerfGoal)
+	if !ok {
+		return
+	}
+	view, err := h.service.ConfirmGoal(r.Context(), goalID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
+}

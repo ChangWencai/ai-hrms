@@ -172,6 +172,7 @@ export interface TenantDataset {
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
   trainingSessions?: { sessionId: string; courseId: string; courseTitle?: string; sessionCode: string; startsAt: string; endsAt: string; timezone: string; capacity?: number; enrolled: number; status: string; createdAt: string }[]
   performanceTemplates?: { templateId: string; code: string; name: string; versionNo: number; status: string; sections: unknown[]; createdAt: string }[]
+  performanceGoals?: { goalId: string; title: string; status: string; result?: string }[]
   shifts?: { shiftId: string; code: string; name: string; startLocalTime: string; endLocalTime: string; crossesMidnight: boolean; breakMinutes: number; timezone: string; status: string; workMinutes: number }[]
   shiftSchedules?: { scheduleId: string; employmentId: string; shiftId: string; workDate: string; slot: string; status: string }[]
   assignments?: { assignmentId: string; departmentName: string; positionName: string; managerName: string | null; effectiveFrom: string; effectiveTo: string | null }[]
@@ -1848,6 +1849,10 @@ function seedXinghai(): TenantDataset {
         readAt: null,
         createdAt: '2026-11-26T02:00:00Z',
       },
+    ],
+    performanceGoals: [
+      { goalId: 'pgoal_1', title: '交付招聘系统核心流程', status: 'draft' },
+      { goalId: 'pgoal_2', title: '单元测试覆盖率提升到 70%', status: 'draft' },
     ],
   }
 }

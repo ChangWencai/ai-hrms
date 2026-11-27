@@ -14,6 +14,55 @@ const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
 const cycles = ref<PerformanceCycle[]>([])
 const reviews = ref<PerformanceReview[]>([])
+
+// 目标管理:目标只能由主管确认,确认后结构性字段锁定,仅可更新进度。
+const goalVisible = ref(false)
+const goalSaving = ref(false)
+const activeReview = ref<PerformanceReview | null>(null)
+const goalDraft = ref({ goalId: '', result: '' })
+
+function openGoals(review: PerformanceReview): void {
+  activeReview.value = review
+  goalDraft.value = { goalId: '', result: '' }
+  goalVisible.value = true
+}
+
+async function confirmGoal(goalId: string): Promise<void> {
+  goalSaving.value = true
+  try {
+    const updated = await performanceApi.confirmPerformanceGoal(tenantId.value, goalId)
+    activeReview.value = updated
+    ElMessage.success('目标已确认')
+    await load()
+  } catch (caught) {
+    localError.value = toApiError(caught)
+  } finally {
+    goalSaving.value = false
+  }
+}
+
+function startGoalResult(goalId: string): void {
+  goalDraft.value = { goalId, result: '' }
+}
+
+async function saveGoalResult(): Promise<void> {
+  if (!goalDraft.value.goalId) return
+  if (goalSaving.value) return
+  goalSaving.value = true
+  try {
+    const updated = await performanceApi.updatePerformanceGoal(tenantId.value, goalDraft.value.goalId, {
+      result: goalDraft.value.result,
+    })
+    activeReview.value = updated
+    goalDraft.value = { goalId: '', result: '' }
+    ElMessage.success('进度已记录')
+    await load()
+  } catch (caught) {
+    localError.value = toApiError(caught)
+  } finally {
+    goalSaving.value = false
+  }
+}
 const loading = ref(false)
 const saving = ref(false)
 const localError = ref<ApiError | null>(null)
@@ -105,6 +154,11 @@ onMounted(load)
           <el-table-column prop="reviewType" label="类型" width="100" />
           <el-table-column prop="status" label="状态" width="120" />
           <el-table-column prop="overallRating" label="总体等级" width="100" />
+          <el-table-column label="操作" width="100">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openGoals(row)">目标</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-card>
 
@@ -129,6 +183,39 @@ onMounted(load)
       </el-dialog>
     </template>
   </div>
+
+    <el-dialog v-model="goalVisible" title="绩效目标" width="560px">
+      <el-alert
+        type="info"
+        :closable="false"
+        show-icon
+        title="目标由主管确认后锁定；确认后仍可记录进度与结果。"
+      />
+      <el-table :data="activeReview?.goals ?? []" size="small" class="goal-table">
+        <el-table-column prop="title" label="目标" min-width="180" />
+        <el-table-column prop="status" label="状态" width="110" />
+        <el-table-column label="操作" width="180">
+          <template #default="{ row }">
+            <el-button v-if="row.status === 'draft'" link type="primary" :loading="goalSaving" @click="confirmGoal(row.goalId)">
+              确认
+            </el-button>
+            <el-button link type="primary" @click="startGoalResult(row.goalId)">记录进度</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-form v-if="goalDraft.goalId" label-width="90px" class="goal-form">
+        <el-form-item label="进度结果">
+          <el-input v-model="goalDraft.result" type="textarea" :rows="2" placeholder="记录完成情况或关键结果" />
+        </el-form-item>
+        <el-form-item>
+          <el-button type="primary" :loading="goalSaving" @click="saveGoalResult">保存</el-button>
+          <el-button @click="goalDraft = { goalId: '', result: '' }">取消</el-button>
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="goalVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
 </template>
 
 <style scoped>

@@ -484,3 +484,112 @@ func (s *Service) AddGoal(ctx context.Context, reviewID uint64, input AddGoalInp
 	}
 	return s.GetReview(ctx, reviewID)
 }
+
+// GoalUpdateInput 描述一次目标调整。
+//
+// 结构性字段(标题、目标值)只在草稿阶段可改;确认之后只允许更新
+// 进度与结果,避免目标在执行中被悄悄篡改。
+type GoalUpdateInput struct {
+	Title       string
+	Description string
+	Target      string
+	Result      string
+}
+
+// UpdateGoal 调整目标内容或记录进度结果。
+func (s *Service) UpdateGoal(ctx context.Context, goalID uint64, input GoalUpdateInput) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	goal, err := s.store.GoalByID(ctx, actor.TenantID, goalID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, goal.ReviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if record.Status != ReviewDraft {
+		return ReviewView{}, apperr.InvalidState.WithDetail("评价已提交,不能再调整目标。")
+	}
+	updates := map[string]any{}
+	if title := strings.TrimSpace(input.Title); title != "" {
+		if goal.Status == GoalConfirmed {
+			return ReviewView{}, apperr.InvalidState.WithDetail("目标已确认,不能再修改标题;如需变更请新建目标。")
+		}
+		if len([]rune(title)) > 255 {
+			return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "title", Code: "INVALID_TITLE", Message: "目标标题不超过 255 个字符。"})
+		}
+		updates["title"] = title
+	}
+	if description := strings.TrimSpace(input.Description); description != "" {
+		if goal.Status == GoalConfirmed {
+			return ReviewView{}, apperr.InvalidState.WithDetail("目标已确认,不能再修改描述。")
+		}
+		sealed, sealErr := s.cipher.EncryptString(description)
+		if sealErr != nil {
+			return ReviewView{}, apperr.Internal
+		}
+		updates["description_ciphertext"] = sealed
+	}
+	if target := strings.TrimSpace(input.Target); target != "" {
+		if goal.Status == GoalConfirmed {
+			return ReviewView{}, apperr.InvalidState.WithDetail("目标已确认,不能再修改目标值。")
+		}
+		payload, _ := json.Marshal(map[string]any{"text": target})
+		updates["target_json"] = payload
+	}
+	if result := strings.TrimSpace(input.Result); result != "" {
+		payload, _ := json.Marshal(map[string]any{"text": result})
+		updates["result_json"] = payload
+	}
+	if len(updates) == 0 {
+		return ReviewView{}, apperr.Validation(apperr.FieldError{Field: "title", Code: "NO_CHANGE", Message: "没有需要更新的字段。"})
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateGoal(tx, actor.TenantID, goalID, updates); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "performance.goal.update", "performance_goal", goalID)
+	})
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.GetReview(ctx, goal.ReviewID)
+}
+
+// ConfirmGoal 由主管确认目标,确认后目标进入执行状态。
+func (s *Service) ConfirmGoal(ctx context.Context, goalID uint64) (ReviewView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	goal, err := s.store.GoalByID(ctx, actor.TenantID, goalID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if goal.Status == GoalConfirmed {
+		return s.GetReview(ctx, goal.ReviewID)
+	}
+	if goal.Status != GoalDraft {
+		return ReviewView{}, apperr.InvalidState.WithDetail("只有草稿状态的目标可以确认。")
+	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, goal.ReviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if record.Status != ReviewDraft {
+		return ReviewView{}, apperr.InvalidState.WithDetail("评价已提交,不能再确认目标。")
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if updateErr := s.store.UpdateGoal(tx, actor.TenantID, goalID, map[string]any{"status": GoalConfirmed}); updateErr != nil {
+			return updateErr
+		}
+		return s.recordAudit(ctx, tx, "performance.goal.confirm", "performance_goal", goalID)
+	})
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.GetReview(ctx, goal.ReviewID)
+}
