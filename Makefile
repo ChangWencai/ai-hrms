@@ -24,8 +24,10 @@ run-api: up
 run-api-dev: init
 	set -a; . ./.env; set +a; HR_DB_DRIVER=sqlite HR_CACHE_DRIVER=memory HR_BROKER_DRIVER=memory HR_DEV_MAILBOX=1 HR_OTEL_SAMPLE_RATE=0 go run ./apps/gateway-api
 
+# The worker takes HR_WORKER_NODE_ID (default 2) so it never shares the API's
+# Snowflake node id; identical ids would mint colliding primary keys.
 run-worker: up
-	set -a; . ./.env; set +a; go run ./workers/event-worker
+	set -a; . ./.env; set +a; HR_CONSUMER_ROLE=worker go run ./workers/event-worker
 
 # End-to-end checks against a running gateway (source .env first).
 smoke:

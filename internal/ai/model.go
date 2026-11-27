@@ -272,6 +272,22 @@ func (MemoryItem) TableName() string { return "ai_memory_items" }
 func Models() []any {
 	return []any{
 		&Agent{}, &AgentVersion{}, &Tool{}, &UsageRecord{}, &Feedback{}, &GuardrailEvent{}, &EvaluationRun{}, &EvaluationCase{}, &Conversation{}, &Message{}, &Run{},
-		&RunStep{}, &RunEvent{}, &ToolInvocation{}, &ApprovalRequest{}, &MemoryItem{},
+		&RunStep{}, &RunEvent{}, &ToolInvocation{}, &ApprovalRequest{}, &MemoryItem{}, &AgentTool{},
 	}
 }
+
+// AgentTool binds one tool record to an agent version. Published versions are
+// immutable, so a run always resolves the exact tool contract it was created
+// with instead of whatever the code catalogue happens to contain later.
+type AgentTool struct {
+	TenantID       uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_ai_agent_tool,priority:1"`
+	ID             uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	AgentVersionID uint64     `gorm:"column:agent_version_id;not null;uniqueIndex:uq_ai_agent_tool,priority:2"`
+	ToolID         uint64     `gorm:"column:tool_id;not null;uniqueIndex:uq_ai_agent_tool,priority:3"`
+	Enabled        bool       `gorm:"column:enabled;not null;default:true"`
+	PolicyOverride types.JSON `gorm:"column:policy_override_json;type:text"`
+	CreatedAt      time.Time  `gorm:"column:created_at;autoCreateTime"`
+}
+
+// TableName binds the model to the baseline table.
+func (AgentTool) TableName() string { return "ai_agent_tools" }

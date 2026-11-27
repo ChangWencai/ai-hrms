@@ -349,9 +349,36 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 	memories := s.memoryTexts(runCtx)
 	history := s.historyTexts(runCtx, run)
 
+	// Only tools bound to the run's agent version are usable: a published agent
+	// must not silently gain new capabilities. A version without bindings (created
+	// before bindings existed) falls back to the code catalogue.
+	boundIDs, bindErr := s.store.AgentToolIDs(runCtx, run.TenantID, run.AgentVersionID)
+	if bindErr != nil {
+		return bindErr
+	}
+	boundCodes := map[string]struct{}{}
+	if len(boundIDs) > 0 {
+		tools, toolsErr := s.store.ToolsByCodes(runCtx, run.TenantID, builtinToolCodes())
+		if toolsErr == nil {
+			boundSet := make(map[uint64]struct{}, len(boundIDs))
+			for _, id := range boundIDs {
+				boundSet[id] = struct{}{}
+			}
+			for code, tool := range tools {
+				if _, ok := boundSet[tool.ID]; ok {
+					boundCodes[code] = struct{}{}
+				}
+			}
+		}
+	}
 	specs := builtinTools()
 	allowed := make([]ToolSpec, 0, len(specs))
 	for _, spec := range specs {
+		if len(boundCodes) > 0 {
+			if _, ok := boundCodes[spec.Code]; !ok {
+				continue
+			}
+		}
 		if permissions[spec.PermissionCode] || spec.Code == ToolKnowledgeSearch {
 			allowed = append(allowed, spec)
 		}

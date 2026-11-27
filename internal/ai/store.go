@@ -91,6 +91,94 @@ func (s *Store) CreateTool(tx *gorm.DB, record Tool) error {
 	return nil
 }
 
+// CreateAgentTool binds a tool to an agent version.
+func (s *Store) CreateAgentTool(tx *gorm.DB, record AgentTool) error {
+	return s.conn(tx).Create(&record).Error
+}
+
+// ToolsByCodesTx is the transaction-scoped variant of ToolsByCodes.
+func (s *Store) ToolsByCodesTx(tx *gorm.DB, tenantID uint64, codes []string) (map[string]Tool, error) {
+	result := map[string]Tool{}
+	if len(codes) == 0 {
+		return result, nil
+	}
+	var rows []Tool
+	if err := tx.Where("tenant_id = ? AND tool_code IN ?", tenantID, codes).Find(&rows).Error; err != nil {
+		return nil, errors.New("could not read tools")
+	}
+	for _, row := range rows {
+		result[row.ToolCode] = row
+	}
+	return result, nil
+}
+
+// AgentVersionIDsTx is the transaction-scoped variant of AgentVersionIDs.
+func (s *Store) AgentVersionIDsTx(tx *gorm.DB, tenantID uint64, limit int) ([]uint64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	var ids []uint64
+	if err := tx.Model(&AgentVersion{}).
+		Where("tenant_id = ?", tenantID).Order("version_no DESC").Limit(limit).
+		Pluck("id", &ids).Error; err != nil {
+		return nil, errors.New("could not list agent versions")
+	}
+	return ids, nil
+}
+
+// BoundToolIDsByVersionTx is the transaction-scoped variant of BoundToolIDsByVersion.
+func (s *Store) BoundToolIDsByVersionTx(tx *gorm.DB, tenantID, agentVersionID uint64) (map[uint64]struct{}, error) {
+	var ids []uint64
+	if err := tx.Model(&AgentTool{}).
+		Where("tenant_id = ? AND agent_version_id = ?", tenantID, agentVersionID).
+		Pluck("tool_id", &ids).Error; err != nil {
+		return nil, errors.New("could not read agent tool bindings")
+	}
+	result := make(map[uint64]struct{}, len(ids))
+	for _, id := range ids {
+		result[id] = struct{}{}
+	}
+	return result, nil
+}
+
+// AgentToolIDs lists the enabled tool ids bound to an agent version.
+func (s *Store) AgentToolIDs(ctx context.Context, tenantID, agentVersionID uint64) ([]uint64, error) {
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&AgentTool{}).
+		Where("tenant_id = ? AND agent_version_id = ? AND enabled = ?", tenantID, agentVersionID, true).
+		Pluck("tool_id", &ids).Error; err != nil {
+		return nil, errors.New("could not read agent tool bindings")
+	}
+	return ids, nil
+}
+
+// BoundToolIDsByVersion lists the tool ids already bound to an agent version.
+func (s *Store) BoundToolIDsByVersion(ctx context.Context, tenantID, agentVersionID uint64) (map[uint64]struct{}, error) {
+	ids, err := s.AgentToolIDs(ctx, tenantID, agentVersionID)
+	if err != nil {
+		return nil, err
+	}
+	result := make(map[uint64]struct{}, len(ids))
+	for _, id := range ids {
+		result[id] = struct{}{}
+	}
+	return result, nil
+}
+
+// AgentVersionIDs lists the agent versions of a tenant, newest first.
+func (s *Store) AgentVersionIDs(ctx context.Context, tenantID uint64, limit int) ([]uint64, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 20
+	}
+	var ids []uint64
+	if err := s.db.WithContext(ctx).Model(&AgentVersion{}).
+		Where("tenant_id = ?", tenantID).Order("version_no DESC").Limit(limit).
+		Pluck("id", &ids).Error; err != nil {
+		return nil, errors.New("could not list agent versions")
+	}
+	return ids, nil
+}
+
 // ToolCodesForTenant returns the tool codes a tenant already has.
 func (s *Store) ToolCodesForTenant(ctx context.Context, tenantID uint64, codes []string) (map[string]struct{}, error) {
 	return s.toolCodes(ctx, s.db.WithContext(ctx), tenantID, codes)

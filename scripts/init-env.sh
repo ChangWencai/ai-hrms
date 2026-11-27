@@ -43,5 +43,8 @@ grep -q '^HR_WORKER_HTTP_ADDR=' "$tmp" || printf 'HR_WORKER_HTTP_ADDR=127.0.0.1:
 grep -q '^HR_METRICS_ENABLED=' "$tmp" || printf 'HR_METRICS_ENABLED=true\n' >>"$tmp"
 grep -q '^HR_METRICS_ADDR=' "$tmp" || printf 'HR_METRICS_ADDR=127.0.0.1:16060\n' >>"$tmp"
 grep -q '^HR_SERVICE_MODE=' "$tmp" || printf 'HR_SERVICE_MODE=dev\n' >>"$tmp"
+# Snowflake node ids must differ per process or primary keys can collide.
+grep -q '^HR_NODE_ID=' "$tmp" || printf 'HR_NODE_ID=1\n' >>"$tmp"
+grep -q '^HR_WORKER_NODE_ID=' "$tmp" || printf 'HR_WORKER_NODE_ID=2\n' >>"$tmp"
 chmod 600 "$tmp"
 mv "$tmp" "$target"

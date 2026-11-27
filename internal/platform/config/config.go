@@ -148,7 +148,18 @@ func FromEnvironment(worker bool) (Config, error) {
 	cfg.RedisPassword = os.Getenv("REDIS_PASSWORD")
 	cfg.NATSToken = os.Getenv("NATS_TOKEN")
 
-	nodeID, err := parseNodeID(value("HR_NODE_ID", "1"))
+	// Each process must use a distinct Snowflake node id: the API and the worker
+	// otherwise share the same 10-bit node field and can mint identical primary
+	// keys in the same millisecond.
+	defaultNodeID := "1"
+	if worker {
+		defaultNodeID = "2"
+	}
+	nodeKey := "HR_NODE_ID"
+	if worker {
+		nodeKey = "HR_WORKER_NODE_ID"
+	}
+	nodeID, err := parseNodeID(value(nodeKey, defaultNodeID))
 	if err != nil {
 		return Config{}, err
 	}

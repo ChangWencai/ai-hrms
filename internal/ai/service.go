@@ -199,7 +199,10 @@ func (s *Service) ProvisionTenant(ctx context.Context, tx *gorm.DB, bootstrap ia
 	configJSON, _ := json.Marshal(config)
 	riskPolicy, _ := json.Marshal(map[string]any{"writeToolsRequireConfirmation": true})
 	modelSnapshot, _ := json.Marshal(map[string]any{"provider": "mock", "name": "hr-chat"})
-	hash := sha256.Sum256(append(instructions, configJSON...))
+	// The configuration hash freezes the instruction set, policy and bound tool
+	// contracts; a published version must not silently gain tools later.
+	bindings := toolBindingDigest(builtinTools())
+	hash := sha256.Sum256(append(append(instructions, configJSON...), bindings...))
 	now := s.now().UTC()
 	versionID, err := s.store.NewID()
 	if err != nil {
