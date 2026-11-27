@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 212,
+    "routesTotal": 213,
     "routesFromTable": 127,
-    "routesFromProse": 85,
+    "routesFromProse": 86,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -2985,6 +2985,20 @@
       "summary": "查询 AI 工具调用记录",
       "source": "table",
       "domain": "AI",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/employees/export",
+      "operationId": "exportEmployees",
+      "tag": "employee",
+      "summary": "导出员工目录（CSV）",
+      "source": "prose",
+      "domain": "员工",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [

@@ -926,3 +926,19 @@ func (h *Handlers) RejectCertificate(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+// ExportEmployees handles GET /v1/tenants/{tenantId}/employees/export.
+// The response is a UTF-8 CSV attachment; the service audits the extraction so
+// bulk reads of personal data can be reviewed afterwards.
+func (h *Handlers) ExportEmployees(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.profile.read") {
+		return
+	}
+	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=\"employees.csv\"")
+	w.Header().Set("Cache-Control", "no-store")
+	if _, err := h.service.ExportEmployees(r.Context(), w); err != nil {
+		// The body has started streaming, so the failure cannot be reported.
+		return
+	}
+}

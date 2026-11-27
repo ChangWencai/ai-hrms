@@ -133,7 +133,7 @@ flowchart LR
 | 平台运营 | `GET /v1/platform/tenants`、`GET /v1/platform/tenants/{tenantId}`、`GET /v1/platform/tenants/{tenantId}/usage` | 以独立平台身份查看租户状态和基础用量 |
 | 组织 | `GET/POST /departments`、`GET/PATCH /departments/{id}` | 部门管理 |
 | 岗位 | `GET/POST /positions`、`GET/PATCH /positions/{id}` | 岗位目录管理 |
-| 员工 | `GET/POST /employees`、`GET/PATCH /employees/{id}`、`GET/POST /certificate-requests`、`POST /certificate-requests/{requestId}/actions/issue`、`POST /certificate-requests/{requestId}/actions/reject` | 员工档案管理；在职证明等证明申请、开具与驳回 |
+| 员工 | `GET/POST /employees`、`GET/PATCH /employees/{id}`、`GET /employees/export`、`GET/POST /certificate-requests`、`POST /certificate-requests/{requestId}/actions/issue`、`POST /certificate-requests/{requestId}/actions/reject` | 员工档案管理；在职证明等证明申请、开具与驳回 |
 | 用工关系 | `GET/POST /employments`、`GET /employments/{id}` | 入职与用工关系查询 |
 | 入职 | `GET/POST /onboarding-cases`、`GET/PATCH /onboarding-cases/{caseId}`、`POST /onboarding-cases/{caseId}:submit`、`POST /onboarding-cases/{caseId}:complete` | 创建、补充、提交和完成入职办理 |
 | 转正 | `GET/POST /probation-reviews`、`GET/PATCH /probation-reviews/{reviewId}`、`POST /probation-reviews/{reviewId}:submit`、`POST /probation-reviews/{reviewId}:complete` | 记录试用期评价、审批结果和生效决定 |

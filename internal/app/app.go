@@ -854,6 +854,7 @@ func (a *App) Routes() []rest.Route {
 		// Employee directory and employments.
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees", a.EmployeeHandlers.ListEmployees),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/employees", a.EmployeeHandlers.CreateEmployee),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/export", a.EmployeeHandlers.ExportEmployees),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/self", a.EmployeeHandlers.SelfProfile),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/employees/:employeeId", a.EmployeeHandlers.GetEmployee),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/employees/:employeeId", a.EmployeeHandlers.UpdateEmployee),
