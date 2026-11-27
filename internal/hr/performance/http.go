@@ -396,9 +396,7 @@ func (h *Handlers) UpdateGoal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := h.service.UpdateGoal(r.Context(), goalID, GoalUpdateInput{
-		Title: body.Title, Description: body.Description, Target: body.Target, Result: body.Result,
-	})
+	view, err := h.service.UpdateGoal(r.Context(), goalID, GoalUpdateInput(body))
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
