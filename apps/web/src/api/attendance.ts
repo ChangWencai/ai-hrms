@@ -1,4 +1,5 @@
-import { apiGet, apiPost, tenantPath } from './client'
+import { apiGet, apiPatch, apiPost, tenantPath } from './client'
+import type { LeaveTypeConfig } from './types'
 import { createIdempotencyKey } from '@/utils/id'
 
 export interface OvertimeApplication {
@@ -236,3 +237,26 @@ export function calculateMonthly(
 
 /** 提交表单时复用的幂等键构造器 */
 export { createIdempotencyKey }
+
+/** 假期类型列表 */
+export function listLeaveTypes(tenantId: string): Promise<{ items: LeaveTypeConfig[] }> {
+  return apiGet<{ items: LeaveTypeConfig[] }>(tenantPath(tenantId, '/leave-types'))
+}
+
+/** 新建假期类型 */
+export function createLeaveType(
+  tenantId: string,
+  body: { code: string; name: string; unitCode: string; paid: boolean },
+): Promise<LeaveTypeConfig> {
+  return apiPost<LeaveTypeConfig>(tenantPath(tenantId, '/leave-types'), body)
+}
+
+/** 修改假期类型 */
+export function updateLeaveType(
+  tenantId: string,
+  leaveTypeId: string,
+  body: { name?: string; paid?: boolean; status?: string },
+): Promise<LeaveTypeConfig> {
+  return apiPatch<LeaveTypeConfig>(tenantPath(tenantId, '/leave-types/' + encodeURIComponent(leaveTypeId)), body)
+}
+

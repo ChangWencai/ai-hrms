@@ -273,3 +273,70 @@ function notificationSettingsOf(tenant: { dataset: { notificationSettings?: Reco
   ]
 }
 
+
+define('GET', '/v1/tenants/:tenantId/legal-entities', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'org.legal_entity.read')
+  return ok({ items: tenant.dataset.legalEntities ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/legal-entities', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'org.legal_entity.write')
+  const body = (ctx.body ?? {}) as { code?: string; name?: string; countryCode?: string }
+  const record = {
+    id: createEntityId('le'),
+    code: String(body.code ?? ''),
+    name: String(body.name ?? ''),
+    countryCode: String(body.countryCode ?? 'CN'),
+    status: 'active',
+  }
+  tenant.dataset.legalEntities = [...(tenant.dataset.legalEntities ?? []), record]
+  return created(record)
+})
+
+define('GET', '/v1/tenants/:tenantId/job-levels', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'org.job_level.read')
+  return ok({ items: tenant.dataset.jobLevels ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/job-levels', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'org.job_level.write')
+  const body = (ctx.body ?? {}) as { code?: string; name?: string; rankOrder?: number }
+  const record = {
+    id: createEntityId('jl'),
+    code: String(body.code ?? ''),
+    name: String(body.name ?? ''),
+    rankOrder: Number(body.rankOrder ?? 0),
+    status: 'active',
+  }
+  tenant.dataset.jobLevels = [...(tenant.dataset.jobLevels ?? []), record]
+  return created(record)
+})
+
+define('GET', '/v1/tenants/:tenantId/leave-types', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.leave_type.read')
+  return ok({ items: tenant.dataset.leaveTypeConfigs ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/leave-types', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.leave_type.write')
+  const body = (ctx.body ?? {}) as { code?: string; name?: string; unitCode?: string; paid?: boolean }
+  const record = {
+    leaveTypeId: createEntityId('lt'),
+    code: String(body.code ?? ''),
+    name: String(body.name ?? ''),
+    unitCode: String(body.unitCode ?? 'day'),
+    paid: Boolean(body.paid),
+    status: 'active',
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  }
+  tenant.dataset.leaveTypeConfigs = [...(tenant.dataset.leaveTypeConfigs ?? []), record]
+  return created(record)
+})
+

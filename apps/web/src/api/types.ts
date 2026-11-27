@@ -963,3 +963,34 @@ export interface ToolInvocation {
   completedAt?: string
   createdAt: string
 }
+
+/** 法人主体 */
+export interface LegalEntity {
+  id: string
+  code: string
+  name: string
+  countryCode: string
+  status: string
+}
+
+/** 职级 */
+export interface JobLevel {
+  id: string
+  code: string
+  name: string
+  rankOrder: number
+  status: string
+}
+
+/** 假期类型(配置) */
+export interface LeaveTypeConfig {
+  leaveTypeId: string
+  code: string
+  name: string
+  unitCode: string
+  paid: boolean
+  status: string
+  createdAt: string
+  updatedAt: string
+}
+

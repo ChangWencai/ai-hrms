@@ -165,6 +165,9 @@ export interface TenantDataset {
   aiGuardrails?: { eventId: string; runId?: string; eventType: string; policyCode: string; decision: string; summary?: string; createdAt: string }[]
   aiUsage?: { occurredAt: string; inputTokens: number; outputTokens: number }[]
   notificationSettings?: Record<string, boolean>
+  legalEntities?: { id: string; code: string; name: string; countryCode: string; status: string }[]
+  jobLevels?: { id: string; code: string; name: string; rankOrder: number; status: string }[]
+  leaveTypeConfigs?: { leaveTypeId: string; code: string; name: string; unitCode: string; paid: boolean; status: string; createdAt: string; updatedAt: string }[]
   aiToolInvocations?: { invocationId: string; toolCode: string; permissionCode: string; permissionDecision: string; riskLevel: string; status: string; errorCode?: string; createdAt: string }[]
   aiFeedback?: { feedbackId: string; conversationId: string; messageId?: string; rating: number; comment?: string; createdAt: string }[]
 }
@@ -206,6 +209,10 @@ const HR_CAPABILITIES = [
   'employee.profile.write',
   'employee.lifecycle.read',
   'employee.lifecycle.manage',
+  'org.legal_entity.read',
+  'org.legal_entity.write',
+  'org.job_level.read',
+  'org.job_level.write',
   'org.department.read',
   'org.department.write',
   'org.position.read',
@@ -213,6 +220,8 @@ const HR_CAPABILITIES = [
   'workflow.task.read',
   'workflow.instance.read',
   'attendance.leave.approve',
+  'attendance.leave_type.read',
+  'attendance.leave_type.write',
   'knowledge.document.write',
   'tenant.member.write',
   'tenant.role.write',

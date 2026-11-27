@@ -155,6 +155,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'knowledge.document.read', title: '文档详情', group: '知识库', layout: 'enterprise' },
   },
   {
+    path: 'settings/org',
+    name: 'settings-org',
+    component: () => import('@/views/settings/OrgSettingsView.vue'),
+    meta: { capability: 'org.legal_entity.write', title: '组织基础配置', group: '设置', layout: 'enterprise' },
+  },
+  {
     path: 'settings/members',
     name: 'settings-members',
     component: () => import('@/views/settings/MembersView.vue'),

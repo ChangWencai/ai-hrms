@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
-import type { Department, Position } from './types'
+import type { Department, JobLevel, LegalEntity, Position } from './types'
 
 export function getDepartments(tenantId: string): Promise<{ items: Department[] }> {
   return apiGet<{ items: Department[] }>(tenantPath(tenantId, '/departments'))
@@ -47,3 +47,53 @@ export function updatePosition(
     ifMatch: version,
   })
 }
+
+/** 法人主体列表 */
+export function listLegalEntities(tenantId: string): Promise<{ items: LegalEntity[] }> {
+  return apiGet<{ items: LegalEntity[] }>(tenantPath(tenantId, '/legal-entities'))
+}
+
+/** 新建法人主体 */
+export function createLegalEntity(
+  tenantId: string,
+  body: { code: string; name: string; countryCode?: string },
+): Promise<LegalEntity> {
+  return apiPost<LegalEntity>(tenantPath(tenantId, '/legal-entities'), body)
+}
+
+/** 修改法人主体 */
+export function updateLegalEntity(
+  tenantId: string,
+  entityId: string,
+  body: { name?: string; status?: string },
+  version?: number,
+): Promise<LegalEntity> {
+  return apiPatch<LegalEntity>(
+    tenantPath(tenantId, '/legal-entities/' + encodeURIComponent(entityId)),
+    body,
+    version === undefined ? {} : { ifMatch: version },
+  )
+}
+
+/** 职级列表 */
+export function listJobLevels(tenantId: string): Promise<{ items: JobLevel[] }> {
+  return apiGet<{ items: JobLevel[] }>(tenantPath(tenantId, '/job-levels'))
+}
+
+/** 新建职级 */
+export function createJobLevel(
+  tenantId: string,
+  body: { code: string; name: string; rankOrder?: number },
+): Promise<JobLevel> {
+  return apiPost<JobLevel>(tenantPath(tenantId, '/job-levels'), body)
+}
+
+/** 修改职级 */
+export function updateJobLevel(
+  tenantId: string,
+  jobLevelId: string,
+  body: { name?: string; rankOrder?: number; status?: string },
+): Promise<JobLevel> {
+  return apiPatch<JobLevel>(tenantPath(tenantId, '/job-levels/' + encodeURIComponent(jobLevelId)), body)
+}
+

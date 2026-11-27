@@ -91,6 +91,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       capability: 'tenant.member.write',
       icon: 'settings',
       children: [
+        { label: '组织基础配置', to: base + '/settings/org', capability: 'org.legal_entity.write' },
         { label: '成员', to: base + '/settings/members', capability: 'tenant.member.write' },
         { label: '角色与权限', to: base + '/settings/roles', capability: 'tenant.role.write' },
         { label: 'AI 配置', to: base + '/settings/ai', capability: 'tenant.ai_config.write' },
