@@ -35,16 +35,17 @@ const (
 
 // Course is one training course.
 type Course struct {
-	TenantID        uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_training_courses_code,priority:1"`
-	ID              uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
-	CourseCode      string    `gorm:"column:course_code;size:64;not null;uniqueIndex:uq_training_courses_code,priority:2"`
-	Title           string    `gorm:"column:title;size:255;not null"`
-	Description     *string   `gorm:"column:description;type:text"`
-	DeliveryType    string    `gorm:"column:delivery_type;size:24;not null"`
-	DurationMinutes *uint32   `gorm:"column:duration_minutes"`
-	Status          string    `gorm:"column:status;size:24;not null;default:draft"`
-	CreatedAt       time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt       time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	TenantID                 uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_training_courses_code,priority:1"`
+	ID                       uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
+	CourseCode               string    `gorm:"column:course_code;size:64;not null;uniqueIndex:uq_training_courses_code,priority:2"`
+	Title                    string    `gorm:"column:title;size:255;not null"`
+	Description              *string   `gorm:"column:description;type:text"`
+	DeliveryType             string    `gorm:"column:delivery_type;size:24;not null"`
+	DurationMinutes          *uint32   `gorm:"column:duration_minutes"`
+	InstructorNameCiphertext []byte    `gorm:"column:instructor_name_ciphertext;type:varbinary(512)"`
+	Status                   string    `gorm:"column:status;size:24;not null;default:draft"`
+	CreatedAt                time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt                time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName binds the model to the baseline table.
@@ -52,18 +53,19 @@ func (Course) TableName() string { return "training_courses" }
 
 // Session is one scheduled delivery of a course.
 type Session struct {
-	TenantID     uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_training_session_code,priority:1"`
-	ID           uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
-	CourseID     uint64    `gorm:"column:course_id;not null"`
-	SessionCode  string    `gorm:"column:session_code;size:64;not null;uniqueIndex:uq_training_session_code,priority:2"`
-	StartsAtUTC  time.Time `gorm:"column:starts_at_utc;not null"`
-	EndsAtUTC    time.Time `gorm:"column:ends_at_utc;not null"`
-	Timezone     string    `gorm:"column:timezone;size:64;not null"`
-	Capacity     *uint16   `gorm:"column:capacity"`
-	Status       string    `gorm:"column:status;size:24;not null;default:scheduled"`
-	FileObjectID *uint64   `gorm:"column:file_object_id"`
-	CreatedAt    time.Time `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt    time.Time `gorm:"column:updated_at;autoUpdateTime"`
+	TenantID             uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_training_session_code,priority:1"`
+	ID                   uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
+	CourseID             uint64    `gorm:"column:course_id;not null"`
+	SessionCode          string    `gorm:"column:session_code;size:64;not null;uniqueIndex:uq_training_session_code,priority:2"`
+	StartsAtUTC          time.Time `gorm:"column:starts_at_utc;not null"`
+	EndsAtUTC            time.Time `gorm:"column:ends_at_utc;not null"`
+	Timezone             string    `gorm:"column:timezone;size:64;not null"`
+	Capacity             *uint16   `gorm:"column:capacity"`
+	ObjectivesCiphertext []byte    `gorm:"column:objectives_ciphertext;type:varbinary(2048)"`
+	Status               string    `gorm:"column:status;size:24;not null;default:scheduled"`
+	FileObjectID         *uint64   `gorm:"column:file_object_id"`
+	CreatedAt            time.Time `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt            time.Time `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName binds the model to the baseline table.
@@ -77,6 +79,7 @@ type Enrollment struct {
 	EmploymentID     uint64     `gorm:"column:employment_id;not null;uniqueIndex:uq_training_enrollment,priority:3"`
 	EnrollmentStatus string     `gorm:"column:enrollment_status;size:24;not null;default:enrolled"`
 	AttendanceStatus *string    `gorm:"column:attendance_status;size:24"`
+	LearnedMinutes   *uint32    `gorm:"column:learned_minutes"`
 	CompletedAt      *time.Time `gorm:"column:completed_at"`
 	ResultCiphertext []byte     `gorm:"column:result_ciphertext;type:varbinary(1024)"`
 	CreatedAt        time.Time  `gorm:"column:created_at;autoCreateTime"`

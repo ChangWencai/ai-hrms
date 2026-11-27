@@ -19,7 +19,7 @@ const loading = ref(false)
 const saving = ref(false)
 const localError = ref<ApiError | null>(null)
 const dialogVisible = ref(false)
-const form = ref({ code: '', title: '', deliveryType: 'online', durationMinutes: 60 })
+const form = ref({ code: '', title: '', deliveryType: 'online', durationMinutes: 60, instructorName: '' })
 
 async function load(): Promise<void> {
   if (!tenantId.value) return
@@ -86,6 +86,7 @@ async function createCourse(): Promise<void> {
       title: form.value.title,
       deliveryType: form.value.deliveryType,
       durationMinutes: Number(form.value.durationMinutes) || undefined,
+      instructorName: form.value.instructorName || undefined,
     })
     dialogVisible.value = false
     ElMessage.success('课程已创建')
@@ -130,6 +131,9 @@ onMounted(load)
           <el-table-column prop="title" label="标题" width="220" />
           <el-table-column prop="deliveryType" label="授课方式" width="120" />
           <el-table-column prop="durationMinutes" label="时长(分钟)" width="110" />
+          <el-table-column prop="instructorName" label="讲师" width="140">
+            <template #default="{ row }">{{ row.instructorName ?? '—' }}</template>
+          </el-table-column>
           <el-table-column prop="sessionCount" label="场次" width="80" />
           <el-table-column prop="status" label="状态" width="100" />
           <el-table-column label="操作" width="110">
@@ -189,6 +193,7 @@ onMounted(load)
             </el-select>
           </el-form-item>
           <el-form-item label="时长(分钟)"><el-input-number v-model="form.durationMinutes" :min="0" :max="600" /></el-form-item>
+          <el-form-item label="讲师"><el-input v-model="form.instructorName" placeholder="选填" /></el-form-item>
         </el-form>
         <template #footer>
           <el-button @click="dialogVisible = false">取消</el-button>

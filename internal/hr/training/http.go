@@ -69,6 +69,7 @@ type createCourseRequest struct {
 	Description     string `json:"description"`
 	DeliveryType    string `json:"deliveryType"`
 	DurationMinutes uint32 `json:"durationMinutes"`
+	InstructorName  string `json:"instructorName"`
 }
 
 // CreateCourse handles POST /v1/tenants/{tenantId}/training/courses.
@@ -125,11 +126,12 @@ func (h *Handlers) ListSessions(w http.ResponseWriter, r *http.Request) {
 }
 
 type createSessionRequest struct {
-	Code     string `json:"code"`
-	StartsAt string `json:"startsAt"`
-	EndsAt   string `json:"endsAt"`
-	Timezone string `json:"timezone"`
-	Capacity uint16 `json:"capacity"`
+	Code       string `json:"code"`
+	StartsAt   string `json:"startsAt"`
+	EndsAt     string `json:"endsAt"`
+	Timezone   string `json:"timezone"`
+	Capacity   uint16 `json:"capacity"`
+	Objectives string `json:"objectives"`
 }
 
 // CreateSession handles
@@ -148,7 +150,7 @@ func (h *Handlers) CreateSession(w http.ResponseWriter, r *http.Request) {
 	}
 	view, err := h.service.CreateSession(r.Context(), CreateSessionInput{
 		CourseID: courseID, Code: body.Code, StartsAt: body.StartsAt, EndsAt: body.EndsAt,
-		Timezone: body.Timezone, Capacity: body.Capacity,
+		Timezone: body.Timezone, Capacity: body.Capacity, Objectives: body.Objectives,
 	})
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -215,7 +217,8 @@ func (h *Handlers) Enroll(w http.ResponseWriter, r *http.Request) {
 }
 
 type completeEnrollmentRequest struct {
-	Result string `json:"result"`
+	Result         string `json:"result"`
+	LearnedMinutes uint32 `json:"learnedMinutes"`
 }
 
 // CompleteEnrollment handles
@@ -236,7 +239,7 @@ func (h *Handlers) CompleteEnrollment(w http.ResponseWriter, r *http.Request) {
 		}
 		body = decoded
 	}
-	input := CompleteEnrollmentInput{Result: body.Result}
+	input := CompleteEnrollmentInput{Result: body.Result, LearnedMinutes: body.LearnedMinutes}
 	input.AllowOthers = authz.Require(r.Context(), h.authorizer, "training.course.write") == nil
 	view, err := h.service.CompleteEnrollment(r.Context(), enrollmentID, input)
 	if err != nil {

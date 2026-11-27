@@ -174,3 +174,54 @@ func TestEnrollRespectsCapacity(t *testing.T) {
 		t.Fatalf("re-enroll = %+v, %v", again, err)
 	}
 }
+
+// TestTrainingProfileFields 验证课程讲师、场次培训目标与学习时长往返可读。
+func TestTrainingProfileFields(t *testing.T) {
+	service, ctx := newTestService(t, []uint64{testEmploymentID})
+	course, err := service.CreateCourse(ctx, CreateCourseInput{
+		Code: "LEAD101", Title: "新任主管训练营", DeliveryType: "blended", DurationMinutes: 240,
+		InstructorName: "外部讲师 张伟",
+	})
+	if err != nil {
+		t.Fatalf("create course: %v", err)
+	}
+	if course.InstructorName != "外部讲师 张伟" {
+		t.Fatalf("instructor = %q", course.InstructorName)
+	}
+	courseID, _ := ids.Decode(ids.TrainingCourse, course.CourseID)
+	if _, err := service.PublishCourse(ctx, courseID); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+	session, err := service.CreateSession(ctx, CreateSessionInput{
+		CourseID: courseID, Code: "LEAD101-2027Q1",
+		StartsAt: "2027-02-10T09:00:00+08:00", EndsAt: "2027-02-10T12:00:00+08:00",
+		Objectives: "能独立完成团队目标拆解与绩效面谈",
+	})
+	if err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	if session.Objectives != "能独立完成团队目标拆解与绩效面谈" {
+		t.Fatalf("objectives = %q", session.Objectives)
+	}
+	sessionID, _ := ids.Decode(ids.TrainingSession, session.SessionID)
+	enrollment, err := service.Enroll(ctx, EnrollInput{SessionID: sessionID})
+	if err != nil {
+		t.Fatalf("enroll: %v", err)
+	}
+	enrollmentID, _ := ids.Decode(ids.Enrollment, enrollment.EnrollmentID)
+	if _, err := service.CompleteEnrollment(ctx, enrollmentID, CompleteEnrollmentInput{
+		Result: "考试 92 分,通过", LearnedMinutes: 210,
+	}); err != nil {
+		t.Fatalf("complete: %v", err)
+	}
+	records, err := service.ListEnrollments(ctx)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("list = %+v, %v", records, err)
+	}
+	if records[0].Result != "考试 92 分,通过" {
+		t.Fatalf("result = %q", records[0].Result)
+	}
+	if records[0].LearnedMinutes == nil || *records[0].LearnedMinutes != 210 {
+		t.Fatalf("learned minutes = %v", records[0].LearnedMinutes)
+	}
+}

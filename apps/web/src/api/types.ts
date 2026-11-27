@@ -877,6 +877,7 @@ export interface TrainingCourse {
   description?: string
   deliveryType: string
   durationMinutes?: number | null
+  instructorName?: string
   status: string
   sessionCount: number
   allowedActions: string[]
@@ -891,6 +892,7 @@ export interface TrainingEnrollment {
   employmentId: string
   status: string
   result?: string
+  learnedMinutes?: number | null
   completedAt?: string | null
   allowedActions: string[]
   createdAt: string

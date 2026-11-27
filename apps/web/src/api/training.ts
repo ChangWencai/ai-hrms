@@ -8,7 +8,15 @@ export function listTrainingCourses(tenantId: string): Promise<{ items: Training
 
 export function createTrainingCourse(
   tenantId: string,
-  body: { code: string; title: string; deliveryType: string; durationMinutes?: number; description?: string },
+  body: {
+    code: string
+    title: string
+    deliveryType: string
+    durationMinutes?: number
+    description?: string
+    /** 讲师姓名(后端加密存储) */
+    instructorName?: string
+  },
 ): Promise<TrainingCourse> {
   return apiPost<TrainingCourse>(tenantPath(tenantId, '/training/courses'), body, { idempotencyKey: createIdempotencyKey() })
 }

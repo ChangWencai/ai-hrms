@@ -76,6 +76,7 @@ type CourseView struct {
 	Description     string    `json:"description,omitempty"`
 	DeliveryType    string    `json:"deliveryType"`
 	DurationMinutes *uint32   `json:"durationMinutes,omitempty"`
+	InstructorName  string    `json:"instructorName,omitempty"`
 	Status          string    `json:"status"`
 	SessionCount    int       `json:"sessionCount"`
 	AllowedActions  []string  `json:"allowedActions"`
@@ -91,6 +92,7 @@ type SessionView struct {
 	EndsAt      time.Time `json:"endsAt"`
 	Timezone    string    `json:"timezone"`
 	Capacity    *uint16   `json:"capacity,omitempty"`
+	Objectives  string    `json:"objectives,omitempty"`
 	Enrolled    int64     `json:"enrolled"`
 	Status      string    `json:"status"`
 	CreatedAt   time.Time `json:"createdAt"`
@@ -105,6 +107,7 @@ type EnrollmentView struct {
 	EmploymentID   string     `json:"employmentId"`
 	Status         string     `json:"status"`
 	Result         string     `json:"result,omitempty"`
+	LearnedMinutes *uint32    `json:"learnedMinutes,omitempty"`
 	CompletedAt    *time.Time `json:"completedAt,omitempty"`
 	AllowedActions []string   `json:"allowedActions"`
 	CreatedAt      time.Time  `json:"createdAt"`
@@ -117,6 +120,7 @@ type CreateCourseInput struct {
 	Description     string
 	DeliveryType    string
 	DurationMinutes uint32
+	InstructorName  string
 }
 
 // CreateCourse creates a draft course.
@@ -163,6 +167,13 @@ func (s *Service) CreateCourse(ctx context.Context, input CreateCourseInput) (Co
 	}
 	record := Course{TenantID: actor.TenantID, ID: id, CourseCode: code, Title: title, Description: description,
 		DeliveryType: deliveryType, DurationMinutes: duration, Status: CourseDraft}
+	if instructor := strings.TrimSpace(input.InstructorName); instructor != "" {
+		sealed, sealErr := s.cipher.EncryptString(instructor)
+		if sealErr != nil {
+			return CourseView{}, apperr.Internal
+		}
+		record.InstructorNameCiphertext = sealed
+	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateCourse(tx, record); createErr != nil {
 			return createErr
@@ -250,6 +261,11 @@ func (s *Service) courseView(ctx context.Context, record Course) (CourseView, er
 	if record.Description != nil {
 		view.Description = *record.Description
 	}
+	if len(record.InstructorNameCiphertext) > 0 {
+		if plain, decryptErr := s.cipher.DecryptString(record.InstructorNameCiphertext); decryptErr == nil {
+			view.InstructorName = plain
+		}
+	}
 	if record.Status == CourseDraft {
 		view.AllowedActions = append(view.AllowedActions, "publish")
 	}
@@ -258,12 +274,13 @@ func (s *Service) courseView(ctx context.Context, record Course) (CourseView, er
 
 // CreateSessionInput schedules a session for a course.
 type CreateSessionInput struct {
-	CourseID uint64
-	Code     string
-	StartsAt string
-	EndsAt   string
-	Timezone string
-	Capacity uint16
+	CourseID   uint64
+	Code       string
+	StartsAt   string
+	EndsAt     string
+	Timezone   string
+	Capacity   uint16
+	Objectives string
 }
 
 // CreateSession schedules a course session.
@@ -308,6 +325,13 @@ func (s *Service) CreateSession(ctx context.Context, input CreateSessionInput) (
 	}
 	record := Session{TenantID: actor.TenantID, ID: id, CourseID: course.ID, SessionCode: code,
 		StartsAtUTC: start, EndsAtUTC: end, Timezone: timezone, Capacity: capacity, Status: SessionScheduled}
+	if objectives := strings.TrimSpace(input.Objectives); objectives != "" {
+		sealed, sealErr := s.cipher.EncryptString(objectives)
+		if sealErr != nil {
+			return SessionView{}, apperr.Internal
+		}
+		record.ObjectivesCiphertext = sealed
+	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateSession(tx, record); createErr != nil {
 			return createErr
@@ -353,7 +377,7 @@ func (s *Service) sessionView(ctx context.Context, record Session) (SessionView,
 	if countErr != nil {
 		enrolled = 0
 	}
-	return SessionView{
+	view := SessionView{
 		SessionID:   ids.Encode(ids.TrainingSession, record.ID),
 		CourseID:    ids.Encode(ids.TrainingCourse, record.CourseID),
 		SessionCode: record.SessionCode,
@@ -364,7 +388,13 @@ func (s *Service) sessionView(ctx context.Context, record Session) (SessionView,
 		Enrolled:    enrolled,
 		Status:      record.Status,
 		CreatedAt:   record.CreatedAt,
-	}, nil
+	}
+	if len(record.ObjectivesCiphertext) > 0 {
+		if plain, decryptErr := s.cipher.DecryptString(record.ObjectivesCiphertext); decryptErr == nil {
+			view.Objectives = plain
+		}
+	}
+	return view, nil
 }
 
 // EnrollInput registers the caller (or a named employment) for a session.
@@ -544,6 +574,8 @@ func (s *Service) listEnrollments(ctx context.Context, allVisible bool) ([]Enrol
 // CompleteEnrollmentInput records the completion of a training.
 type CompleteEnrollmentInput struct {
 	Result string
+	// LearnedMinutes 是本次学习时长(分钟),用于 TRAIN-004 的学习记录。
+	LearnedMinutes uint32
 	// AllowOthers lets an operator holding training.course.write record completion
 	// for another employee; self-service callers must leave it false.
 	AllowOthers bool
@@ -580,6 +612,9 @@ func (s *Service) CompleteEnrollment(ctx context.Context, enrollmentID uint64, i
 	}
 	now := s.now().UTC()
 	updates := map[string]any{"enrollment_status": EnrollmentCompleted, "completed_at": now}
+	if input.LearnedMinutes > 0 {
+		updates["learned_minutes"] = input.LearnedMinutes
+	}
 	if trimmed := strings.TrimSpace(input.Result); trimmed != "" {
 		sealed, sealErr := s.cipher.EncryptString(trimmed)
 		if sealErr != nil {
@@ -614,6 +649,7 @@ func (s *Service) enrollmentView(ctx context.Context, record Enrollment) (Enroll
 		SessionID:      ids.Encode(ids.TrainingSession, record.SessionID),
 		EmploymentID:   ids.Encode(ids.Employment, record.EmploymentID),
 		Status:         record.EnrollmentStatus,
+		LearnedMinutes: record.LearnedMinutes,
 		CompletedAt:    record.CompletedAt,
 		AllowedActions: []string{},
 		CreatedAt:      record.CreatedAt,
