@@ -156,6 +156,19 @@ Qdrant 索引可由业务数据重建：服务内置后台对账任务每 30 秒
 编排建议：API 与 worker 分开部署；每类进程至少一个副本但节点号互不重复；
 就绪探针使用 `/readyz`（消费者注册完成后才就绪），存活探针使用 `/healthz`。
 
+### 4.6 镜像构建
+
+仓库根目录的 `Dockerfile` 用多阶段构建产出运行镜像，通过 `BUILD_TARGET` 选择产物：
+
+```sh
+make image-build          # 生产 API 镜像 aihr/hrms-gateway-api
+make image-build-worker   # worker 镜像 aihr/hrms-event-worker
+```
+
+镜像内是静态编译（`CGO_ENABLED=0`）的二进制，运行层只含二进制与 CA 证书，以非 root 用户运行。首次构建需要拉取 Go 基础镜像并编译全部依赖，建议为 Docker 分配至少 4 GB 内存。
+
+容器化部署时，API 需通过环境变量注入 `HR_JWT_SIGNING_KEY`、`HR_ENCRYPTION_KEY`、`HR_LOOKUP_HMAC_KEY`、数据库口令等（见 `scripts/init-env.sh` 生成的 `.env`）；这些密钥不得写入镜像。
+
 ## 5. 迁移与升级
 
 1. 备份数据库（见 4.1）。

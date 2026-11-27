@@ -1,6 +1,13 @@
 SHELL := /bin/sh
 
-.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: image-build image-build-worker init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
+
+# 构建生产镜像(需要 Docker 至少有 4 GB 可用内存)。
+image-build:
+	docker build --build-arg BUILD_TARGET=gateway-api -t aihr/hrms-gateway-api .
+
+image-build-worker:
+	docker build --build-arg BUILD_TARGET=event-worker -t aihr/hrms-event-worker .
 
 init:
 	./scripts/init-env.sh .env
