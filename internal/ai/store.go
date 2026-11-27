@@ -7,6 +7,7 @@ import (
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Store provides tenant-scoped AI persistence.
@@ -276,6 +277,15 @@ func (s *Store) UpdateConversation(tx *gorm.DB, tenantID, id uint64, updates map
 
 // NextMessageSequence returns the next message sequence number.
 func (s *Store) NextMessageSequence(ctx context.Context, tx *gorm.DB, tenantID, conversationID uint64) (uint64, error) {
+	// Two runs of the same conversation can finish concurrently; without a lock
+	// both compute the same next number and the unique index rejects the loser,
+	// failing an otherwise successful run. Locking the conversation row
+	// serialises the allocation.
+	if lockErr := s.conn(tx).WithContext(ctx).Clauses(lockForUpdate(s.conn(tx))).
+		Where("tenant_id = ? AND id = ?", tenantID, conversationID).
+		First(&Conversation{}).Error; lockErr != nil {
+		return 0, errors.New("could not lock the conversation")
+	}
 	var latest uint64
 	err := s.conn(tx).WithContext(ctx).Model(&Message{}).
 		Where("tenant_id = ? AND conversation_id = ?", tenantID, conversationID).
@@ -613,3 +623,12 @@ func (s *Store) UpdateMemory(tx *gorm.DB, tenantID, id uint64, updates map[strin
 }
 
 var _ = time.Now
+
+// lockForUpdate returns a row lock clause on dialects that support it. The
+// embedded SQLite dev store serialises writers already, so no clause is added.
+func lockForUpdate(db *gorm.DB) clause.Locking {
+	if db != nil && db.Name() == "sqlite" {
+		return clause.Locking{}
+	}
+	return clause.Locking{Strength: "UPDATE"}
+}
