@@ -170,6 +170,7 @@ export interface TenantDataset {
   leaveTypeConfigs?: { leaveTypeId: string; code: string; name: string; unitCode: string; paid: boolean; status: string; createdAt: string; updatedAt: string }[]
   contributionRules?: { ruleId: string; regionCode: string; ruleCode: string; versionNo: number; parameters: unknown; effectiveFrom: string; status: string }[]
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
+  trainingSessions?: { sessionId: string; courseId: string; courseTitle?: string; sessionCode: string; startsAt: string; endsAt: string; timezone: string; capacity?: number; enrolled: number; status: string; createdAt: string }[]
   performanceTemplates?: { templateId: string; code: string; name: string; versionNo: number; status: string; sections: unknown[]; createdAt: string }[]
   attendanceRecords?: { resultId: string; employmentId: string; workDate: string; scheduledMinutes: number; workedMinutes: number; lateMinutes: number; earlyLeaveMinutes: number; absenceMinutes: number; status: string; correctionNo: number; calculatedAt: string }[]
   employmentDocuments?: { documentId: string; employmentId: string; fileObjectId: string; documentType: string; documentNo?: string; signedOn?: string; validFrom?: string; validTo?: string; status: string; expiringSoon: boolean }[]

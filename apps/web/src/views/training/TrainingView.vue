@@ -7,8 +7,9 @@ import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import { toApiError } from '@/utils/apiError'
+import { formatDateTime } from '@/utils/format'
 import type { ApiError } from '@/utils/apiError'
-import type { TrainingCourse, TrainingEnrollment } from '@/api/types'
+import type { TrainingCourse, TrainingEnrollment, TrainingSession } from '@/api/types'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
@@ -35,6 +36,45 @@ async function load(): Promise<void> {
     localError.value = toApiError(error)
   } finally {
     loading.value = false
+  }
+}
+
+/** 场次与报名:课程的场次展开后可报名 */
+const activeCourse = ref<TrainingCourse | null>(null)
+const sessions = ref<TrainingSession[]>([])
+const sessionLoading = ref(false)
+
+async function openSessions(course: TrainingCourse): Promise<void> {
+  activeCourse.value = course
+  sessionLoading.value = true
+  localError.value = null
+  try {
+    sessions.value = (await trainingApi.listTrainingSessions(tenantId.value, course.courseId)).items
+  } catch (error) {
+    localError.value = toApiError(error)
+  } finally {
+    sessionLoading.value = false
+  }
+}
+
+async function enroll(session: TrainingSession): Promise<void> {
+  try {
+    await trainingApi.enrollTrainingSession(tenantId.value, session.sessionId)
+    ElMessage.success('报名成功')
+    await load()
+    if (activeCourse.value) await openSessions(activeCourse.value)
+  } catch (error) {
+    localError.value = toApiError(error)
+  }
+}
+
+async function complete(enrollment: TrainingEnrollment): Promise<void> {
+  try {
+    await trainingApi.completeTrainingEnrollment(tenantId.value, enrollment.enrollmentId)
+    ElMessage.success('已记录完成')
+    await load()
+  } catch (error) {
+    localError.value = toApiError(error)
   }
 }
 
@@ -95,6 +135,28 @@ onMounted(load)
           <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button v-if="row.allowedActions.includes('publish')" link type="primary" @click="publish(row)">发布</el-button>
+              <el-button link type="primary" @click="openSessions(row)">场次</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+      </el-card>
+
+      <el-card v-if="activeCourse" shadow="never" class="training-view__section">
+        <template #header><span class="training-view__title">{{ activeCourse.title }} · 场次</span></template>
+        <el-skeleton v-if="sessionLoading" :rows="2" animated />
+        <EmptyState v-else-if="sessions.length === 0" title="暂无场次" description="课程发布后可安排场次。" />
+        <el-table v-else :data="sessions" size="small">
+          <el-table-column prop="sessionCode" label="场次" width="160" />
+          <el-table-column label="时间" width="260">
+            <template #default="{ row }">{{ formatDateTime(row.startsAt) }} – {{ formatDateTime(row.endsAt) }}</template>
+          </el-table-column>
+          <el-table-column label="报名/容量" width="120">
+            <template #default="{ row }">{{ row.enrolled }}/{{ row.capacity ?? '不限' }}</template>
+          </el-table-column>
+          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="操作">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="enroll(row)">报名</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -107,6 +169,11 @@ onMounted(load)
           <el-table-column prop="courseTitle" label="课程" width="220" />
           <el-table-column prop="status" label="状态" width="120" />
           <el-table-column prop="result" label="成绩" width="120" />
+          <el-table-column label="操作" width="120">
+            <template #default="{ row }">
+              <el-button v-if="row.status !== 'completed'" link type="primary" @click="complete(row)">完成学习</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-card>
 

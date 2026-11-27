@@ -1152,3 +1152,18 @@ export interface PerformanceTemplate {
   createdAt: string
 }
 
+
+/** 培训场次 */
+export interface TrainingSession {
+  sessionId: string
+  courseId: string
+  sessionCode: string
+  startsAt: string
+  endsAt: string
+  timezone: string
+  capacity?: number
+  enrolled: number
+  status: string
+  createdAt: string
+}
+

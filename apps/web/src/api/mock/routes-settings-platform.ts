@@ -556,3 +556,40 @@ define('POST', '/v1/tenants/:tenantId/performance/templates', (ctx) => {
   return created(record)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/training/courses/:courseId/sessions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.read')
+  const items = (tenant.dataset.trainingSessions ?? []).filter((item) => item.courseId === ctx.params.courseId)
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/training/sessions/:sessionId/enrollments', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.read')
+  const session = (tenant.dataset.trainingSessions ?? []).find((item) => item.sessionId === ctx.params.sessionId)
+  if (!session) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '场次不存在。')
+  const record = {
+    enrollmentId: createEntityId('enr'),
+    sessionId: String(session.sessionId),
+    courseId: String(session.courseId),
+    courseTitle: String(session.courseTitle ?? ''),
+    status: 'enrolled',
+    employmentId: String((ctx.body as { employmentId?: string } | null)?.employmentId ?? 'empl_101'),
+    allowedActions: ['complete'],
+    createdAt: new Date().toISOString(),
+  }
+  tenant.dataset.trainingEnrollments = [...(tenant.dataset.trainingEnrollments ?? []), record]
+  session.enrolled = Number(session.enrolled ?? 0) + 1
+  return created(record)
+})
+
+define('POST', '/v1/tenants/:tenantId/training/enrollments/:enrollmentId/actions/complete', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.read')
+  const record = (tenant.dataset.trainingEnrollments ?? []).find((item) => item.enrollmentId === ctx.params.enrollmentId)
+  if (!record) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '报名记录不存在。')
+  record.status = 'completed'
+  return ok(record)
+})
+

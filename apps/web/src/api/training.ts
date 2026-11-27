@@ -1,6 +1,6 @@
 import { apiGet, apiPost, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
-import type { TrainingCourse, TrainingEnrollment } from './types'
+import type { TrainingCourse, TrainingEnrollment, TrainingSession } from './types'
 
 export function listTrainingCourses(tenantId: string): Promise<{ items: TrainingCourse[] }> {
   return apiGet<{ items: TrainingCourse[] }>(tenantPath(tenantId, '/training/courses'))
@@ -24,3 +24,49 @@ export function publishTrainingCourse(tenantId: string, courseId: string): Promi
 export function listTrainingEnrollments(tenantId: string): Promise<{ items: TrainingEnrollment[] }> {
   return apiGet<{ items: TrainingEnrollment[] }>(tenantPath(tenantId, '/training/enrollments'))
 }
+
+/** 课程场次列表 */
+export function listTrainingSessions(tenantId: string, courseId: string): Promise<{ items: TrainingSession[] }> {
+  return apiGet<{ items: TrainingSession[] }>(
+    tenantPath(tenantId, '/training/courses/' + encodeURIComponent(courseId) + '/sessions'),
+  )
+}
+
+/** 新建课程场次 */
+export function createTrainingSession(
+  tenantId: string,
+  courseId: string,
+  body: { sessionCode: string; startsAt: string; endsAt: string; timezone?: string; capacity?: number },
+): Promise<TrainingSession> {
+  return apiPost<TrainingSession>(
+    tenantPath(tenantId, '/training/courses/' + encodeURIComponent(courseId) + '/sessions'),
+    body,
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+/** 报名(不传 employmentId 即本人报名) */
+export function enrollTrainingSession(
+  tenantId: string,
+  sessionId: string,
+  employmentId?: string,
+): Promise<TrainingEnrollment> {
+  return apiPost<TrainingEnrollment>(
+    tenantPath(tenantId, '/training/sessions/' + encodeURIComponent(sessionId) + '/enrollments'),
+    employmentId ? { employmentId } : {},
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+/** 完成学习记录 */
+export function completeTrainingEnrollment(
+  tenantId: string,
+  enrollmentId: string,
+  result?: string,
+): Promise<TrainingEnrollment> {
+  return apiPost<TrainingEnrollment>(
+    tenantPath(tenantId, '/training/enrollments/' + encodeURIComponent(enrollmentId) + '/actions/complete'),
+    result ? { result } : {},
+  )
+}
+
