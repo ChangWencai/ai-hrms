@@ -170,6 +170,7 @@ export interface TenantDataset {
   leaveTypeConfigs?: { leaveTypeId: string; code: string; name: string; unitCode: string; paid: boolean; status: string; createdAt: string; updatedAt: string }[]
   contributionRules?: { ruleId: string; regionCode: string; ruleCode: string; versionNo: number; parameters: unknown; effectiveFrom: string; status: string }[]
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
+  attendanceRecords?: { resultId: string; employmentId: string; workDate: string; scheduledMinutes: number; workedMinutes: number; lateMinutes: number; earlyLeaveMinutes: number; absenceMinutes: number; status: string; correctionNo: number; calculatedAt: string }[]
   employmentDocuments?: { documentId: string; employmentId: string; fileObjectId: string; documentType: string; documentNo?: string; signedOn?: string; validFrom?: string; validTo?: string; status: string; expiringSoon: boolean }[]
   payStructures?: { structureId: string; code: string; name: string; versionNo: number; status: string; effectiveFrom?: string; createdAt: string }[]
   compensationRecords?: { compensationId: string; employmentId: string; structureId: string; components: unknown[]; currency: string; validFrom: string; status: string; createdAt: string }[]
@@ -228,6 +229,7 @@ const HR_CAPABILITIES = [
   'workflow.task.read',
   'workflow.instance.read',
   'attendance.leave.approve',
+  'attendance.record.read',
   'attendance.policy.read',
   'attendance.policy.write',
   'attendance.leave_type.read',

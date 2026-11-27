@@ -513,3 +513,14 @@ define('POST', '/v1/tenants/:tenantId/employment-documents', (ctx) => {
   return created(record)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/attendance/records', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.record.read')
+  const employmentId = ctx.query.get('employmentId') ?? ''
+  let items = tenant.dataset.attendanceRecords ?? []
+  if (employmentId) items = items.filter((item) => item.employmentId === employmentId)
+  const limit = Number(ctx.query.get('limit') ?? 50)
+  return ok({ items: items.slice(0, Number.isFinite(limit) ? limit : 50) })
+})
+

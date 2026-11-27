@@ -1114,3 +1114,19 @@ export interface EmploymentDocument {
   expiringSoon: boolean
 }
 
+
+/** 考勤日结果 */
+export interface AttendanceDailyResult {
+  resultId: string
+  employmentId: string
+  workDate: string
+  scheduledMinutes: number
+  workedMinutes: number
+  lateMinutes: number
+  earlyLeaveMinutes: number
+  absenceMinutes: number
+  status: string
+  correctionNo: number
+  calculatedAt: string
+}
+

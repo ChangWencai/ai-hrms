@@ -41,6 +41,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
         { label: '补卡申请', to: base + '/attendance/adjustments', capability: 'attendance.adjustment.read' },
         { label: '排班', to: base + '/attendance/schedules', capability: 'attendance.schedule.read' },
         { label: '考勤规则', to: base + '/attendance/policy', capability: 'attendance.policy.read' },
+        { label: '考勤记录', to: base + '/attendance/records', capability: 'attendance.record.read' },
       ],
     },
     {

@@ -173,6 +173,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'knowledge.document.read', title: '文档详情', group: '知识库', layout: 'enterprise' },
   },
   {
+    path: 'attendance/records',
+    name: 'attendance-records',
+    component: () => import('@/views/attendance/AttendanceRecordsView.vue'),
+    meta: { capability: 'attendance.record.read', title: '考勤记录', group: '假勤', layout: 'enterprise' },
+  },
+  {
     path: 'attendance/policy',
     name: 'attendance-policy',
     component: () => import('@/views/attendance/AttendancePolicyView.vue'),
