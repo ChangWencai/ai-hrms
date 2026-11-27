@@ -15,6 +15,7 @@
 make smoke              # 26 项端到端冒烟
 make smoke-concurrency  # 乐观锁 + 并发幂等
 make smoke-idempotency  # 幂等重放 / 键复用
+make smoke-ess          # 员工自助全链路:邀请 → 绑定邮箱 → 接受邀请 → 请假预览
 make smoke-business     # 深度业务链路(招聘/薪酬/绩效)
 make smoke-security     # 知识库 ACL/引用回查/AI 确认流程
 ```

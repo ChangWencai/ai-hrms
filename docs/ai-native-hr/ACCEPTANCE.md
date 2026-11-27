@@ -214,6 +214,7 @@ cd apps/web && pnpm install && pnpm dev
 | `make smoke-concurrency` | 乐观锁并发、并发幂等 |
 | `make smoke-idempotency` | 幂等重放、键复用 |
 | `make smoke-approval` | 假勤三类申请端点可达、权限与自助语义正确、管理端列表可访问 |
+| `make smoke-ess` | 员工自助全链路:受邀注册 → 绑定邮箱 → 接受邀请 → 请假预览 |
 ---
 
 ## 11. 容器化与真实环境验证（第 9–39 轮）

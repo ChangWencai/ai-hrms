@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
 
 init:
 	./scripts/init-env.sh .env

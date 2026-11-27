@@ -161,5 +161,22 @@ if status == 201:
     if status == 200:
         expect('评价已含等级', submitted.get('overallRating') is not None, json.dumps(submitted)[:300])
 
+
+# 离职办理:创建与提交(审批链路另由 smoke-approval 覆盖)
+status, offboarding = call('POST', base + '/offboarding-cases', {
+    'employmentId': employment_id,
+    'requestedLastDay': '2026-09-30',
+    'reasonCode': 'personal',
+    'reason': '个人原因离职',
+}, token=token)
+expect('创建离职办理', status == 201, f'{status} {offboarding}')
+if status == 201:
+    offboarding_id = offboarding['caseId']
+    status, submitted = call('POST', base + '/offboarding-cases/' + offboarding_id + '/actions/submit', {}, token=token)
+    expect('提交离职办理', status == 200, f'{status} {submitted}')
+    if status == 200:
+        case_status = submitted.get('status')
+        expect('离职办理进入审批或记录启动原因', case_status in ('submitted', 'pending_approval', 'blocked'), f'status={case_status}')
+
 print('\nfailures:', failures)
 sys.exit(1 if failures else 0)
