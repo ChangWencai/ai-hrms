@@ -77,6 +77,7 @@ type Options struct {
 	Issuer        *auth.Issuer
 	Sessions      auth.SessionStore
 	Verifications auth.VerificationStore
+	LoginAttempts auth.LoginAttemptStore
 	Mailer        Mailer
 	SMSender      SMSender
 	Audit         *audit.Store
@@ -93,6 +94,7 @@ type Service struct {
 	issuer        *auth.Issuer
 	sessions      auth.SessionStore
 	verifications auth.VerificationStore
+	loginAttempts auth.LoginAttemptStore
 	mailer        Mailer
 	sms           SMSender
 	audit         *audit.Store
@@ -128,6 +130,7 @@ func NewService(options Options) (*Service, error) {
 		issuer:        options.Issuer,
 		sessions:      options.Sessions,
 		verifications: options.Verifications,
+		loginAttempts: options.LoginAttempts,
 		mailer:        options.Mailer,
 		sms:           options.SMSender,
 		audit:         options.Audit,
@@ -522,17 +525,58 @@ func (s *Service) createTrialSubscription(ctx context.Context, tx *gorm.DB, tena
 // ---------------------------------------------------------------- login and sessions
 
 // Login verifies credentials and opens a session.
+
+// loginAttemptKey 把手机号查找哈希映射为失败计数的存储键。
+// 使用哈希而非明文手机号,避免在缓存中留存可直接识别个人的信息。
+func (s *Service) loginAttemptKey(lookupHash []byte) string {
+	return "login:failures:" + hex.EncodeToString(lookupHash)
+}
+
+// recordLoginFailure 记录一次密码错误;达到上限时返回锁定提示。
+//
+// 无论是否达到上限都返回同一句「手机号或密码不正确」,避免通过响应差异
+// 判断账号是否存在;只有达到上限才切换为限流提示。
+func (s *Service) recordLoginFailure(ctx context.Context, lookupHash []byte) error {
+	if s.loginAttempts == nil {
+		return apperr.AuthenticationRequired.WithDetail("手机号或密码不正确。")
+	}
+	failures, err := s.loginAttempts.RegisterFailure(ctx, s.loginAttemptKey(lookupHash))
+	if err != nil {
+		return err
+	}
+	if failures >= auth.MaxLoginFailures {
+		return apperr.RateLimited.WithDetail("密码错误次数过多,请稍后再试或联系管理员重置密码。")
+	}
+	return apperr.AuthenticationRequired.WithDetail("手机号或密码不正确。")
+}
+
 func (s *Service) Login(ctx context.Context, input LoginInput) (SessionResponse, error) {
 	phone := secrets.NormalizePhone(input.Phone)
 	if !phonePattern.MatchString(phone) || input.Password == "" {
 		return SessionResponse{}, apperr.AuthenticationRequired.WithDetail("手机号或密码不正确。")
 	}
-	identity, err := s.store.IdentityByProviderSubject(ctx, ProviderPhone, s.cipher.LookupHash(phone))
+	lookupHash := s.cipher.LookupHash(phone)
+	// 先判断是否处于锁定窗口,避免对已知账号继续枚举密码。
+	if s.loginAttempts != nil {
+		failures, attemptErr := s.loginAttempts.Failures(ctx, s.loginAttemptKey(lookupHash))
+		if attemptErr != nil {
+			return SessionResponse{}, attemptErr
+		}
+		if failures >= auth.MaxLoginFailures {
+			return SessionResponse{}, apperr.RateLimited.WithDetail("密码错误次数过多,请稍后再试或联系管理员重置密码。")
+		}
+	}
+	identity, err := s.store.IdentityByProviderSubject(ctx, ProviderPhone, lookupHash)
 	if err != nil {
 		return SessionResponse{}, err
 	}
 	if identity.Status != StatusActive || identity.SecretHash == nil || !auth.VerifyPassword(*identity.SecretHash, input.Password) {
-		return SessionResponse{}, apperr.AuthenticationRequired.WithDetail("手机号或密码不正确。")
+		return SessionResponse{}, s.recordLoginFailure(ctx, lookupHash)
+	}
+	if s.loginAttempts != nil {
+		if clearErr := s.loginAttempts.Clear(ctx, s.loginAttemptKey(lookupHash)); clearErr != nil {
+			s.log.Warn("could not clear login failures", "error", clearErr)
+		}
 	}
 	user, err := s.store.UserByID(ctx, identity.UserID)
 	if err != nil {

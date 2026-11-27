@@ -58,6 +58,7 @@ type App struct {
 	Issuer               *auth.Issuer
 	Sessions             auth.SessionStore
 	Verifications        auth.VerificationStore
+	LoginAttempts        auth.LoginAttemptStore
 	Audit                *audit.Store
 	Inbox                *inbox.Store
 	Idempotency          *idempotency.Store
@@ -141,6 +142,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	case config.DriverMemory:
 		application.Sessions = auth.NewMemorySessionStore(time.Now)
 		application.Verifications = auth.NewMemoryVerificationStore(time.Now)
+		application.LoginAttempts = auth.NewMemoryLoginAttemptStore(time.Now)
 	default:
 		if connections.Redis == nil {
 			return nil, errors.New("redis cache driver requires a redis connection")
@@ -155,6 +157,11 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		}
 		application.Sessions = sessionStore
 		application.Verifications = verificationStore
+		loginAttempts, attemptsErr := auth.NewRedisLoginAttemptStore(connections.Redis)
+		if attemptsErr != nil {
+			return nil, errors.New("could not initialize the login attempt store")
+		}
+		application.LoginAttempts = loginAttempts
 	}
 
 	switch cfg.BrokerDriver {
@@ -252,6 +259,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Issuer:        issuer,
 		Sessions:      application.Sessions,
 		Verifications: application.Verifications,
+		LoginAttempts: application.LoginAttempts,
 		Mailer:        mailer,
 		SMSender:      iam.NewLogSMS(log),
 		Audit:         auditStore,
