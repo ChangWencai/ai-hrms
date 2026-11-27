@@ -37,6 +37,27 @@ func TestWorkerConfigurationUsesWorkerCredentialsAndAddress(t *testing.T) {
 	if cfg.HTTPAddress != "127.0.0.1:18081" {
 		t.Fatalf("HTTPAddress = %q, want worker health address", cfg.HTTPAddress)
 	}
+	// 未显式设置 HR_CONSUMER_ROLE 时,worker 进程必须默认为消费事件。
+	// 若沿用 API 默认值,进程会正常启动且探针就绪,却不消费任何事件。
+	if cfg.Runtime.ConsumerRole != "worker" {
+		t.Fatalf("ConsumerRole = %q, want worker", cfg.Runtime.ConsumerRole)
+	}
+}
+
+// TestAPIDefaultsToAPIConsumerRole 确保 API 进程默认不消费事件,避免与
+// worker 双重订阅造成重复消费。
+func TestAPIDefaultsToAPIConsumerRole(t *testing.T) {
+	setRequiredSecrets(t)
+	t.Setenv("HR_API_PASSWORD", "api-secret")
+	t.Setenv("REDIS_PASSWORD", "redis-secret")
+	t.Setenv("NATS_TOKEN", "nats-secret")
+	cfg, err := FromEnvironment(false)
+	if err != nil {
+		t.Fatalf("FromEnvironment(false) error = %v", err)
+	}
+	if cfg.Runtime.ConsumerRole != "api" {
+		t.Fatalf("ConsumerRole = %q, want api", cfg.Runtime.ConsumerRole)
+	}
 }
 
 func TestEmbeddedProfileNeedsNoInfrastructureCredentials(t *testing.T) {

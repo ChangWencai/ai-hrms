@@ -121,6 +121,18 @@ type Runtime struct {
 
 // FromEnvironment builds and validates configuration. Worker mode selects the
 // worker database account and health address.
+// defaultConsumerRole 决定未显式设置 HR_CONSUMER_ROLE 时的默认消费角色。
+//
+// worker 进程的语义就是消费事件:如果沿用 API 的默认值 api,
+// 进程会正常启动、/readyz 也会就绪,却完全不消费事件——容器编排下
+// 这种「看起来健康但什么都不做」的部署很难被发现。
+func defaultConsumerRole(worker bool) string {
+	if worker {
+		return "worker"
+	}
+	return "api"
+}
+
 func FromEnvironment(worker bool) (Config, error) {
 	user := value("HR_MYSQL_USER", "hr_api")
 	address := value("HR_HTTP_ADDR", "127.0.0.1:18080")
@@ -185,7 +197,7 @@ func FromEnvironment(worker bool) (Config, error) {
 	cfg.Runtime = Runtime{
 		OutboxInterval:    seconds("HR_OUTBOX_INTERVAL", 5),
 		RetentionInterval: seconds("HR_RETENTION_INTERVAL", 600),
-		ConsumerRole:      strings.ToLower(value("HR_CONSUMER_ROLE", "api")),
+		ConsumerRole:      strings.ToLower(value("HR_CONSUMER_ROLE", defaultConsumerRole(worker))),
 		RunBatchSize:      integer("HR_RUN_BATCH_SIZE", 20),
 	}
 	cfg.DevMailbox = boolean("HR_DEV_MAILBOX", false)
