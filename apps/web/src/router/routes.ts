@@ -47,6 +47,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'employee.lifecycle.read', title: '入转离办理', group: '组织人事', layout: 'enterprise' },
   },
   {
+    path: 'people/documents',
+    name: 'people-documents',
+    component: () => import('@/views/people/EmploymentDocumentsView.vue'),
+    meta: { capability: 'employee.contract.read', title: '员工材料', group: '员工', layout: 'enterprise' },
+  },
+  {
     path: 'people/cases/:caseId',
     name: 'people-case-detail',
     component: () => import('@/views/people/CaseDetailView.vue'),

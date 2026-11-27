@@ -1099,3 +1099,18 @@ export interface StatutoryProfile {
   validTo?: string
 }
 
+
+/** 员工材料(合同/证明) */
+export interface EmploymentDocument {
+  documentId: string
+  employmentId: string
+  fileObjectId: string
+  documentType: string
+  documentNo?: string
+  signedOn?: string
+  validFrom?: string
+  validTo?: string
+  status: string
+  expiringSoon: boolean
+}
+

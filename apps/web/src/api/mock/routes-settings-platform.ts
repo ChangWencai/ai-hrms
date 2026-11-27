@@ -477,3 +477,39 @@ define('GET', '/v1/tenants/:tenantId/payroll/statutory-profiles:effective', (ctx
   return ok(found)
 })
 
+
+define('GET', '/v1/tenants/:tenantId/employment-documents', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.contract.read')
+  const employmentId = ctx.query.get('employmentId') ?? ''
+  const items = (tenant.dataset.employmentDocuments ?? []).filter((item) => item.employmentId === employmentId)
+  return ok({ items })
+})
+
+define('GET', '/v1/tenants/:tenantId/employment-documents:expiring', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.contract.read')
+  const items = (tenant.dataset.employmentDocuments ?? []).filter((item) => item.expiringSoon)
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/employment-documents', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.contract.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const record = {
+    documentId: createEntityId('edoc'),
+    employmentId: String(body.employmentId ?? ''),
+    fileObjectId: String(body.fileObjectId ?? ''),
+    documentType: String(body.documentType ?? 'contract'),
+    documentNo: body.documentNo ? String(body.documentNo) : undefined,
+    signedOn: body.signedOn ? String(body.signedOn) : undefined,
+    validFrom: body.validFrom ? String(body.validFrom) : undefined,
+    validTo: body.validTo ? String(body.validTo) : undefined,
+    status: 'active',
+    expiringSoon: false,
+  }
+  tenant.dataset.employmentDocuments = [...(tenant.dataset.employmentDocuments ?? []), record]
+  return created(record)
+})
+

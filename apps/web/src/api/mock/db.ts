@@ -170,6 +170,7 @@ export interface TenantDataset {
   leaveTypeConfigs?: { leaveTypeId: string; code: string; name: string; unitCode: string; paid: boolean; status: string; createdAt: string; updatedAt: string }[]
   contributionRules?: { ruleId: string; regionCode: string; ruleCode: string; versionNo: number; parameters: unknown; effectiveFrom: string; status: string }[]
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
+  employmentDocuments?: { documentId: string; employmentId: string; fileObjectId: string; documentType: string; documentNo?: string; signedOn?: string; validFrom?: string; validTo?: string; status: string; expiringSoon: boolean }[]
   payStructures?: { structureId: string; code: string; name: string; versionNo: number; status: string; effectiveFrom?: string; createdAt: string }[]
   compensationRecords?: { compensationId: string; employmentId: string; structureId: string; components: unknown[]; currency: string; validFrom: string; status: string; createdAt: string }[]
   attendancePolicies?: { policyId: string; code: string; name: string; status: string; currentVersion?: Record<string, unknown>; versions?: Record<string, unknown>[] }[]
@@ -211,6 +212,8 @@ const HR_CAPABILITIES = [
   ...SELF_CAPABILITIES,
   'employee.profile.read',
   'employee.profile.read',
+  'employee.contract.read',
+  'employee.contract.write',
   'employee.profile.write',
   'employee.lifecycle.read',
   'employee.lifecycle.manage',

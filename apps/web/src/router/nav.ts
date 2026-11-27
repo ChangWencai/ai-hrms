@@ -13,6 +13,7 @@ export function enterpriseNav(tenantId: string): NavItem[] {
       children: [
         { label: '员工目录', to: base + '/people', capability: 'employee.profile.read' },
         { label: '入转离办理', to: base + '/people/cases', capability: 'employee.lifecycle.read' },
+        { label: '员工材料', to: base + '/people/documents', capability: 'employee.contract.read' },
         { label: '组织架构', to: base + '/org/departments', capability: 'org.department.read' },
         { label: '岗位', to: base + '/org/positions', capability: 'org.position.read' },
       ],

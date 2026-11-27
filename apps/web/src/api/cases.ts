@@ -1,6 +1,6 @@
 import { apiGet, apiPatch, apiPost, getCursorPage, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
-import type { CaseType, CursorPage, LifecycleCase } from './types'
+import type { CaseType, CursorPage, EmploymentDocument, LifecycleCase } from './types'
 
 const CASE_PATH: Record<CaseType, string> = {
   onboarding: 'onboarding-cases',
@@ -53,3 +53,35 @@ export function completeCase(tenantId: string, caseType: CaseType, caseId: strin
     { idempotencyKey: createIdempotencyKey() },
   )
 }
+
+/** 员工材料列表 */
+export function listEmploymentDocuments(
+  tenantId: string,
+  employmentId: string,
+): Promise<{ items: EmploymentDocument[] }> {
+  return apiGet<{ items: EmploymentDocument[] }>(
+    tenantPath(tenantId, '/employment-documents') + '?employmentId=' + encodeURIComponent(employmentId),
+  )
+}
+
+/** 即将到期的员工材料 */
+export function listExpiringEmploymentDocuments(tenantId: string): Promise<{ items: EmploymentDocument[] }> {
+  return apiGet<{ items: EmploymentDocument[] }>(tenantPath(tenantId, '/employment-documents:expiring'))
+}
+
+/** 归档员工材料 */
+export function attachEmploymentDocument(
+  tenantId: string,
+  body: {
+    employmentId: string
+    fileObjectId: string
+    documentType: string
+    documentNo?: string
+    signedOn?: string
+    validFrom?: string
+    validTo?: string
+  },
+): Promise<EmploymentDocument> {
+  return apiPost<EmploymentDocument>(tenantPath(tenantId, '/employment-documents'), body)
+}
+
