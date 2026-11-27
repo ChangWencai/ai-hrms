@@ -420,3 +420,50 @@ func (h *Handlers) ConfirmGoal(w http.ResponseWriter, r *http.Request) {
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
+
+// ---------------------------------------------------------------- interview notes
+
+type interviewNoteRequest struct {
+	InterviewedAt string `json:"interviewedAt"`
+	Summary       string `json:"summary"`
+	Agreements    string `json:"agreements"`
+	NextSteps     string `json:"nextSteps"`
+}
+
+// ListInterviewNotes handles GET /v1/tenants/{tenantId}/performance/reviews/{reviewId}/interview-notes.
+func (h *Handlers) ListInterviewNotes(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "performance.review.read") {
+		return
+	}
+	reviewID, ok := pathID(w, r, "reviewId", ids.PerfReview)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListInterviewNotes(r.Context(), reviewID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// AddInterviewNote handles POST /v1/tenants/{tenantId}/performance/reviews/{reviewId}/interview-notes.
+func (h *Handlers) AddInterviewNote(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "performance.review.write") {
+		return
+	}
+	reviewID, ok := pathID(w, r, "reviewId", ids.PerfReview)
+	if !ok {
+		return
+	}
+	body, ok := decodeBody[interviewNoteRequest](w, r)
+	if !ok {
+		return
+	}
+	items, err := h.service.AddInterviewNote(r.Context(), reviewID, InterviewNoteInput(body))
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, map[string]any{"items": items})
+}

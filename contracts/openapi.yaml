@@ -6120,6 +6120,99 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/performance/reviews/{reviewId}/interview-notes:
+    get:
+      tags: [performance]
+      summary: 查询绩效面谈记录
+      operationId: listPerformanceInterviewNotes
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: reviewId
+          in: path
+          required: true
+          description: 资源标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [performance]
+      summary: 追加绩效面谈记录
+      operationId: addPerformanceInterviewNote
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - name: reviewId
+          in: path
+          required: true
+          description: 资源标识
+          schema:
+            type: string
+            minLength: 1
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              properties:
+                interviewedAt:
+                  type: string
+                  description: 面谈日期 YYYY-MM-DD
+                summary:
+                  type: string
+                  description: 面谈小结
+                agreements:
+                  type: string
+                  description: 达成的共识
+                nextSteps:
+                  type: string
+                  description: 后续计划
+      responses:
+        "201":
+          description: 成功
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/tenants/{tenantId}/performance/goals/{goalId}:
     patch:
       tags: [performance]

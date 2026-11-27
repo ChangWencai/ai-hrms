@@ -966,6 +966,8 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/actions/submit", a.PerformanceHandlers.SubmitReview),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/actions/acknowledge", a.PerformanceHandlers.AcknowledgeReview),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/goals", a.PerformanceHandlers.AddGoal),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/performance/reviews/:reviewId/interview-notes", a.PerformanceHandlers.ListInterviewNotes),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/reviews/:reviewId/interview-notes", a.PerformanceHandlers.AddInterviewNote),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/performance/goals/:goalId", a.PerformanceHandlers.UpdateGoal),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/performance/goals/:goalId/actions/confirm", a.PerformanceHandlers.ConfirmGoal),
 

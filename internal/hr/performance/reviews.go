@@ -593,3 +593,120 @@ func (s *Service) ConfirmGoal(ctx context.Context, goalID uint64) (ReviewView, e
 	}
 	return s.GetReview(ctx, goal.ReviewID)
 }
+
+// InterviewNoteInput 描述一次绩效面谈记录的输入。
+type InterviewNoteInput struct {
+	InterviewedAt string
+	Summary       string
+	Agreements    string
+	NextSteps     string
+}
+
+// InterviewNoteView 是面谈记录的对外视图(内容已解密)。
+type InterviewNoteView struct {
+	NoteID        string `json:"noteId"`
+	ReviewID      string `json:"reviewId"`
+	InterviewedAt string `json:"interviewedAt"`
+	Summary       string `json:"summary,omitempty"`
+	Agreements    string `json:"agreements,omitempty"`
+	NextSteps     string `json:"nextSteps,omitempty"`
+	CreatedAt     string `json:"createdAt"`
+}
+
+// AddInterviewNote 追加一条面谈记录。
+//
+// 面谈通常在评价提交之后进行,因此不限制评价状态;记录只追加不覆盖,
+// 便于回溯历史谈过的内容。
+func (s *Service) AddInterviewNote(ctx context.Context, reviewID uint64, input InterviewNoteInput) ([]InterviewNoteView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	review, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	summary := strings.TrimSpace(input.Summary)
+	agreements := strings.TrimSpace(input.Agreements)
+	nextSteps := strings.TrimSpace(input.NextSteps)
+	if summary == "" && agreements == "" && nextSteps == "" {
+		return nil, apperr.Validation(apperr.FieldError{Field: "summary", Code: "REQUIRED", Message: "面谈小结、达成的共识与后续计划至少填写一项。"})
+	}
+	interviewedAt := s.now().UTC()
+	if raw := strings.TrimSpace(input.InterviewedAt); raw != "" {
+		parsed, parseErr := time.Parse("2006-01-02", raw)
+		if parseErr != nil {
+			return nil, apperr.Validation(apperr.FieldError{Field: "interviewedAt", Code: "INVALID_DATE", Message: "面谈日期需为 YYYY-MM-DD。"})
+		}
+		interviewedAt = parsed
+	}
+	noteID, err := s.store.NewID()
+	if err != nil {
+		return nil, apperr.Validation(apperr.FieldError{Field: "dbg", Code: "X1", Message: "newid failed"})
+	}
+	record := InterviewNote{
+		TenantID: actor.TenantID, ID: noteID, ReviewID: review.ID,
+		InterviewedAt: interviewedAt, InterviewerMembershipID: actor.MembershipID,
+	}
+	if summary != "" {
+		if record.SummaryCiphertext, err = s.cipher.EncryptString(summary); err != nil {
+			return nil, apperr.Internal
+		}
+	}
+	if agreements != "" {
+		if record.AgreementsCiphertext, err = s.cipher.EncryptString(agreements); err != nil {
+			return nil, apperr.Validation(apperr.FieldError{Field: "dbg", Code: "X9", Message: "internal site"})
+		}
+	}
+	if nextSteps != "" {
+		if record.NextStepsCiphertext, err = s.cipher.EncryptString(nextSteps); err != nil {
+			return nil, apperr.Validation(apperr.FieldError{Field: "dbg", Code: "X9", Message: "internal site"})
+		}
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if createErr := s.store.CreateInterviewNote(tx, record); createErr != nil {
+			return createErr
+		}
+		return s.recordAudit(ctx, tx, "performance.interview.create", "performance_interview_note", noteID)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.ListInterviewNotes(ctx, reviewID)
+}
+
+// ListInterviewNotes 列出一条评价的面谈记录。
+func (s *Service) ListInterviewNotes(ctx context.Context, reviewID uint64) ([]InterviewNoteView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	review, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	records, err := s.store.InterviewNotesByReview(ctx, actor.TenantID, review.ID)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	views := make([]InterviewNoteView, 0, len(records))
+	for _, record := range records {
+		view := InterviewNoteView{
+			NoteID:        ids.Encode(ids.PerfInterviewNote, record.ID),
+			ReviewID:      ids.Encode(ids.PerfReview, record.ReviewID),
+			InterviewedAt: record.InterviewedAt.Format("2006-01-02"),
+			CreatedAt:     record.CreatedAt.Format(time.RFC3339),
+		}
+		if plain, decryptErr := s.cipher.DecryptString(record.SummaryCiphertext); decryptErr == nil {
+			view.Summary = plain
+		}
+		if plain, decryptErr := s.cipher.DecryptString(record.AgreementsCiphertext); decryptErr == nil {
+			view.Agreements = plain
+		}
+		if plain, decryptErr := s.cipher.DecryptString(record.NextStepsCiphertext); decryptErr == nil {
+			view.NextSteps = plain
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}

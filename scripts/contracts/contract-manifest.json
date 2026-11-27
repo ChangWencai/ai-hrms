@@ -14,9 +14,9 @@
     ]
   },
   "counts": {
-    "routesTotal": 218,
+    "routesTotal": 220,
     "routesFromTable": 129,
-    "routesFromProse": 89,
+    "routesFromProse": 91,
     "events": 23,
     "protoServices": 4,
     "protoMethods": 11,
@@ -1880,6 +1880,34 @@
       "source": "prose",
       "domain": "其他",
       "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/performance/reviews/{reviewId}/interview-notes",
+      "operationId": "listPerformanceInterviewNotes",
+      "tag": "performance",
+      "summary": "查询绩效面谈记录",
+      "source": "prose",
+      "domain": "绩效",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
+      "path": "/v1/tenants/{tenantId}/performance/reviews/{reviewId}/interview-notes",
+      "operationId": "addPerformanceInterviewNote",
+      "tag": "performance",
+      "summary": "追加绩效面谈记录",
+      "source": "prose",
+      "domain": "绩效",
+      "idempotency": false,
       "ifMatch": false,
       "successStatuses": [
         201

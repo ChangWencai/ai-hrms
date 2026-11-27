@@ -194,3 +194,59 @@ func TestPerformanceValidation(t *testing.T) {
 		t.Fatalf("draft cycle review error = %v", err)
 	}
 }
+
+// TestInterviewNotesAppendAndList 验证面谈记录只追加不覆盖,且内容解密可读。
+func TestInterviewNotesAppendAndList(t *testing.T) {
+	service, ctx := newTestService(t)
+	cycle, err := service.CreateCycle(ctx, CreateCycleInput{
+		Code: "2027Q1", Name: "2027 一季度", CycleType: "quarterly",
+		StartsOn: "2027-01-01", EndsOn: "2027-03-31",
+	})
+	if err != nil {
+		t.Fatalf("create cycle: %v", err)
+	}
+	cycleID, _ := ids.Decode(ids.PerfCycle, cycle.CycleID)
+	if _, err := service.OpenCycle(ctx, cycleID); err != nil {
+		t.Fatalf("open cycle: %v", err)
+	}
+	template, err := service.CreateTemplate(ctx, CreateTemplateInput{
+		Code: "eng2", Name: "工程岗评价表",
+		Sections: []SectionView{{Code: "delivery", Title: "交付质量", SectionType: "rating"}},
+	})
+	if err != nil {
+		t.Fatalf("create template: %v", err)
+	}
+	templateID, _ := ids.Decode(ids.PerfTemplate, template.TemplateID)
+	review, err := service.CreateReview(ctx, CreateReviewInput{
+		CycleID: cycleID, TemplateID: templateID, SubjectEmploymentID: testEmploymentID, ReviewType: ReviewSelf,
+	})
+	if err != nil {
+		t.Fatalf("create review: %v", err)
+	}
+	reviewID, _ := ids.Decode(ids.PerfReview, review.ReviewID)
+
+	notes, err := service.AddInterviewNote(ctx, reviewID, InterviewNoteInput{
+		InterviewedAt: "2027-03-20", Summary: "本季度交付稳定", Agreements: "下季度承担模块负责人", NextSteps: "补充技术分享",
+	})
+	if err != nil {
+		t.Fatalf("add note: %v", err)
+	}
+	if len(notes) != 1 || notes[0].Summary != "本季度交付稳定" {
+		t.Fatalf("notes = %+v", notes)
+	}
+	if notes[0].Agreements != "下季度承担模块负责人" || notes[0].NextSteps != "补充技术分享" {
+		t.Fatalf("note details = %+v", notes[0])
+	}
+	// 再追加一条,历史应保留两条。
+	notes, err = service.AddInterviewNote(ctx, reviewID, InterviewNoteInput{Summary: "复谈:确认调整目标"})
+	if err != nil {
+		t.Fatalf("add second note: %v", err)
+	}
+	if len(notes) != 2 {
+		t.Fatalf("notes = %d, want 2(保留历史)", len(notes))
+	}
+	// 内容全空应被拒绝。
+	if _, err := service.AddInterviewNote(ctx, reviewID, InterviewNoteInput{InterviewedAt: "2027-03-21"}); err == nil {
+		t.Fatal("空面谈记录应被拒绝")
+	}
+}

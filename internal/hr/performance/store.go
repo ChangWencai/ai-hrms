@@ -337,3 +337,22 @@ func (s *Store) GoalByID(ctx context.Context, tenantID, id uint64) (Goal, error)
 	}
 	return record, nil
 }
+
+// CreateInterviewNote appends one interview record.
+func (s *Store) CreateInterviewNote(tx *gorm.DB, record InterviewNote) error {
+	if err := s.conn(tx).Create(&record).Error; err != nil {
+		return errors.New("could not create performance interview note")
+	}
+	return nil
+}
+
+// InterviewNotesByReview lists notes of one review, newest first.
+func (s *Store) InterviewNotesByReview(ctx context.Context, tenantID, reviewID uint64) ([]InterviewNote, error) {
+	var records []InterviewNote
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND review_id = ?", tenantID, reviewID).
+		Order("interviewed_at DESC, id DESC").Find(&records).Error; err != nil {
+		return nil, errors.New("could not list performance interview notes")
+	}
+	return records, nil
+}

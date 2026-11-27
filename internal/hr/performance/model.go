@@ -145,6 +145,25 @@ type Goal struct {
 func (Goal) TableName() string { return "performance_goals" }
 
 // Models returns the performance models for the embedded development schema.
+// InterviewNote 是一次绩效面谈记录。
+//
+// 一次评价可以有多条面谈(例如初谈与复谈),记录只追加不覆盖,
+// 因此任何时刻都能回溯谈过的内容与达成的共识。
+type InterviewNote struct {
+	TenantID                uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	ID                      uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
+	ReviewID                uint64    `gorm:"column:review_id;not null"`
+	InterviewedAt           time.Time `gorm:"column:interviewed_at;type:date;not null"`
+	InterviewerMembershipID uint64    `gorm:"column:interviewer_membership_id;not null"`
+	SummaryCiphertext       []byte    `gorm:"column:summary_ciphertext;type:varbinary(4096)"`
+	AgreementsCiphertext    []byte    `gorm:"column:agreements_ciphertext;type:varbinary(4096)"`
+	NextStepsCiphertext     []byte    `gorm:"column:next_steps_ciphertext;type:varbinary(4096)"`
+	CreatedAt               time.Time `gorm:"column:created_at;autoCreateTime"`
+}
+
+// TableName binds the model to the baseline table.
+func (InterviewNote) TableName() string { return "performance_interview_notes" }
+
 func Models() []any {
-	return []any{&Cycle{}, &Template{}, &TemplateSection{}, &Review{}, &Rating{}, &Goal{}}
+	return []any{&Cycle{}, &Template{}, &TemplateSection{}, &Review{}, &Rating{}, &Goal{}, &InterviewNote{}}
 }

@@ -86,6 +86,7 @@ const (
 	PerfSection              = "psec_"
 	PerfReview               = "prev_"
 	PerfGoal                 = "pgoal_"
+	PerfInterviewNote        = "pnote_"
 	TrainingCourse           = "trn_"
 	TrainingSession          = "trs_"
 	Enrollment               = "tre_"
