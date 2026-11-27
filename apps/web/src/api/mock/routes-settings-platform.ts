@@ -627,3 +627,52 @@ define('POST', '/v1/tenants/:tenantId/employments/:employmentId/assignments', (c
   })
 })
 
+
+define('GET', '/v1/tenants/:tenantId/shifts', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.policy.read')
+  return ok({ items: tenant.dataset.shifts ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/shifts', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.policy.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const record = {
+    shiftId: createEntityId('sh'),
+    code: String(body.code ?? ''),
+    name: String(body.name ?? ''),
+    startLocalTime: String(body.startLocalTime ?? '09:00'),
+    endLocalTime: String(body.endLocalTime ?? '18:00'),
+    crossesMidnight: false,
+    breakMinutes: Number(body.breakMinutes ?? 0),
+    timezone: String(body.timezone ?? 'Asia/Shanghai'),
+    status: 'active',
+    workMinutes: 480,
+  }
+  tenant.dataset.shifts = [...(tenant.dataset.shifts ?? []), record]
+  return created(record)
+})
+
+define('GET', '/v1/tenants/:tenantId/shift-schedules', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.policy.read')
+  return ok({ items: tenant.dataset.shiftSchedules ?? [] })
+})
+
+define('POST', '/v1/tenants/:tenantId/shift-schedules', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.policy.write')
+  const body = (ctx.body ?? {}) as Record<string, unknown>
+  const items = ((body.employmentIds as string[]) ?? []).map((employmentId) => ({
+    scheduleId: createEntityId('sch'),
+    employmentId,
+    shiftId: String(body.shiftId ?? ''),
+    workDate: String(body.fromDate ?? ''),
+    slot: 'primary',
+    status: 'assigned',
+  }))
+  tenant.dataset.shiftSchedules = [...(tenant.dataset.shiftSchedules ?? []), ...items]
+  return created({ items })
+})
+

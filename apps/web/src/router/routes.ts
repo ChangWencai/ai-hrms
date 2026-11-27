@@ -89,6 +89,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'attendance.record.read', title: '考勤结果', group: '假勤', layout: 'enterprise' },
   },
   {
+    path: 'attendance/schedules',
+    name: 'attendance-schedules',
+    component: () => import('@/views/attendance/ScheduleView.vue'),
+    meta: { capability: 'attendance.policy.read', title: '排班管理', group: '假勤', layout: 'enterprise' },
+  },
+  {
     path: 'attendance/requests',
     name: 'attendance-requests',
     component: () => import('@/views/attendance/AttendanceView.vue'),
