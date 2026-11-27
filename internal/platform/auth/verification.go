@@ -26,6 +26,7 @@ type MemoryVerificationStore struct {
 type memoryCode struct {
 	hash      string
 	expiresAt time.Time
+	attempts  int
 }
 
 // NewMemoryVerificationStore builds an in-memory verification store.
@@ -59,8 +60,19 @@ func (s *MemoryVerificationStore) ConsumeCode(_ context.Context, key, codeHash s
 		delete(s.entries, key)
 		return false, nil
 	}
-	delete(s.entries, key)
-	return entry.hash == codeHash, nil
+	if entry.hash == codeHash {
+		delete(s.entries, key)
+		return true, nil
+	}
+	// 与 Redis 实现保持一致:错误尝试累加计数,达到上限后作废验证码,
+	// 避免六位验证码被逐个枚举。
+	entry.attempts++
+	if entry.attempts >= maxVerificationAttempts {
+		delete(s.entries, key)
+		return false, nil
+	}
+	s.entries[key] = entry
+	return false, nil
 }
 
 // RedisVerificationStore stores one-time codes in Redis.

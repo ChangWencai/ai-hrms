@@ -136,11 +136,27 @@ func (s *RedisSessionStore) Delete(ctx context.Context, tokenHash string) error 
 
 // ConsumeVerificationCode removes a one-time code when it matches. It returns
 // true when the code was valid and consumed exactly once.
+// maxVerificationAttempts 限制单个验证码的校验次数。
+//
+// 没有这个上限时,六位验证码可以被逐个枚举:错误尝试不会消耗验证码,
+// 攻击者只要持续请求就能覆盖全部 100 万种组合。超过上限后验证码直接作废,
+// 必须重新申请。
+const maxVerificationAttempts = 5
+
+// ConsumeVerificationCode atomically validates and removes a matching code.
+//
+// 校验与计数在同一段 Lua 中完成,避免并发下计数丢失:
+// 命中即删除验证码并返回 1;未命中则把尝试次数加一,
+// 达到上限时删除验证码(CONSUMED)并返回 -1,让调用方拒绝该验证码。
 func ConsumeVerificationCode(client redis.UniversalClient, key, codeHash string) (bool, error) {
 	const script = "local value = redis.call('GET', KEYS[1]); " +
+		"if value == false then return 0 end; " +
 		"if value == ARGV[1] then redis.call('DEL', KEYS[1]); return 1 end; " +
+		"local attempts = redis.call('INCR', KEYS[1] .. ':attempts'); " +
+		"if attempts == 1 then redis.call('PEXPIRE', KEYS[1] .. ':attempts', ARGV[2]) end; " +
+		"if attempts >= tonumber(ARGV[3]) then redis.call('DEL', KEYS[1]); return -1 end; " +
 		"return 0"
-	result, err := client.Eval(context.Background(), script, []string{key}, codeHash).Int()
+	result, err := client.Eval(context.Background(), script, []string{key}, codeHash, int64(10*time.Minute/time.Millisecond), maxVerificationAttempts).Int()
 	if err != nil {
 		return false, errors.New("could not consume verification code")
 	}
