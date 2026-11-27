@@ -679,6 +679,10 @@ func (h *Handlers) ListAuditEvents(w http.ResponseWriter, r *http.Request) {
 		}
 		filter.ActorMembershipID = decoded
 	}
+	if filter.From != nil && filter.To != nil && filter.From.After(*filter.To) {
+		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("from 不能晚于 to。"))
+		return
+	}
 	pageSize, cursor, err := httpx.PageParams(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)

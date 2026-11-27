@@ -50,16 +50,30 @@ func (s *Service) ListPunches(ctx context.Context, employmentID uint64, from, to
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
-	query := s.store.DB().WithContext(ctx).Where("tenant_id = ? AND employment_id = ?", actor.TenantID, employmentID)
+	var fromDay, toDay time.Time
 	if from != "" {
-		if parsed, parseErr := time.Parse("2006-01-02", from); parseErr == nil {
-			query = query.Where("punched_at_utc >= ?", parsed.UTC())
+		parsed, parseErr := time.Parse("2006-01-02", from)
+		if parseErr != nil {
+			return nil, apperr.Validation(apperr.FieldError{Field: "from", Code: "INVALID_DATE", Message: "from 需为 YYYY-MM-DD 日期。"})
 		}
+		fromDay = parsed
 	}
 	if to != "" {
-		if parsed, parseErr := time.Parse("2006-01-02", to); parseErr == nil {
-			query = query.Where("punched_at_utc < ?", parsed.AddDate(0, 0, 1).UTC())
+		parsed, parseErr := time.Parse("2006-01-02", to)
+		if parseErr != nil {
+			return nil, apperr.Validation(apperr.FieldError{Field: "to", Code: "INVALID_DATE", Message: "to 需为 YYYY-MM-DD 日期。"})
 		}
+		toDay = parsed
+	}
+	if !fromDay.IsZero() && !toDay.IsZero() && fromDay.After(toDay) {
+		return nil, apperr.Validation(apperr.FieldError{Field: "from", Code: "INVALID_RANGE", Message: "开始日期不能晚于结束日期。"})
+	}
+	query := s.store.DB().WithContext(ctx).Where("tenant_id = ? AND employment_id = ?", actor.TenantID, employmentID)
+	if !fromDay.IsZero() {
+		query = query.Where("punched_at_utc >= ?", fromDay.UTC())
+	}
+	if !toDay.IsZero() {
+		query = query.Where("punched_at_utc < ?", toDay.AddDate(0, 0, 1).UTC())
 	}
 	var records []Punch
 	if err := query.Order("punched_at_utc DESC").Limit(limit).Find(&records).Error; err != nil {
