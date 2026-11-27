@@ -38,7 +38,7 @@ const employeeId = computed(() => {
   const value = route.params.employeeId
   return typeof value === 'string' ? value : ''
 })
-const canWrite = computed(() => session.can('people.employee.write'))
+const canWrite = computed(() => session.can('employee.profile.write'))
 const multiEmployment = computed(() => (profile.value?.employments.length ?? 0) > 1)
 
 async function load(): Promise<void> {

@@ -621,7 +621,7 @@ function buildProfile(
 
 define('GET', '/v1/tenants/:tenantId/employees', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'people.directory.read')
+  requireCapability(tenant, 'employee.profile.read')
   const keyword = (ctx.query.get('keyword') ?? '').trim()
   const departmentId = ctx.query.get('departmentId')
   const status = ctx.query.get('status')
@@ -645,13 +645,13 @@ define('GET', '/v1/tenants/:tenantId/employees/self', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/employees/:employeeId', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'people.employee.read')
+  requireCapability(tenant, 'employee.profile.read')
   return ok(buildProfile(ctx, tenant, ctx.params.employeeId, ctx.query.get('employmentId')))
 })
 
 define('PATCH', '/v1/tenants/:tenantId/employees/:employeeId', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'people.employee.write')
+  requireCapability(tenant, 'employee.profile.write')
   const employee = tenant.dataset.employees.find((item) => item.employeeId === ctx.params.employeeId)
   if (!employee) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
   requireIfMatch(ctx, employee.version)

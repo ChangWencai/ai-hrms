@@ -10,6 +10,7 @@ const CATALOG: AnalyticsMetricDefinition[] = [
   { code: 'workforce.new_hires', name: '入职人数', description: '期间内入职人数，按月拆分', unit: '人', dimension: 'month', source: 'employments', permission: 'analytics.metric.read' },
   { code: 'workforce.exits', name: '离职人数', description: '期间内离职人数，按月拆分', unit: '人', dimension: 'month', source: 'employments', permission: 'analytics.metric.read' },
   { code: 'attendance.leave_days', name: '请假时长', description: '期间内请假折算天数，按假期类型拆分', unit: '天', dimension: 'leave_type', source: 'leave_applications', permission: 'analytics.metric.read' },
+  { code: 'ai.tokens', name: 'AI Token 用量', description: '期间内模型调用消耗的输入与输出 Token，按日拆分', unit: 'Token', dimension: 'day', source: 'ai_usage_records', permission: 'analytics.metric.read' },
   { code: 'attendance.pending_leave', name: '待审批请假', description: '期间内仍待审批的请假申请数', unit: '件', dimension: 'none', source: 'leave_applications', permission: 'analytics.metric.read' },
 ]
 
@@ -81,6 +82,15 @@ define('POST', '/v1/tenants/:tenantId/analytics/queries', (ctx) => {
       }))
       const total = points.reduce((sum, item) => sum + Number(item.value), 0).toFixed(2)
       results.push({ code, name: definition.name, unit: '天', dimension: 'leave_type', total, points, calculatedFrom: '企业实时业务数据', caliber: 'leave_applications' })
+    } else if (code === 'ai.tokens') {
+      const usage = dataset.aiUsage ?? []
+      const byDay = new Map<string, number>()
+      for (const record of usage) {
+        const day = String(record.occurredAt ?? '').slice(0, 10)
+        if (!day) continue
+        byDay.set(day, (byDay.get(day) ?? 0) + (record.inputTokens ?? 0) + (record.outputTokens ?? 0))
+      }
+      results.push(monthMetric('ai.tokens', definition.name, byDay, definition.unit))
     } else if (code === 'attendance.pending_leave') {
       const pending = dataset.leaveApplications.filter((item) => ['submitted', 'pending_approval'].includes(item.status)).length
       results.push({

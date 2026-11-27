@@ -122,7 +122,7 @@ async function sendFeedback(messageId: string, rating: number): Promise<void> {
 }
 
 onMounted(async () => {
-  if (!session.can('ai.chat.use')) {
+  if (!session.can('ai.use')) {
     await router.replace(enterpriseLanding(session, tenantId.value))
     return
   }

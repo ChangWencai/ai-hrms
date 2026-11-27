@@ -18,7 +18,7 @@ const workflow = useWorkflowStore()
 const recent = ref<LeaveApplication[]>([])
 
 const tenantId = computed(() => session.tenantId ?? '')
-const canApprove = computed(() => session.can('workflow.task.act'))
+const canApprove = computed(() => session.can('workflow.task.read'))
 
 const entries = computed(() => {
   const items = [
@@ -41,7 +41,7 @@ async function loadRecent(): Promise<void> {
 }
 
 onMounted(async () => {
-  if (session.can('workflow.task.act')) await workflow.loadPending(tenantId.value)
+  if (session.can('workflow.task.read')) await workflow.loadPending(tenantId.value)
   await loadRecent()
 })
 

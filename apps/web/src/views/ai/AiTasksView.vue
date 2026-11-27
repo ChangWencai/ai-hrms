@@ -64,7 +64,7 @@ async function openRun(run: AiRunSummary): Promise<void> {
 }
 
 onMounted(() => {
-  if (!session.can('ai.chat.use')) return
+  if (!session.can('ai.use')) return
   void load()
 })
 </script>

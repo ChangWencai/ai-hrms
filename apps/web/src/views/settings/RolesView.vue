@@ -34,7 +34,7 @@ const tenantId = computed(() => {
   return typeof value === 'string' ? value : ''
 })
 const selectedRole = computed(() => roles.value.find((item) => item.roleId === selectedRoleId.value) ?? null)
-const canEdit = computed(() => session.can('settings.role.manage') && selectedRole.value?.system === false)
+const canEdit = computed(() => session.can('tenant.role.write') && selectedRole.value?.system === false)
 
 const groupedCatalog = computed(() => {
   const groups = new Map<string, PermissionCatalogItem[]>()

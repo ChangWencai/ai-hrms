@@ -10,6 +10,7 @@ import type {
   AiRunEvent,
   AiEvaluationRun,
   GuardrailEvent,
+  ToolInvocation,
   AiRunSummary,
   CreateRunRequest,
   CreateRunResponse,
@@ -188,4 +189,15 @@ export function runEvaluation(
   return apiPost<AiEvaluationRun>(tenantPath(tenantId, '/ai/evaluations:run'), body, {
     idempotencyKey: createIdempotencyKey(),
   })
+}
+
+/** AI 工具调用记录（需要 ai.audit.read） */
+export function listToolInvocations(
+  tenantId: string,
+  status?: string,
+  limit = 50,
+): Promise<{ items: ToolInvocation[] }> {
+  const query = new URLSearchParams({ limit: String(limit) })
+  if (status) query.set('status', status)
+  return apiGet<{ items: ToolInvocation[] }>(tenantPath(tenantId, '/ai/tool-invocations') + '?' + query.toString())
 }

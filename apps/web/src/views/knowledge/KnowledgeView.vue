@@ -40,7 +40,7 @@ const tenantId = computed(() => {
   const value = route.params.tenantId
   return typeof value === 'string' ? value : ''
 })
-const canManage = computed(() => session.can('knowledge.document.manage'))
+const canManage = computed(() => session.can('knowledge.document.write'))
 
 const list = useCursorList<KnowledgeDocument>({
   pageSize: 20,

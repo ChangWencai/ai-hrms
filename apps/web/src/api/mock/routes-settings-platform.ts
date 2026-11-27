@@ -24,13 +24,13 @@ import {
 
 define('GET', '/v1/tenants/:tenantId/members', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.member.manage')
+  requireCapability(tenant, 'tenant.member.write')
   return ok({ items: tenant.dataset.members })
 })
 
 define('POST', '/v1/tenants/:tenantId/invitations', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.member.manage')
+  requireCapability(tenant, 'tenant.member.write')
   requireIdempotency(ctx)
   const body = bodyOf<{ email?: string; roleId?: string; employeeId?: string | null; displayName?: string }>(ctx)
   const email = requireString(body.email, 'email')
@@ -55,7 +55,7 @@ define('POST', '/v1/tenants/:tenantId/invitations', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/permissions', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   return ok({ items: ctx.db.permissionCatalog })
 })
 
@@ -67,13 +67,13 @@ function findRole(dataset: TenantDataset, roleId: string): Role {
 
 define('GET', '/v1/tenants/:tenantId/roles', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   return ok({ items: tenant.dataset.roles })
 })
 
 define('POST', '/v1/tenants/:tenantId/roles', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   requireIdempotency(ctx)
   const body = bodyOf<{ code?: string; name?: string; description?: string; permissionCodes?: string[] }>(ctx)
   const role: Role = {
@@ -92,7 +92,7 @@ define('POST', '/v1/tenants/:tenantId/roles', (ctx) => {
 
 define('PATCH', '/v1/tenants/:tenantId/roles/:roleId', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   const role = findRole(tenant.dataset, ctx.params.roleId)
   if (role.system) throw new MockProblem(409, 'SYSTEM_ROLE_IMMUTABLE', '系统角色的固定信息不可修改。')
   requireIfMatch(ctx, role.version)
@@ -105,7 +105,7 @@ define('PATCH', '/v1/tenants/:tenantId/roles/:roleId', (ctx) => {
 
 define('PUT', '/v1/tenants/:tenantId/roles/:roleId/permissions', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   const role = findRole(tenant.dataset, ctx.params.roleId)
   if (role.system) throw new MockProblem(409, 'SYSTEM_ROLE_IMMUTABLE', '系统角色的固定权限不可改写。')
   const body = bodyOf<{ permissionCodes?: string[] }>(ctx)
@@ -119,7 +119,7 @@ define('PUT', '/v1/tenants/:tenantId/roles/:roleId/permissions', (ctx) => {
 
 define('PUT', '/v1/tenants/:tenantId/memberships/:membershipId/roles', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   const member = tenant.dataset.members.find((item) => item.membershipId === ctx.params.membershipId)
   if (!member) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此记录。')
   const body = bodyOf<{ roleIds?: string[] }>(ctx)
@@ -154,14 +154,14 @@ const DEFAULT_DATA_SCOPES: DataScopeRule[] = [
 
 define('GET', '/v1/tenants/:tenantId/roles/:roleId/data-scopes', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   findRole(tenant.dataset, ctx.params.roleId)
   return ok({ items: DEFAULT_DATA_SCOPES })
 })
 
 define('PUT', '/v1/tenants/:tenantId/roles/:roleId/data-scopes', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.role.manage')
+  requireCapability(tenant, 'tenant.role.write')
   const role = findRole(tenant.dataset, ctx.params.roleId)
   const body = bodyOf<{ items?: DataScopeRule[] }>(ctx)
   if (!Array.isArray(body.items)) {
@@ -179,13 +179,13 @@ define('PUT', '/v1/tenants/:tenantId/roles/:roleId/data-scopes', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/settings/ai', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.ai.manage')
+  requireCapability(tenant, 'tenant.ai_config.write')
   return ok(tenant.dataset.aiSettings)
 })
 
 define('PATCH', '/v1/tenants/:tenantId/settings/ai', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'settings.ai.manage')
+  requireCapability(tenant, 'tenant.ai_config.write')
   const settings = tenant.dataset.aiSettings
   requireIfMatch(ctx, settings.version)
   const body = bodyOf<Partial<AiTenantSettings>>(ctx)
@@ -199,7 +199,7 @@ define('PATCH', '/v1/tenants/:tenantId/settings/ai', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/audit/events', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'audit.ai.read')
+  requireCapability(tenant, 'ai.audit.read')
   const from = ctx.query.get('from')
   const to = ctx.query.get('to')
   const actionCode = ctx.query.get('actionCode')

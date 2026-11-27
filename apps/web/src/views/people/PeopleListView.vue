@@ -89,7 +89,7 @@ onMounted(async () => {
   <div class="page">
     <PageHeader title="员工目录" description="目录按用工关系列出工号、法人主体、部门与岗位；同一自然人多行时标明姓名相同。">
       <template #actions>
-        <el-button v-if="session.can('people.case.read')" @click="router.push('/t/' + tenantId + '/people/cases')">入转离办理</el-button>
+        <el-button v-if="session.can('employee.lifecycle.read')" @click="router.push('/t/' + tenantId + '/people/cases')">入转离办理</el-button>
       </template>
     </PageHeader>
 

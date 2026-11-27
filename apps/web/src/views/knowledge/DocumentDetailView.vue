@@ -27,7 +27,7 @@ const documentId = computed(() => {
   const value = route.params.documentId
   return typeof value === 'string' ? value : ''
 })
-const canManage = computed(() => session.can('knowledge.document.manage'))
+const canManage = computed(() => session.can('knowledge.document.write'))
 
 async function load(): Promise<void> {
   loading.value = true

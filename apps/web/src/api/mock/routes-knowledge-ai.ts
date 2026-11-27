@@ -63,7 +63,7 @@ define('GET', '/v1/tenants/:tenantId/knowledge/documents', (ctx) => {
 
 define('POST', '/v1/tenants/:tenantId/knowledge/documents:upload', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'knowledge.document.manage')
+  requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
   const body = bodyOf<{
     knowledgeBaseId?: string
@@ -113,7 +113,7 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents:upload', (ctx) => {
 
 define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/finalize', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'knowledge.document.manage')
+  requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
   const document = findDocument(tenant.dataset, ctx.params.documentId)
   const body = bodyOf<{ contentSha256?: string; mimeType?: string; size?: number }>(ctx)
@@ -131,7 +131,7 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/fi
 
 define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId:retry', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'knowledge.document.manage')
+  requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
   const document = findDocument(tenant.dataset, ctx.params.documentId)
   if (document.status !== 'failed') {
@@ -147,7 +147,7 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId:retry', (c
 
 define('PUT', '/v1/tenants/:tenantId/knowledge/documents/:documentId/acl', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'knowledge.document.manage')
+  requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
   const document = findDocument(tenant.dataset, ctx.params.documentId)
   const body = bodyOf<{ subjectType?: string; subjectIds?: string[] }>(ctx)
@@ -218,14 +218,14 @@ function conversationById(dataset: TenantDataset, conversationId: string): AiCon
 
 define('GET', '/v1/tenants/:tenantId/ai/conversations', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   const items = tenant.dataset.conversations.slice().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
   return ok({ items })
 })
 
 define('POST', '/v1/tenants/:tenantId/ai/conversations', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   requireIdempotency(ctx)
   const conversation: AiConversation = {
     conversationId: createEntityId('conv'),
@@ -240,7 +240,7 @@ define('POST', '/v1/tenants/:tenantId/ai/conversations', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/ai/conversations/:conversationId/messages', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   conversationById(tenant.dataset, ctx.params.conversationId)
   const items = tenant.dataset.messages.get(ctx.params.conversationId) ?? []
   return ok({ items, page: { pageSize: items.length, nextCursor: null } })
@@ -411,7 +411,7 @@ function genericScriptEvents(): AiRunEvent[] {
 
 define('GET', '/v1/tenants/:tenantId/ai/runs', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   const status = ctx.query.get('status')
   const conversationId = ctx.query.get('conversationId')
   let runs = [...tenant.dataset.runs.values()].map((mock) => mock.run)
@@ -432,7 +432,7 @@ define('GET', '/v1/tenants/:tenantId/ai/runs', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/ai/runs/:runId', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   const mock = tenant.dataset.runs.get(ctx.params.runId)
   if (!mock) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此 Run。')
   return ok(mock.run)
@@ -440,7 +440,7 @@ define('GET', '/v1/tenants/:tenantId/ai/runs/:runId', (ctx) => {
 
 define('GET', '/v1/tenants/:tenantId/ai/runs/:runId/events', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   const mock = tenant.dataset.runs.get(ctx.params.runId)
   if (!mock) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此 Run。')
   return ok({ items: mock.events })
@@ -448,7 +448,7 @@ define('GET', '/v1/tenants/:tenantId/ai/runs/:runId/events', (ctx) => {
 
 define('POST', '/v1/tenants/:tenantId/ai/conversations/:conversationId/runs', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   requireIdempotency(ctx)
   const conversation = conversationById(tenant.dataset, ctx.params.conversationId)
   const body = bodyOf<{ message?: string }>(ctx)
@@ -507,7 +507,7 @@ define('POST', '/v1/tenants/:tenantId/ai/conversations/:conversationId/runs', (c
 
 define('POST', '/v1/tenants/:tenantId/ai/runs/:runId/actions/cancel', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   const mock = tenant.dataset.runs.get(ctx.params.runId)
   if (!mock) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此 Run。')
   if (mock.run.status === 'cancelled') return ok(mock.run)
@@ -522,7 +522,7 @@ define('POST', '/v1/tenants/:tenantId/ai/runs/:runId/actions/cancel', (ctx) => {
 
 define('POST', '/v1/tenants/:tenantId/ai/runs/:runId/confirmations/:requestId/actions/decide', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'ai.chat.use')
+  requireCapability(tenant, 'ai.use')
   requireIdempotency(ctx)
   const mock = tenant.dataset.runs.get(ctx.params.runId)
   if (!mock) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '无法打开此 Run。')
@@ -709,3 +709,14 @@ define('POST', '/v1/tenants/:tenantId/ai/evaluations:run', (ctx) => {
   tenant.dataset.aiEvaluations = [run, ...(tenant.dataset.aiEvaluations ?? [])]
   return created(run)
 })
+
+define('GET', '/v1/tenants/:tenantId/ai/tool-invocations', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'ai.audit.read')
+  const limit = Number(ctx.query.get('limit') ?? 50)
+  const status = ctx.query.get('status')
+  let items = tenant.dataset.aiToolInvocations ?? []
+  if (status) items = items.filter((item) => item.status === status)
+  return ok({ items: items.slice(0, Number.isFinite(limit) ? limit : 50) })
+})
+

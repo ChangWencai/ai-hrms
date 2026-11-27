@@ -24,7 +24,7 @@ const pendingAction = ref<{ task: WorkflowTask; action: 'approve' | 'reject' } |
 const acting = ref(false)
 
 const tenantId = computed(() => session.tenantId ?? '')
-const canAct = computed(() => session.can('workflow.task.act'))
+const canAct = computed(() => session.can('workflow.task.read'))
 
 async function load(): Promise<void> {
   loading.value = true

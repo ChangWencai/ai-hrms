@@ -77,7 +77,7 @@ function syncCaseFromInstance(dataset: TenantDataset, instance: WorkflowInstance
 for (const family of CASE_FAMILIES) {
   define('GET', '/v1/tenants/:tenantId/' + family.path, (ctx) => {
     const tenant = requireTenant(ctx)
-    requireCapability(tenant, 'people.case.read')
+    requireCapability(tenant, 'employee.lifecycle.read')
     const status = ctx.query.get('status')
     let cases = tenant.dataset.cases.filter((item) => item.caseType === family.caseType)
     if (status) cases = cases.filter((item) => item.status === status)
@@ -87,13 +87,13 @@ for (const family of CASE_FAMILIES) {
 
   define('GET', '/v1/tenants/:tenantId/' + family.path + '/:caseId', (ctx) => {
     const tenant = requireTenant(ctx)
-    requireCapability(tenant, 'people.case.read')
+    requireCapability(tenant, 'employee.lifecycle.read')
     return ok(findCase(tenant.dataset, ctx.params.caseId, family.caseType))
   })
 
   define('PATCH', '/v1/tenants/:tenantId/' + family.path + '/:caseId', (ctx) => {
     const tenant = requireTenant(ctx)
-    requireCapability(tenant, 'people.case.write')
+    requireCapability(tenant, 'employee.lifecycle.manage')
     const item = findCase(tenant.dataset, ctx.params.caseId, family.caseType)
     requireIfMatch(ctx, item.version)
     const body = bodyOf<{ effectiveOn?: string; ownerName?: string }>(ctx)
@@ -106,7 +106,7 @@ for (const family of CASE_FAMILIES) {
 
   define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId:submit', (ctx) => {
     const tenant = requireTenant(ctx)
-    requireCapability(tenant, 'people.case.write')
+    requireCapability(tenant, 'employee.lifecycle.manage')
     requireIdempotency(ctx)
     const item = findCase(tenant.dataset, ctx.params.caseId, family.caseType)
     if (item.status === 'blocked') {
@@ -161,7 +161,7 @@ for (const family of CASE_FAMILIES) {
 
   define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId:complete', (ctx) => {
     const tenant = requireTenant(ctx)
-    requireCapability(tenant, 'people.case.write')
+    requireCapability(tenant, 'employee.lifecycle.manage')
     requireIdempotency(ctx)
     const item = findCase(tenant.dataset, ctx.params.caseId, family.caseType)
     if (item.status !== 'approved') {
@@ -572,7 +572,7 @@ define('GET', '/v1/tenants/:tenantId/workflows/instances/:instanceId', (ctx) => 
 
 define('POST', '/v1/tenants/:tenantId/workflows/tasks/:taskId:act', (ctx) => {
   const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'workflow.task.act')
+  requireCapability(tenant, 'workflow.task.read')
   requireIdempotency(ctx)
   const body = bodyOf<{
     actionCode?: string

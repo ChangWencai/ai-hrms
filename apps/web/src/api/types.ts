@@ -948,3 +948,18 @@ export interface AiEvaluationRun {
   createdAt: string
 }
 
+/** AI 工具调用记录（治理审计） */
+export interface ToolInvocation {
+  invocationId: string
+  toolCode: string
+  permissionCode: string
+  permissionDecision: string
+  riskLevel: string
+  status: string
+  businessRefType?: string
+  businessRefId?: string
+  errorCode?: string
+  startedAt?: string
+  completedAt?: string
+  createdAt: string
+}

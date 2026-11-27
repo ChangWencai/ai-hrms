@@ -37,7 +37,7 @@ const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const submitting = ref(false)
 
-const canWrite = computed(() => session.can('people.case.write'))
+const canWrite = computed(() => session.can('employee.lifecycle.manage'))
 const typeLabel = computed(() => (caseType.value === 'onboarding' ? '入职' : caseType.value === 'probation' ? '转正' : '离职'))
 
 async function load(): Promise<void> {
