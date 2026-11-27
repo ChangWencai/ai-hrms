@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"example.com/aihr/hrms/internal/hr/org"
+	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/tenant"
 )
@@ -17,7 +18,7 @@ import (
 func TestExportEmployeesProducesMaskedCSV(t *testing.T) {
 	service, ctx := newTestService(t)
 	// The directory joins org tables; the employee test schema does not include them.
-	if err := service.store.DB().AutoMigrate(org.Models()...); err != nil {
+	if err := service.store.DB().AutoMigrate(append(org.Models(), audit.Models()...)...); err != nil {
 		t.Fatalf("migrate org models: %v", err)
 	}
 	actor, err := tenant.FromContext(ctx)
@@ -75,5 +76,29 @@ func TestExportEmployeesProducesMaskedCSV(t *testing.T) {
 	}
 	if !strings.Contains(content, "138****1111") {
 		t.Fatalf("phone should be masked, got: %q", content)
+	}
+	// 批量导出个人信息必须留审计痕迹。测试环境默认不接审计,这里接入真实
+	// store 并核对审计行确实写入。
+	auditStore, auditErr := audit.NewStore(service.store.DB(), (func() func() (uint64, error) {
+		next := uint64(0)
+		return func() (uint64, error) {
+			next++
+			return next, nil
+		}
+	})())
+	if auditErr != nil {
+		t.Fatalf("audit store: %v", auditErr)
+	}
+	service.audit = auditStore
+	buf.Reset()
+	if _, reExportErr := service.ExportEmployees(ctx, &buf); reExportErr != nil {
+		t.Fatalf("export with audit: %v", reExportErr)
+	}
+	events, listErr := auditStore.List(ctx, audit.ListFilter{ActionCode: "employee.export"})
+	if listErr != nil {
+		t.Fatalf("list audit: %v", listErr)
+	}
+	if len(events) == 0 {
+		t.Fatal("export must write an audit event")
 	}
 }

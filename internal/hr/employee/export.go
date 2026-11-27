@@ -10,6 +10,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/permission"
 	"example.com/aihr/hrms/internal/platform/tenant"
+	"gorm.io/gorm"
 )
 
 // ExportEmployees writes the employee directory as CSV within the caller's data
@@ -98,12 +99,16 @@ func (s *Service) ExportEmployees(ctx context.Context, w io.Writer) (int, error)
 		return rows, apperr.Internal
 	}
 	// Bulk extraction of personal data is sensitive, so the export is audited.
+	// Record requires a caller-owned transaction; Execute opens one and commits the
+	// audit row atomically. The error is surfaced so a missing trail is noticed.
 	if s.audit != nil {
-		_ = s.audit.Record(ctx, nil, audit.Event{
+		if auditErr := s.audit.Execute(ctx, audit.Event{
 			ActionCode:   "employee.export",
 			ResourceType: "employee_directory",
 			ResourceID:   uint64(rows),
-		})
+		}, func(*gorm.DB) error { return nil }); auditErr != nil {
+			return rows, apperr.Internal.WithDetail("无法记录导出审计。")
+		}
 	}
 	return rows, nil
 }
