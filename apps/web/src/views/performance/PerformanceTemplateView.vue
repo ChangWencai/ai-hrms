@@ -15,6 +15,7 @@ const tenantId = computed(() => String(route.params.tenantId ?? ''))
 const templates = ref<PerformanceTemplate[]>([])
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
+const submitting = ref(false)
 
 async function load(): Promise<void> {
   if (!tenantId.value) return
@@ -40,10 +41,12 @@ function startCreate(): void {
 }
 
 async function save(): Promise<void> {
+  if (submitting.value) return
   if (!form.value.name.trim()) {
     localError.value = toApiError(new Error('模板名称为必填'))
     return
   }
+  submitting.value = true
   const goalWeight = Number(form.value.goalWeight)
   const valueWeight = Number(form.value.valueWeight)
   if (!Number.isFinite(goalWeight) || !Number.isFinite(valueWeight) || goalWeight + valueWeight !== 100) {
@@ -64,6 +67,8 @@ async function save(): Promise<void> {
     await load()
   } catch (error) {
     localError.value = toApiError(error)
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -109,7 +114,7 @@ onMounted(load)
           <span class="performance-template-view__hint">%（两项之和须为 100）</span>
         </el-form-item>
         <el-form-item>
-          <el-button type="primary" @click="save">保存</el-button>
+          <el-button type="primary" :loading="submitting" @click="save">保存</el-button>
           <el-button @click="editing = false">取消</el-button>
         </el-form-item>
       </el-form>

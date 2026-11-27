@@ -17,6 +17,7 @@ const documents = ref<EmploymentDocument[]>([])
 const expiring = ref<EmploymentDocument[]>([])
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
+const submitting = ref(false)
 
 async function load(): Promise<void> {
   if (!tenantId.value) return
@@ -51,10 +52,12 @@ function startAttach(): void {
 }
 
 async function save(): Promise<void> {
+  if (submitting.value) return
   if (!form.value.fileObjectId.trim()) {
     localError.value = toApiError(new Error('文件对象 ID 为必填'))
     return
   }
+  submitting.value = true
   try {
     await casesApi.attachEmploymentDocument(tenantId.value, {
       employmentId: employmentId.value.trim(),
@@ -70,6 +73,8 @@ async function save(): Promise<void> {
     await load()
   } catch (error) {
     localError.value = toApiError(error)
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -111,7 +116,7 @@ onMounted(load)
         <el-input v-model="form.validTo" placeholder="止 YYYY-MM-DD" style="width: 160px; margin-left: 8px" />
       </el-form-item>
       <el-form-item>
-        <el-button type="primary" @click="save">保存</el-button>
+        <el-button type="primary" :loading="submitting" @click="save">保存</el-button>
         <el-button @click="editing = false">取消</el-button>
       </el-form-item>
     </el-form>

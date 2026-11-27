@@ -17,6 +17,7 @@ const activeTab = ref('rules')
 const rules = ref<RegionalContributionRule[]>([])
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
+const submitting = ref(false)
 
 async function load(): Promise<void> {
   if (!tenantId.value) return
@@ -56,6 +57,8 @@ function startRule(): void {
 }
 
 async function saveRule(): Promise<void> {
+  if (submitting.value) return
+  submitting.value = true
   try {
     await payrollApi.createRegionalContributionRule(tenantId.value, {
       regionCode: ruleForm.value.regionCode,
@@ -128,6 +131,8 @@ async function saveProfile(): Promise<void> {
     editingProfile.value = false
   } catch (error) {
     localError.value = toApiError(error)
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -179,7 +184,7 @@ onMounted(load)
               <el-input v-model="ruleForm.effectiveFrom" placeholder="YYYY-MM-DD" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="saveRule">保存</el-button>
+              <el-button type="primary" :loading="submitting" @click="saveRule">保存</el-button>
               <el-button @click="editingRule = false">取消</el-button>
             </el-form-item>
           </el-form>
@@ -224,7 +229,7 @@ onMounted(load)
               <el-input v-model="profileForm.validFrom" placeholder="YYYY-MM-DD" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="saveProfile">保存</el-button>
+              <el-button type="primary" :loading="submitting" @click="saveProfile">保存</el-button>
               <el-button @click="editingProfile = false">取消</el-button>
             </el-form-item>
           </el-form>

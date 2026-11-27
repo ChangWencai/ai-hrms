@@ -18,6 +18,7 @@ const structures = ref<PayStructure[]>([])
 const records = ref<CompensationRecord[]>([])
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
+const submitting = ref(false)
 
 async function load(): Promise<void> {
   if (!tenantId.value) return
@@ -77,10 +78,12 @@ function startRecord(): void {
 }
 
 async function saveRecord(): Promise<void> {
+  if (submitting.value) return
   if (!form.value.employmentId || !form.value.structureId || !form.value.baseAmount) {
     localError.value = toApiError(new Error('用工关系、薪资结构与基本工资均为必填'))
     return
   }
+  submitting.value = true
   try {
     await payrollApi.createCompensationRecord(tenantId.value, {
       employmentId: form.value.employmentId,
@@ -97,6 +100,8 @@ async function saveRecord(): Promise<void> {
     await load()
   } catch (error) {
     localError.value = toApiError(error)
+  } finally {
+    submitting.value = false
   }
 }
 
@@ -169,7 +174,7 @@ onMounted(load)
               <el-input v-model="form.validFrom" placeholder="YYYY-MM-DD" />
             </el-form-item>
             <el-form-item>
-              <el-button type="primary" @click="saveRecord">保存</el-button>
+              <el-button type="primary" :loading="submitting" @click="saveRecord">保存</el-button>
               <el-button @click="editing = false">取消</el-button>
             </el-form-item>
           </el-form>
