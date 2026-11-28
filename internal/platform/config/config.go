@@ -57,9 +57,32 @@ type Config struct {
 	ObjectStore                 ObjectStore
 	Vector                      VectorStore
 	Model                       ModelGateway
+	Mail                        Mail
+	SMS                         SMS
 	Runtime                     Runtime
 	DevMailbox                  bool
 	PlatformBootstrapPhone      string
+}
+
+// Mail holds outbound SMTP settings for invitations and email verification codes.
+type Mail struct {
+	SMTPAddr string
+	Username string
+	Password string
+	From     string
+	FromName string
+	UseTLS   bool
+}
+
+// SMS holds outbound SMS gateway settings for phone verification codes.
+//
+// 采用通用 HTTP 网关形式:本服务把 JSON 请求 POST 到 Endpoint,由租户侧的
+// 短信网关(阿里云/腾讯云/自建中转)负责真正下发,避免把某一家的 SDK 硬绑进来。
+type SMS struct {
+	Endpoint string
+	APIKey   string
+	SignName string
+	Sender   string
 }
 
 // Security holds key material and token lifetimes.
@@ -201,6 +224,20 @@ func FromEnvironment(worker bool) (Config, error) {
 		RunBatchSize:      integer("HR_RUN_BATCH_SIZE", 20),
 	}
 	cfg.DevMailbox = boolean("HR_DEV_MAILBOX", false)
+	cfg.Mail = Mail{
+		SMTPAddr: value("HR_SMTP_ADDR", ""),
+		Username: os.Getenv("HR_SMTP_USERNAME"),
+		Password: os.Getenv("HR_SMTP_PASSWORD"),
+		From:     value("HR_SMTP_FROM", ""),
+		FromName: value("HR_SMTP_FROM_NAME", "AI Native HR"),
+		UseTLS:   boolean("HR_SMTP_USE_TLS", true),
+	}
+	cfg.SMS = SMS{
+		Endpoint: value("HR_SMS_ENDPOINT", ""),
+		APIKey:   os.Getenv("HR_SMS_API_KEY"),
+		SignName: value("HR_SMS_SIGN_NAME", ""),
+		Sender:   value("HR_SMS_SENDER", ""),
+	}
 	cfg.PlatformBootstrapPhone = os.Getenv("HR_PLATFORM_BOOTSTRAP_PHONE")
 
 	if err := cfg.validate(); err != nil {
@@ -335,6 +372,19 @@ func (c *Config) validate() error {
 	// 任何能读日志的人都能直接接管账号,因此在启动阶段直接拒绝。
 	if c.DevMailbox && strings.EqualFold(strings.TrimSpace(c.ServiceMode), "pro") {
 		return errors.New("HR_DEV_MAILBOX must be disabled when HR_SERVICE_MODE is pro")
+	}
+	if strings.EqualFold(strings.TrimSpace(c.ServiceMode), "pro") {
+		// 生产模式下没有真实邮件/短信通道时,注册验证码与邀请邮件只写日志,
+		// 用户收不到,但服务照常运行——这类静默失败必须在启动阶段拦住。
+		if c.Mail.SMTPAddr == "" {
+			return errors.New("HR_SMTP_ADDR is required when HR_SERVICE_MODE is pro")
+		}
+		if c.Mail.From == "" {
+			return errors.New("HR_SMTP_FROM is required when HR_SERVICE_MODE is pro")
+		}
+		if c.SMS.Endpoint == "" {
+			return errors.New("HR_SMS_ENDPOINT is required when HR_SERVICE_MODE is pro")
+		}
 	}
 	return nil
 }

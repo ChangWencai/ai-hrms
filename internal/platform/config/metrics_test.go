@@ -24,6 +24,10 @@ func TestMetricsAndModeConfiguration(t *testing.T) {
 	t.Setenv("HR_METRICS_ENABLED", "true")
 	t.Setenv("HR_METRICS_ADDR", "127.0.0.1:16061")
 	t.Setenv("HR_SERVICE_MODE", "pro")
+	// pro 模式要求真实邮件与短信通道(否则验证码只写日志,用户收不到)。
+	t.Setenv("HR_SMTP_ADDR", "smtp.example.com:587")
+	t.Setenv("HR_SMTP_FROM", "noreply@example.com")
+	t.Setenv("HR_SMS_ENDPOINT", "https://sms.example.com/send")
 
 	cfg, err := FromEnvironment(false)
 	if err != nil {
