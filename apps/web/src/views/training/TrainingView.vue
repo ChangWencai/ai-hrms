@@ -43,6 +43,34 @@ async function load(): Promise<void> {
 const activeCourse = ref<TrainingCourse | null>(null)
 const sessions = ref<TrainingSession[]>([])
 const sessionLoading = ref(false)
+const sessionDialog = ref(false)
+const sessionForm = ref({ code: '', startsAt: '', endsAt: '', capacity: 0 })
+
+function openSessionDialog(): void {
+  sessionForm.value = { code: '', startsAt: '', endsAt: '', capacity: 0 }
+  sessionDialog.value = true
+}
+
+async function createSession(): Promise<void> {
+  if (!activeCourse.value) return
+  saving.value = true
+  try {
+    await trainingApi.createTrainingSession(tenantId.value, activeCourse.value.courseId, {
+      code: sessionForm.value.code,
+      startsAt: sessionForm.value.startsAt,
+      endsAt: sessionForm.value.endsAt,
+      capacity: Number(sessionForm.value.capacity) || undefined,
+    })
+    sessionDialog.value = false
+    ElMessage.success('场次已创建')
+    await openSessions(activeCourse.value)
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
 
 async function openSessions(course: TrainingCourse): Promise<void> {
   activeCourse.value = course
@@ -146,7 +174,12 @@ onMounted(load)
       </el-card>
 
       <el-card v-if="activeCourse" shadow="never" class="training-view__section">
-        <template #header><span class="training-view__title">{{ activeCourse.title }} · 场次</span></template>
+        <template #header>
+          <div class="training-view__header">
+            <span class="training-view__title">{{ activeCourse.title }} · 场次</span>
+            <el-button v-if="activeCourse.status === 'active'" size="small" type="primary" @click="openSessionDialog">新增场次</el-button>
+          </div>
+        </template>
         <el-skeleton v-if="sessionLoading" :rows="2" animated />
         <EmptyState v-else-if="sessions.length === 0" title="暂无场次" description="课程发布后可安排场次。" />
         <el-table v-else :data="sessions" size="small">
@@ -181,6 +214,33 @@ onMounted(load)
         </el-table>
       </el-card>
 
+      <el-dialog v-model="sessionDialog" title="新增场次" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="场次编码"><el-input v-model="sessionForm.code" placeholder="例：2026Q1-01" /></el-form-item>
+          <el-form-item label="开始时间">
+            <el-date-picker v-model="sessionForm.startsAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" />
+          </el-form-item>
+          <el-form-item label="结束时间">
+            <el-date-picker v-model="sessionForm.endsAt" type="datetime" value-format="YYYY-MM-DDTHH:mm:ssZ" />
+          </el-form-item>
+          <el-form-item label="容量">
+            <el-input-number v-model="sessionForm.capacity" :min="0" :max="999" />
+            <span class="training-view__hint">0 表示不限</span>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="sessionDialog = false">取消</el-button>
+          <el-button
+            type="primary"
+            :loading="saving"
+            :disabled="!sessionForm.code || !sessionForm.startsAt || !sessionForm.endsAt"
+            @click="createSession"
+          >
+            创建
+          </el-button>
+        </template>
+      </el-dialog>
+
       <el-dialog v-model="dialogVisible" title="新建课程" width="480px">
         <el-form label-width="96px">
           <el-form-item label="课程代码"><el-input v-model="form.code" /></el-form-item>
@@ -210,5 +270,15 @@ onMounted(load)
 }
 .training-view__title {
   font-weight: 600;
+}
+.training-view__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.training-view__hint {
+  margin-left: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
 }
 </style>

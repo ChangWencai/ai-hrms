@@ -217,6 +217,10 @@ export interface LifecycleCase {
   effectiveOn: string
   ownerName: string
   workflowInstanceId: string | null
+  /** 异步流程启动状态：pending / started / blocked（服务端返回） */
+  workflowStartStatus?: string
+  /** 启动受阻时的安全原因码 */
+  workflowStartErrorCode?: string | null
   missingItems: string[]
   checklist: CaseChecklistItem[]
   updatedAt: string
@@ -1116,6 +1120,16 @@ export interface EmploymentDocument {
   expiringSoon: boolean
 }
 
+
+/** 打卡流水（/attendance/records 与 /attendance/punches 返回） */
+export interface AttendancePunch {
+  punchId: string
+  employmentId: string
+  punchType: string
+  punchedAt: string
+  timezone: string
+  sourceCode: string
+}
 
 /** 考勤日结果 */
 export interface AttendanceDailyResult {

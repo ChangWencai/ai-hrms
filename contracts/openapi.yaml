@@ -2316,6 +2316,48 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/tenants/{tenantId}/attendance/punches:
+    post:
+      tags: [attendance]
+      summary: 本人打卡（上班/下班）
+      operationId: createAttendancePunch
+      x-doc-source: API_DESIGN.md §3.1 资源路由总表
+      x-audited: true
+      parameters:
+        - $ref: "#/components/parameters/TenantId"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "201":
+          description: 已创建
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttendancePunch"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/ValidationFailed"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AttendancePunchCreateRequest"
   /v1/tenants/{tenantId}/audit/events:
     get:
       tags: [audit]
@@ -11594,6 +11636,56 @@ components:
           type: string
           format: date-time
           description: 创建时间
+    AttendancePunch:
+      type: object
+      additionalProperties: false
+      properties:
+        punchId:
+          type: string
+          description: 打卡记录标识
+          minLength: 1
+        employmentId:
+          type: string
+          description: 用工关系标识
+          minLength: 1
+        punchType:
+          type: string
+          enum: [in, out]
+          description: 打卡类型
+        punchedAt:
+          type: string
+          format: date-time
+          description: 打卡时间(UTC)
+        timezone:
+          type: string
+          description: 打卡时区
+        sourceCode:
+          type: string
+          description: 打卡来源，自助端为 web，补卡为 adjustment
+    AttendancePunchCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [punchType]
+      properties:
+        employmentId:
+          type: string
+          description: 用工关系标识(员工本人打卡时可省略)
+        punchType:
+          type: string
+          enum: [in, out]
+          description: 打卡类型
+        punchedAt:
+          type: string
+          format: date-time
+          description: 打卡时间(RFC3339，可省略表示当前时间，不能晚于当前时间)
+        timezone:
+          type: string
+          description: 打卡时区，默认 Asia/Shanghai
+          maxLength: 64
+        location:
+          type: string
+          description: 打卡地点(加密存储，可省略)
+          maxLength: 200
     AttendanceAdjustmentCreateRequest:
       type: object
       additionalProperties: false

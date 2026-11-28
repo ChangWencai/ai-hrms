@@ -98,6 +98,100 @@ async function complete(): Promise<void> {
   }
 }
 
+/** 后端 allowedActions 使用 submit_workflow / update_case / complete_case / retry_workflow_start。 */
+function can(action: string): boolean {
+  return canWrite.value && (detail.value?.allowedActions.includes(action) ?? false)
+}
+
+// ---- 编辑草稿或被退回的办理 ----
+const editDialog = ref(false)
+const editSaving = ref(false)
+const editForm = ref({
+  date: '',
+  employmentType: '',
+  probationEndsOn: '',
+  evaluation: '',
+  decisionCode: '',
+  reasonCode: '',
+  reason: '',
+})
+
+function openEdit(): void {
+  if (!detail.value) return
+  editForm.value = {
+    date: detail.value.effectiveOn ? detail.value.effectiveOn.slice(0, 10) : '',
+    employmentType: '',
+    probationEndsOn: '',
+    evaluation: '',
+    decisionCode: '',
+    reasonCode: '',
+    reason: '',
+  }
+  editDialog.value = true
+}
+
+function buildUpdateBody(): caseApi.CaseUpdateBody {
+  const form = editForm.value
+  if (caseType.value === 'onboarding') {
+    const body: Extract<caseApi.CaseUpdateBody, { targetStartOn?: string }> = {}
+    if (form.date) body.targetStartOn = form.date
+    if (form.employmentType) body.employmentType = form.employmentType
+    if (form.probationEndsOn) body.probationEndsOn = form.probationEndsOn
+    return body
+  }
+  if (caseType.value === 'probation') {
+    const body: Extract<caseApi.CaseUpdateBody, { dueOn?: string }> = {}
+    if (form.date) body.dueOn = form.date
+    if (form.evaluation) body.evaluation = form.evaluation
+    if (form.decisionCode) body.decisionCode = form.decisionCode
+    return body
+  }
+  const body: Extract<caseApi.CaseUpdateBody, { requestedLastDay?: string }> = {}
+  if (form.date) body.requestedLastDay = form.date
+  if (form.reasonCode) body.reasonCode = form.reasonCode
+  if (form.reason) body.reason = form.reason
+  return body
+}
+
+async function saveEdit(): Promise<void> {
+  if (!detail.value) return
+  editSaving.value = true
+  try {
+    detail.value = await caseApi.updateCase(
+      tenantId.value,
+      caseType.value,
+      caseId.value,
+      buildUpdateBody(),
+      detail.value.version,
+    )
+    editDialog.value = false
+    ElMessage.success('已保存')
+  } catch (caught) {
+    const apiError = toApiError(caught)
+    ElMessage.error(apiError.userMessage)
+    if (apiError.status === 412) {
+      // 版本冲突:重新加载服务端最新版本,避免用旧版本继续覆盖。
+      await load()
+    }
+  } finally {
+    editSaving.value = false
+  }
+}
+
+async function retryWorkflowStart(): Promise<void> {
+  if (!detail.value) return
+  submitting.value = true
+  try {
+    detail.value = await caseApi.retryCaseWorkflow(tenantId.value, caseType.value, caseId.value)
+    ElMessage.success('已重新提交，流程启动中')
+    await load()
+  } catch (caught) {
+    ElMessage.error(toApiError(caught).userMessage)
+  } finally {
+    submitting.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -115,10 +209,14 @@ onMounted(load)
         <PageHeader :title="typeLabel + '办理 · ' + detail.employeeName" :description="'经办人：' + detail.ownerName">
           <template #actions>
             <StatusTag :meta="CASE_STATUS_META[detail.status]" />
-            <el-button v-if="canWrite && detail.allowedActions.includes('submit_case')" type="primary" :loading="submitting" @click="submit">
+            <el-button v-if="can('update_case')" @click="openEdit">编辑</el-button>
+            <el-button v-if="can('submit_workflow')" type="primary" :loading="submitting" @click="submit">
               提交{{ typeLabel }}审批
             </el-button>
-            <el-button v-if="canWrite && detail.allowedActions.includes('complete_case')" type="primary" :loading="submitting" @click="complete">
+            <el-button v-if="can('retry_workflow_start')" type="warning" :loading="submitting" @click="retryWorkflowStart">
+              重试启动审批
+            </el-button>
+            <el-button v-if="can('complete_case')" type="primary" :loading="submitting" @click="complete">
               确认完成办理
             </el-button>
             <el-button @click="load">刷新</el-button>
@@ -199,6 +297,55 @@ onMounted(load)
     </div>
 
     <el-skeleton v-else-if="loading" :rows="6" animated />
+
+    <el-dialog v-model="editDialog" :title="'编辑' + typeLabel + '办理'" width="520px">
+      <el-form label-width="120px">
+        <el-form-item :label="caseType === 'probation' ? '到期日' : caseType === 'offboarding' ? '最后工作日' : '预计入职日'">
+          <el-date-picker v-model="editForm.date" type="date" value-format="YYYY-MM-DD" />
+        </el-form-item>
+        <template v-if="caseType === 'onboarding'">
+          <el-form-item label="用工类型">
+            <el-select v-model="editForm.employmentType" clearable placeholder="保持不变">
+              <el-option label="全职" value="full_time" />
+              <el-option label="兼职" value="part_time" />
+              <el-option label="实习" value="intern" />
+              <el-option label="劳务" value="contractor" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="试用期结束日">
+            <el-date-picker v-model="editForm.probationEndsOn" type="date" value-format="YYYY-MM-DD" placeholder="保持不变" />
+          </el-form-item>
+        </template>
+        <template v-else-if="caseType === 'probation'">
+          <el-form-item label="转正结果">
+            <el-select v-model="editForm.decisionCode" clearable placeholder="保持不变">
+              <el-option label="通过" value="passed" />
+              <el-option label="延长试用" value="extended" />
+              <el-option label="不通过" value="failed" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="评价">
+            <el-input v-model="editForm.evaluation" type="textarea" :rows="3" placeholder="保持填写的内容会随办理保存" />
+          </el-form-item>
+        </template>
+        <template v-else>
+          <el-form-item label="离职原因">
+            <el-select v-model="editForm.reasonCode" clearable placeholder="保持不变">
+              <el-option label="个人原因" value="voluntary" />
+              <el-option label="合同到期" value="contract_end" />
+              <el-option label="公司原因" value="involuntary" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="原因说明">
+            <el-input v-model="editForm.reason" type="textarea" :rows="3" placeholder="选填" />
+          </el-form-item>
+        </template>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDialog = false">取消</el-button>
+        <el-button type="primary" :loading="editSaving" @click="saveEdit">保存</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 

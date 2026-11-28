@@ -675,6 +675,41 @@ func (s *Store) CreatePunch(tx *gorm.DB, record Punch) error {
 	return s.conn(tx).Create(&record).Error
 }
 
+// PunchByID loads one punch scoped to the tenant.
+func (s *Store) PunchByID(ctx context.Context, tenantID, id uint64) (Punch, error) {
+	var record Punch
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Punch{}, apperr.NotFound
+	}
+	if err != nil {
+		return Punch{}, apperr.Internal
+	}
+	return record, nil
+}
+
+// PunchBySourceEvent loads one punch by its idempotent source event id.
+func (s *Store) PunchBySourceEvent(ctx context.Context, tenantID uint64, sourceCode, sourceEventID string) (Punch, error) {
+	return s.PunchBySourceEventTx(s.db.WithContext(ctx), tenantID, sourceCode, sourceEventID)
+}
+
+// PunchBySourceEventTx is PunchBySourceEvent bound to an existing transaction.
+// Callers inside a business transaction must use it, because with a single
+// pooled connection (embedded test database) a second connection would block.
+func (s *Store) PunchBySourceEventTx(tx *gorm.DB, tenantID uint64, sourceCode, sourceEventID string) (Punch, error) {
+	var record Punch
+	err := s.conn(tx).
+		Where("tenant_id = ? AND source_code = ? AND source_event_id = ?", tenantID, sourceCode, sourceEventID).
+		First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Punch{}, apperr.NotFound
+	}
+	if err != nil {
+		return Punch{}, apperr.Internal
+	}
+	return record, nil
+}
+
 // CreateShift inserts a shift definition.
 func (s *Store) CreateShift(tx *gorm.DB, record Shift) error {
 	return s.conn(tx).Create(&record).Error

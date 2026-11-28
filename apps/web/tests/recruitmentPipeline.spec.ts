@@ -66,3 +66,30 @@ describe('招聘面试与 Offer 闭环', () => {
     expect(hired?.stage).toBe('hired')
   })
 })
+
+describe('招聘申请阶段流转', () => {
+  it('按 allowedActions 逐级推进,拒绝后不可再流转', async () => {
+    freshApp()
+    const session = await loginAs('13800000000')
+    const tenantId = session.session.activeMembership!.tenantId
+    const requisition = await recruitmentApi.createRequisition(tenantId, { departmentId: 'dept_101', headcount: 1 })
+    await recruitmentApi.submitRequisition(tenantId, requisition.requisitionId)
+    const candidate = await recruitmentApi.createCandidate(tenantId, { fullName: '王五', phone: '13800003333' })
+    const application = await recruitmentApi.createApplication(tenantId, {
+      candidateId: candidate.candidateId,
+      requisitionId: requisition.requisitionId,
+    })
+    expect(application.allowedActions).toContain('advance:screening')
+
+    const screening = await recruitmentApi.advanceApplication(tenantId, application.applicationId, { stage: 'screening' })
+    expect(screening.stage).toBe('screening')
+    const interview = await recruitmentApi.advanceApplication(tenantId, application.applicationId, { stage: 'interview' })
+    expect(interview.stage).toBe('interview')
+    const rejected = await recruitmentApi.advanceApplication(tenantId, application.applicationId, {
+      stage: 'rejected',
+      reasonCode: 'skills_mismatch',
+    })
+    expect(rejected.status).toBe('rejected')
+    expect(rejected.allowedActions).toEqual([])
+  })
+})

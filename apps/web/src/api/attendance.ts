@@ -1,5 +1,5 @@
 import { apiGet, apiPatch, apiPost, tenantPath } from './client'
-import type { AttendanceDailyResult as AttendanceDailyResultConfig, AttendancePolicy, AttendancePolicyRules, LeaveTypeConfig } from './types'
+import type { AttendancePunch, AttendancePolicy, AttendancePolicyRules, LeaveTypeConfig } from './types'
 import { createIdempotencyKey } from '@/utils/id'
 
 export interface OvertimeApplication {
@@ -203,7 +203,7 @@ export interface AttendanceMonthlySummary {
 export function listDailyResults(
   tenantId: string,
   query: { employmentId?: string; from: string; to: string },
-): Promise<{ items: AttendanceDailyResultConfig[] }> {
+): Promise<{ items: AttendanceDailyResult[] }> {
   return apiGet<{ items: AttendanceDailyResult[] }>(tenantPath(tenantId, '/attendance/daily-results'), {
     params: query,
   })
@@ -279,16 +279,26 @@ export function publishAttendancePolicyVersion(
 }
 
 
-/** 考勤记录明细(按用工关系与日期范围) */
+/** 考勤打卡流水(按用工关系与日期范围;后端要求必须指定用工关系) */
+/** 本人打卡(上班/下班) */
+export function createPunch(
+  tenantId: string,
+  body: { employmentId?: string; punchType: 'in' | 'out'; punchedAt?: string; timezone?: string; location?: string },
+): Promise<AttendancePunch> {
+  return apiPost<AttendancePunch>(tenantPath(tenantId, '/attendance/punches'), body, {
+    idempotencyKey: createIdempotencyKey(),
+  })
+}
+
 export function listAttendanceRecords(
   tenantId: string,
-  query: { employmentId?: string; fromDate?: string; toDate?: string; limit?: number } = {},
-): Promise<{ items: AttendanceDailyResultConfig[] }> {
+  query: { employmentId: string; fromDate?: string; toDate?: string; limit?: number },
+): Promise<{ items: AttendancePunch[] }> {
   const params = new URLSearchParams()
-  if (query.employmentId) params.set('employmentId', query.employmentId)
+  params.set('employmentId', query.employmentId)
   if (query.fromDate) params.set('fromDate', query.fromDate)
   if (query.toDate) params.set('toDate', query.toDate)
   params.set('limit', String(query.limit ?? 50))
-  return apiGet<{ items: AttendanceDailyResult[] }>(tenantPath(tenantId, '/attendance/records') + '?' + params.toString())
+  return apiGet<{ items: AttendancePunch[] }>(tenantPath(tenantId, '/attendance/records') + '?' + params.toString())
 }
 

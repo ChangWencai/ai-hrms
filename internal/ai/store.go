@@ -648,3 +648,15 @@ func (s *Store) ToolInvocations(ctx context.Context, tenantID uint64, status str
 	}
 	return records, nil
 }
+
+// CountRunsSince counts the tenant's runs created at or after the given time.
+// It backs the monthly AI run quota check.
+func (s *Store) CountRunsSince(ctx context.Context, tenantID uint64, since time.Time) (uint64, error) {
+	var count int64
+	if err := s.db.WithContext(ctx).Model(&Run{}).
+		Where("tenant_id = ? AND created_at >= ?", tenantID, since).
+		Count(&count).Error; err != nil {
+		return 0, apperr.Internal
+	}
+	return uint64(count), nil
+}

@@ -89,6 +89,12 @@ const enterpriseChildren: RouteRecordRaw[] = [
     meta: { capability: 'employee.contract.read', title: '员工材料', group: '员工', layout: 'enterprise' },
   },
   {
+    path: 'people/certificates',
+    name: 'people-certificates',
+    component: () => import('@/views/people/CertificatesView.vue'),
+    meta: { capability: 'employee.document.write', title: '证明开具', group: '员工', layout: 'enterprise' },
+  },
+  {
     path: 'people/cases/:caseId',
     name: 'people-case-detail',
     component: () => import('@/views/people/CaseDetailView.vue'),
@@ -134,7 +140,7 @@ const enterpriseChildren: RouteRecordRaw[] = [
     path: 'attendance/schedules',
     name: 'attendance-schedules',
     component: () => import('@/views/attendance/ScheduleView.vue'),
-    meta: { capability: 'attendance.policy.read', title: '排班管理', group: '假勤', layout: 'enterprise' },
+    meta: { capability: 'attendance.schedule.read', title: '排班管理', group: '假勤', layout: 'enterprise' },
   },
   {
     path: 'attendance/requests',
@@ -147,12 +153,6 @@ const enterpriseChildren: RouteRecordRaw[] = [
     name: 'attendance-adjustments',
     component: () => import('@/views/attendance/AttendanceView.vue'),
     meta: { capability: 'attendance.adjustment.read', title: '补卡申请', group: '假勤', layout: 'enterprise' },
-  },
-  {
-    path: 'attendance/schedules',
-    name: 'attendance-schedules',
-    component: () => import('@/views/attendance/AttendanceView.vue'),
-    meta: { capability: 'attendance.schedule.read', title: '排班', group: '假勤', layout: 'enterprise' },
   },
   {
     path: 'payroll/statutory',

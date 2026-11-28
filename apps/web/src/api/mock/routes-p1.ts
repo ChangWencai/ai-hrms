@@ -10,6 +10,8 @@ import type {
   TrainingCourse,
 } from '@/api/types'
 import { MockProblem } from './types'
+import type { MockContext } from './types'
+import type { TenantDataset } from './db'
 import { bodyOf, created, createEntityId, define, nowIso, ok, requireCapability, requireString, requireTenant } from './routes-core'
 
 /* ------------------------------ 招聘 ------------------------------ */
@@ -112,6 +114,39 @@ define('POST', '/v1/tenants/:tenantId/applications', (ctx) => {
   }
   tenant.dataset.recruitmentApplications = [...(tenant.dataset.recruitmentApplications ?? []), application]
   return created(application)
+})
+
+/** 阶段流转表与后端 allowedTransitions 保持一致。 */
+const recruitmentTransitions: Record<string, string[]> = {
+  applied: ['screening', 'rejected'],
+  screening: ['interview', 'rejected'],
+  interview: ['offer', 'rejected'],
+  offer: ['hired', 'rejected'],
+}
+
+define('POST', '/v1/tenants/:tenantId/applications/:applicationId/actions/advance', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const body = bodyOf<{ stage?: string; reasonCode?: string }>(ctx)
+  const stage = requireString(body.stage, 'stage').toLowerCase()
+  const application = (tenant.dataset.recruitmentApplications ?? []).find(
+    (item) => item.applicationId === ctx.params.applicationId,
+  )
+  if (!application) throw new MockProblem(404, 'NOT_FOUND', '申请不存在。')
+  if (application.status !== 'active') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '该申请已结束，无法变更阶段。')
+  const allowed = recruitmentTransitions[application.stage] ?? []
+  if (!allowed.includes(stage)) throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '当前阶段不支持该流转目标。')
+  const nextStages = recruitmentTransitions[stage] ?? []
+  const updated: RecruitmentApplication = {
+    ...application,
+    stage,
+    status: stage === 'rejected' ? 'rejected' : stage === 'hired' ? 'hired' : application.status,
+    allowedActions: nextStages.length === 0 ? [] : nextStages.map((item) => 'advance:' + item),
+  }
+  tenant.dataset.recruitmentApplications = (tenant.dataset.recruitmentApplications ?? []).map((item) =>
+    item.applicationId === updated.applicationId ? updated : item,
+  )
+  return ok(updated)
 })
 
 /* ------------------------------ 薪酬 ------------------------------ */
@@ -281,6 +316,172 @@ define('GET', '/v1/tenants/:tenantId/training/enrollments', (ctx) => {
   return ok({ items: tenant.dataset.trainingEnrollments ?? [] })
 })
 
+type MockTrainingSession = {
+  sessionId: string
+  courseId: string
+  courseTitle?: string
+  sessionCode: string
+  startsAt: string
+  endsAt: string
+  timezone: string
+  capacity?: number
+  enrolled: number
+  status: string
+  createdAt: string
+}
+
+define('GET', '/v1/tenants/:tenantId/training/courses/:courseId/sessions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.read')
+  const items = (tenant.dataset.trainingSessions ?? []).filter((item) => item.courseId === ctx.params.courseId)
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/training/courses/:courseId/sessions', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.write')
+  const course = (tenant.dataset.trainingCourses ?? []).find((item) => item.courseId === ctx.params.courseId)
+  if (!course) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '课程不存在。')
+  if (course.status !== 'active') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '课程发布后才能安排场次。')
+  const body = bodyOf<{ code?: string; startsAt?: string; endsAt?: string; timezone?: string; capacity?: number }>(ctx)
+  const session: MockTrainingSession = {
+    sessionId: createEntityId('sess'),
+    courseId: course.courseId,
+    courseTitle: course.title,
+    sessionCode: requireString(body.code, 'code'),
+    startsAt: requireString(body.startsAt, 'startsAt'),
+    endsAt: requireString(body.endsAt, 'endsAt'),
+    timezone: body.timezone ?? 'Asia/Shanghai',
+    capacity: body.capacity || undefined,
+    enrolled: 0,
+    status: 'scheduled',
+    createdAt: nowIso(),
+  }
+  tenant.dataset.trainingSessions = [...(tenant.dataset.trainingSessions ?? []), session]
+  course.sessionCount = (course.sessionCount ?? 0) + 1
+  return created(session)
+})
+
+define('POST', '/v1/tenants/:tenantId/training/sessions/:sessionId/enrollments', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.read')
+  const session = (tenant.dataset.trainingSessions ?? []).find((item) => item.sessionId === ctx.params.sessionId)
+  if (!session) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '场次不存在。')
+  if (session.capacity && session.enrolled >= session.capacity) {
+    throw new MockProblem(409, 'CAPACITY_EXCEEDED', '场次名额已满。')
+  }
+  const existing = (tenant.dataset.trainingEnrollments ?? []).find(
+    (item) => item.sessionId === session.sessionId && item.status !== 'cancelled',
+  )
+  if (existing) return ok(existing)
+  const enrollment = {
+    enrollmentId: createEntityId('enr'),
+    sessionId: session.sessionId,
+    courseId: session.courseId,
+    courseTitle: session.courseTitle,
+    employmentId: 'emp_mock_self',
+    status: 'enrolled',
+    allowedActions: ['complete'],
+    createdAt: nowIso(),
+  }
+  session.enrolled += 1
+  tenant.dataset.trainingEnrollments = [...(tenant.dataset.trainingEnrollments ?? []), enrollment]
+  return created(enrollment)
+})
+
+define('POST', '/v1/tenants/:tenantId/training/enrollments/:enrollmentId/actions/complete', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'training.course.read')
+  const enrollment = (tenant.dataset.trainingEnrollments ?? []).find(
+    (item) => item.enrollmentId === ctx.params.enrollmentId,
+  )
+  if (!enrollment) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '报名记录不存在。')
+  const body = bodyOf<{ result?: string }>(ctx)
+  const updated = {
+    ...enrollment,
+    status: 'completed',
+    result: body.result ?? enrollment.result,
+    completedAt: nowIso(),
+    allowedActions: [],
+  }
+  tenant.dataset.trainingEnrollments = (tenant.dataset.trainingEnrollments ?? []).map((item) =>
+    item.enrollmentId === updated.enrollmentId ? updated : item,
+  )
+  return ok(updated)
+})
+
+/* ---------------------------- 证明申请 ---------------------------- */
+
+type MockCertificateRequest = NonNullable<TenantDataset['certificateRequests']>[number]
+
+function certificateList(ctx: MockContext): MockCertificateRequest[] {
+  const tenant = requireTenant(ctx)
+  return tenant.dataset.certificateRequests ?? []
+}
+
+define('GET', '/v1/tenants/:tenantId/certificate-requests', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.self.read')
+  const status = ctx.query.get('status')
+  const items = certificateList(ctx).filter((item) => !status || item.status === status)
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/certificate-requests', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.self.read')
+  const body = bodyOf<{ certificateType?: string; purpose?: string; employmentId?: string }>(ctx)
+  const request: MockCertificateRequest = {
+    requestId: createEntityId('cert'),
+    employmentId: body.employmentId ?? 'emp_mock_self',
+    certificateType: requireString(body.certificateType, 'certificateType'),
+    purpose: body.purpose ?? '',
+    status: 'submitted',
+    createdAt: nowIso(),
+  }
+  tenant.dataset.certificateRequests = [...certificateList(ctx), request]
+  return created(request)
+})
+
+define('POST', '/v1/tenants/:tenantId/certificate-requests/:requestId/actions/issue', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.document.write')
+  const body = bodyOf<{ validFrom?: string; validTo?: string }>(ctx)
+  const target = certificateList(ctx).find((item) => item.requestId === ctx.params.requestId)
+  if (!target) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '证明申请不存在。')
+  if (target.status !== 'submitted') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '该申请已处理。')
+  const updated: MockCertificateRequest = {
+    ...target,
+    status: 'issued',
+    issuedNo: 'CERT-' + Date.now().toString(36).toUpperCase(),
+    issuedAt: nowIso(),
+    validFrom: body.validFrom,
+    validTo: body.validTo,
+  }
+  tenant.dataset.certificateRequests = certificateList(ctx).map((item) =>
+    item.requestId === updated.requestId ? updated : item,
+  )
+  return ok(updated)
+})
+
+define('POST', '/v1/tenants/:tenantId/certificate-requests/:requestId/actions/reject', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.document.write')
+  const body = bodyOf<{ reason?: string }>(ctx)
+  const target = certificateList(ctx).find((item) => item.requestId === ctx.params.requestId)
+  if (!target) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '证明申请不存在。')
+  if (target.status !== 'submitted') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '该申请已处理。')
+  const updated: MockCertificateRequest = {
+    ...target,
+    status: 'rejected',
+    rejectedReason: requireString(body.reason, 'reason'),
+  }
+  tenant.dataset.certificateRequests = certificateList(ctx).map((item) =>
+    item.requestId === updated.requestId ? updated : item,
+  )
+  return ok(updated)
+})
+
 define('GET', '/v1/tenants/:tenantId/applications/:applicationId/interviews', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'recruitment.candidate.read')
@@ -379,6 +580,131 @@ define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/respond', (ctx) =>
     application.allowedActions = []
   }
   return ok(offer)
+})
+
+define('POST', '/v1/tenants/:tenantId/attendance/punches', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.punch.create_self')
+  if (!ctx.headers['idempotency-key']) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '打卡必须携带 Idempotency-Key 请求头。')
+  }
+  const body = bodyOf<{ employmentId?: string; punchType?: string; punchedAt?: string; timezone?: string; location?: string }>(ctx)
+  const punchType = requireString(body.punchType, 'punchType')
+  if (punchType !== 'in' && punchType !== 'out') {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '打卡类型仅支持 in 或 out。')
+  }
+  const punchedAt = body.punchedAt ?? nowIso()
+  if (new Date(punchedAt).getTime() > Date.now() + 5 * 60 * 1000) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '打卡时间不能晚于当前时间。')
+  }
+  const employmentId = body.employmentId ?? 'emp_mock_self'
+  const existing = (tenant.dataset.attendancePunches ?? []).find(
+    (item) => item.employmentId === employmentId && item.punchType === punchType && item.punchedAt === punchedAt,
+  )
+  if (existing) return created(existing)
+  const punch = {
+    punchId: createEntityId('pun'),
+    employmentId,
+    punchType,
+    punchedAt,
+    timezone: body.timezone ?? 'Asia/Shanghai',
+    sourceCode: 'web',
+  }
+  tenant.dataset.attendancePunches = [...(tenant.dataset.attendancePunches ?? []), punch]
+  return created(punch)
+})
+
+define('GET', '/v1/tenants/:tenantId/attendance/monthly-summaries', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.record.read')
+  const year = Number(ctx.query.get('year') ?? 0)
+  const month = Number(ctx.query.get('month') ?? 0)
+  const prefix = String(year).padStart(4, '0') + '-' + String(month).padStart(2, '0')
+  const byEmployment = new Map<string, { workedMinutes: number; exceptionDays: number }>()
+  for (const item of tenant.dataset.attendanceDailyResults ?? []) {
+    if (!item.workDate.startsWith(prefix)) continue
+    const current = byEmployment.get(item.employmentId) ?? { workedMinutes: 0, exceptionDays: 0 }
+    current.workedMinutes += item.workedMinutes
+    if (item.status === 'late' || item.status === 'early_leave' || item.status === 'absent') {
+      current.exceptionDays += 1
+    }
+    byEmployment.set(item.employmentId, current)
+  }
+  const items = [...byEmployment.entries()].map(([employmentId, value]) => ({
+    summaryId: 'sum_' + employmentId + '_' + prefix,
+    employmentId,
+    year,
+    month,
+    workedMinutes: value.workedMinutes,
+    overtimeMinutes: 0,
+    leaveMinutes: 0,
+    exceptionDays: value.exceptionDays,
+    status: 'draft',
+  }))
+  return ok({ items })
+})
+
+define('POST', '/v1/tenants/:tenantId/attendance/daily-results:calculate', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.record.read')
+  const body = bodyOf<{ employmentId?: string; workDate?: string }>(ctx)
+  const employmentId = requireString(body.employmentId, 'employmentId')
+  const workDate = requireString(body.workDate, 'workDate')
+  const existing = (tenant.dataset.attendanceDailyResults ?? []).find(
+    (item) => item.employmentId === employmentId && item.workDate === workDate,
+  )
+  const result = existing ?? {
+    resultId: createEntityId('adr'),
+    employmentId,
+    workDate,
+    scheduledMinutes: 480,
+    workedMinutes: 0,
+    lateMinutes: 0,
+    earlyLeaveMinutes: 0,
+    absenceMinutes: 480,
+    status: 'absent',
+    correctionNo: 0,
+    calculatedAt: nowIso(),
+  }
+  tenant.dataset.attendanceDailyResults = [
+    ...(tenant.dataset.attendanceDailyResults ?? []).filter(
+      (item) => !(item.employmentId === employmentId && item.workDate === workDate),
+    ),
+    result,
+  ]
+  return ok(result)
+})
+
+define('POST', '/v1/tenants/:tenantId/attendance/monthly-summaries:calculate', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'attendance.record.read')
+  const body = bodyOf<{ year?: number; month?: number }>(ctx)
+  const year = Number(body.year ?? 0)
+  const month = Number(body.month ?? 0)
+  const prefix = String(year).padStart(4, '0') + '-' + String(month).padStart(2, '0')
+  const byEmployment = new Map<string, { workedMinutes: number; exceptionDays: number }>()
+  for (const item of tenant.dataset.attendanceDailyResults ?? []) {
+    if (!item.workDate.startsWith(prefix)) continue
+    const current = byEmployment.get(item.employmentId) ?? { workedMinutes: 0, exceptionDays: 0 }
+    current.workedMinutes += item.workedMinutes
+    if (item.status === 'late' || item.status === 'early_leave' || item.status === 'absent') {
+      current.exceptionDays += 1
+    }
+    byEmployment.set(item.employmentId, current)
+  }
+  const items = [...byEmployment.entries()].map(([employmentId, value]) => ({
+    summaryId: 'sum_' + employmentId + '_' + prefix,
+    employmentId,
+    year,
+    month,
+    workedMinutes: value.workedMinutes,
+    overtimeMinutes: 0,
+    leaveMinutes: 0,
+    exceptionDays: value.exceptionDays,
+    status: 'closed',
+    closedAt: nowIso(),
+  }))
+  return ok({ items })
 })
 
 define('GET', '/v1/tenants/:tenantId/attendance/daily-results', (ctx) => {

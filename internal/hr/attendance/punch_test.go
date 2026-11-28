@@ -44,3 +44,75 @@ func TestListPunchesFiltersByEmploymentAndDate(t *testing.T) {
 		t.Fatalf("out-of-range = %+v, %v", empty, emptyErr)
 	}
 }
+
+func TestCreatePunchRecordsSelfPunchIdempotently(t *testing.T) {
+	env := newTestEnvironment(t)
+	service, ctx := env.service, env.ctx
+	punchedAt := time.Date(2026, 3, 2, 1, 0, 0, 0, time.UTC)
+	meta := RequestMeta{IdempotencyKey: "punch-key-1"}
+
+	view, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: PunchTypeIn, PunchedAt: punchedAt.Format(time.RFC3339)}, meta)
+	if err != nil {
+		t.Fatalf("create punch: %v", err)
+	}
+	if view.PunchType != PunchTypeIn || view.SourceCode != PunchSourceWeb {
+		t.Fatalf("view = %+v", view)
+	}
+
+	// 同一幂等键重放必须返回同一条记录,而不是新建第二行。
+	replay, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: PunchTypeIn, PunchedAt: punchedAt.Format(time.RFC3339)}, meta)
+	if err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	if replay.PunchID != view.PunchID {
+		t.Fatalf("replay punch id = %s, want %s", replay.PunchID, view.PunchID)
+	}
+
+	// 不同幂等键、同一时刻同一类型:由 source event 唯一键收敛,仍只有一条。
+	duplicate, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: PunchTypeIn, PunchedAt: punchedAt.Format(time.RFC3339)},
+		RequestMeta{IdempotencyKey: "punch-key-2"})
+	if err != nil {
+		t.Fatalf("duplicate: %v", err)
+	}
+	if duplicate.PunchID != view.PunchID {
+		t.Fatalf("duplicate punch id = %s, want %s", duplicate.PunchID, view.PunchID)
+	}
+
+	var count int64
+	if err := env.db.Model(&Punch{}).Where("tenant_id = ?", testTenantID).Count(&count).Error; err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if count != 1 {
+		t.Fatalf("punches = %d, want 1", count)
+	}
+}
+
+func TestCreatePunchValidatesInput(t *testing.T) {
+	env := newTestEnvironment(t)
+	service, ctx := env.service, env.ctx
+
+	if _, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: PunchTypeIn}, RequestMeta{}); err == nil {
+		t.Fatal("missing idempotency key must be rejected")
+	}
+	if _, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: "sideways"}, RequestMeta{IdempotencyKey: "k"}); err == nil {
+		t.Fatal("invalid punch type must be rejected")
+	}
+	future := time.Now().UTC().Add(time.Hour).Format(time.RFC3339)
+	if _, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: PunchTypeOut, PunchedAt: future}, RequestMeta{IdempotencyKey: "k2"}); err == nil {
+		t.Fatal("future punch must be rejected")
+	}
+	if _, err := service.CreatePunch(ctx, CreatePunchInput{PunchType: PunchTypeOut, PunchedAt: "not-a-time"}, RequestMeta{IdempotencyKey: "k3"}); err == nil {
+		t.Fatal("malformed timestamp must be rejected")
+	}
+}
+
+func TestResolveSelfEmploymentRejectsOtherEmployment(t *testing.T) {
+	env := newTestEnvironment(t)
+	if _, err := env.service.ResolveSelfEmployment(env.ctx, testEmploymentID); err != nil {
+		t.Fatalf("own employment should resolve: %v", err)
+	}
+	// 传入不属于本人的用工关系必须失败,防止越权读取他人考勤。
+	if _, err := env.service.ResolveSelfEmployment(env.ctx, testEmploymentID+99); err == nil {
+		t.Fatal("foreign employment must be rejected")
+	}
+}

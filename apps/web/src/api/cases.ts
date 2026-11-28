@@ -24,17 +24,31 @@ export function getCase(tenantId: string, caseType: CaseType, caseId: string): P
   return apiGet<LifecycleCase>(tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId)))
 }
 
+/** 按办理类型区分的可编辑字段,与后端 PATCH 请求体一一对应。 */
+export type CaseUpdateBody =
+  | { targetStartOn?: string; employmentType?: string; probationEndsOn?: string | null }
+  | { dueOn?: string; evaluation?: string | null; decisionCode?: string | null }
+  | { requestedLastDay?: string; reasonCode?: string; reason?: string | null }
+
 export function updateCase(
   tenantId: string,
   caseType: CaseType,
   caseId: string,
-  body: { effectiveOn?: string; ownerName?: string },
+  body: CaseUpdateBody,
   version: number,
 ): Promise<LifecycleCase> {
   return apiPatch<LifecycleCase>(
     tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId)),
     body,
     { ifMatch: version },
+  )
+}
+
+export function retryCaseWorkflow(tenantId: string, caseType: CaseType, caseId: string): Promise<LifecycleCase> {
+  return apiPost<LifecycleCase>(
+    tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId) + '/actions/retry-workflow-start'),
+    {},
+    { idempotencyKey: createIdempotencyKey() },
   )
 }
 

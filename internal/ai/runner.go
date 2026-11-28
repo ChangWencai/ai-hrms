@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -68,6 +69,10 @@ func (s *Service) CreateRun(ctx context.Context, input CreateRunInput, idempoten
 		return CreateRunResult{}, apperr.From(lookupErr)
 	} else if found {
 		return runCreated(existing, actor.TenantID), nil
+	}
+	// 套餐月度额度:幂等重放不重复计费,只有新建 Run 才检查。
+	if err := s.checkRunQuota(ctx, actor.TenantID); err != nil {
+		return CreateRunResult{}, err
 	}
 	version, err := s.store.ActiveAgentVersion(ctx, actor.TenantID)
 	if err != nil {
@@ -1767,4 +1772,28 @@ func (s *Service) interviewArg(ctx context.Context, call ToolCall) (recruitment.
 		return recruitment.InterviewView{}, apperr.Validation(apperr.FieldError{Field: "interviewId", Code: "INVALID_ID", Message: "面试标识格式不正确。"})
 	}
 	return s.recruitment.GetInterview(ctx, interviewID)
+}
+
+// checkRunQuota rejects a new run when the tenant already used this month's
+// plan limit. Reporting-only usage (billing invoices) is not enough: without
+// this gate an over-quota tenant keeps consuming model budget.
+func (s *Service) checkRunQuota(ctx context.Context, tenantID uint64) error {
+	if s.planLimit == nil {
+		return nil
+	}
+	limit, enforced := s.planLimit.AIRunLimit(ctx)
+	if !enforced || limit == 0 {
+		return nil
+	}
+	now := s.now().UTC()
+	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
+	used, err := s.store.CountRunsSince(ctx, tenantID, monthStart)
+	if err != nil {
+		return apperr.From(err)
+	}
+	if used >= limit {
+		return apperr.New(http.StatusTooManyRequests, "AI_QUOTA_EXCEEDED", "AI quota exceeded",
+			"本月 AI 助手调用次数已达套餐上限，请升级套餐或联系管理员。")
+	}
+	return nil
 }

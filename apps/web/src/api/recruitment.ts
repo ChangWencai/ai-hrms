@@ -47,6 +47,18 @@ export function createApplication(tenantId: string, body: { candidateId: string;
   return apiPost<RecruitmentApplication>(tenantPath(tenantId, '/applications'), body, { idempotencyKey: createIdempotencyKey() })
 }
 
+export function advanceApplication(
+  tenantId: string,
+  applicationId: string,
+  body: { stage: string; reasonCode?: string },
+): Promise<RecruitmentApplication> {
+  return apiPost<RecruitmentApplication>(
+    tenantPath(tenantId, '/applications/' + encodeURIComponent(applicationId) + '/actions/advance'),
+    { stage: body.stage, reasonCode: body.reasonCode ?? '' },
+    { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
 export function listInterviews(tenantId: string, applicationId: string): Promise<{ items: RecruitmentInterview[] }> {
   return apiGet<{ items: RecruitmentInterview[] }>(
     tenantPath(tenantId, '/applications/' + encodeURIComponent(applicationId) + '/interviews'),

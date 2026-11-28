@@ -72,7 +72,7 @@ cd apps/web && pnpm test && pnpm build
 
 ## 数据库
 
-生产库先应用 `docs/ai-native-hr/DATABASE_SCHEMA.sql` 基线,再按序应用 `migrations/0002`–`0008`。内嵌开发库由 GORM AutoMigrate 生成;**修改模型列后必须 `make dev-reset`**,否则旧库会因无法补充非空列而启动失败。
+生产库先应用 `docs/ai-native-hr/DATABASE_SCHEMA.sql` 基线,再按序应用 `migrations/0002`–`0016`。内嵌开发库由 GORM AutoMigrate 生成;**修改模型列后必须 `make dev-reset`**,否则旧库会因无法补充非空列而启动失败。
 
 ## 已实现范围
 

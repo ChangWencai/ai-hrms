@@ -517,11 +517,18 @@ define('POST', '/v1/tenants/:tenantId/employment-documents', (ctx) => {
 define('GET', '/v1/tenants/:tenantId/attendance/records', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'attendance.record.read')
+  // 与后端一致:该接口返回原始打卡流水,且必须指定用工关系。
   const employmentId = ctx.query.get('employmentId') ?? ''
-  let items = tenant.dataset.attendanceRecords ?? []
-  if (employmentId) items = items.filter((item) => item.employmentId === employmentId)
+  if (!employmentId) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '请指定员工用工关系。', {
+      errors: [{ field: 'employmentId', code: 'REQUIRED', message: '该字段必填。' }],
+    })
+  }
   const limit = Number(ctx.query.get('limit') ?? 50)
-  return ok({ items: items.slice(0, Number.isFinite(limit) ? limit : 50) })
+  const items = (tenant.dataset.attendancePunches ?? [])
+    .filter((item) => item.employmentId === employmentId)
+    .slice(0, Number.isFinite(limit) ? limit : 50)
+  return ok({ items })
 })
 
 
@@ -736,6 +743,100 @@ define('GET', '/v1/platform/plans', (ctx) => {
   const user = requirePlatform(ctx)
   requirePlatformCapability(user, 'platform.plan.read')
   return ok({ items: ctx.db.billingPlans })
+})
+
+define('POST', '/v1/platform/plans', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.plan.manage')
+  const body = (ctx.body ?? {}) as {
+    code?: string
+    name?: string
+    description?: string
+    monthlyPriceCents?: number
+    currency?: string
+    seatQuota?: number
+    aiTokenQuota?: number
+  }
+  const code = String(body.code ?? '').trim()
+  if (!code) throw new MockProblem(422, 'VALIDATION_FAILED', '套餐代码不能为空。')
+  if (ctx.db.billingPlans.some((plan) => plan.planCode === code)) {
+    throw new MockProblem(409, 'DUPLICATE_PLAN_CODE', '套餐代码已存在。')
+  }
+  const plan = {
+    planId: createEntityId('plan'),
+    planCode: code,
+    name: String(body.name ?? code),
+    description: body.description ?? '',
+    monthlyPriceCents: Number(body.monthlyPriceCents ?? 0),
+    currency: body.currency || 'CNY',
+    seatQuota: body.seatQuota,
+    aiTokenQuota: body.aiTokenQuota,
+    status: 'active',
+  }
+  ctx.db.billingPlans = [...ctx.db.billingPlans, plan]
+  return created(plan)
+})
+
+define('PATCH', '/v1/platform/plans/:planId', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.plan.manage')
+  const plan = ctx.db.billingPlans.find((item) => item.planId === ctx.params.planId)
+  if (!plan) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '套餐不存在。')
+  const body = (ctx.body ?? {}) as {
+    name?: string
+    description?: string
+    monthlyPriceCents?: number
+    seatQuota?: number
+    aiTokenQuota?: number
+    status?: string
+  }
+  const updated = {
+    ...plan,
+    name: body.name ?? plan.name,
+    description: body.description ?? plan.description,
+    monthlyPriceCents: body.monthlyPriceCents ?? plan.monthlyPriceCents,
+    seatQuota: body.seatQuota ?? plan.seatQuota,
+    aiTokenQuota: body.aiTokenQuota ?? plan.aiTokenQuota,
+    status: body.status ?? plan.status,
+  }
+  ctx.db.billingPlans = ctx.db.billingPlans.map((item) => (item.planId === updated.planId ? updated : item))
+  return ok(updated)
+})
+
+define('PUT', '/v1/platform/tenants/:tenantId/subscription', (ctx) => {
+  const user = requirePlatform(ctx)
+  requirePlatformCapability(user, 'platform.subscription.manage')
+  const tenant = requireTenant(ctx)
+  const body = (ctx.body ?? {}) as {
+    planId?: string
+    startsOn?: string
+    endsOn?: string
+    seatCount?: number
+    aiTokenQuota?: number
+    renewalMode?: string
+  }
+  const plan = ctx.db.billingPlans.find((item) => item.planId === body.planId)
+  if (!plan) throw new MockProblem(422, 'VALIDATION_FAILED', '套餐不存在。')
+  const startsOn = body.startsOn || new Date().toISOString().slice(0, 10)
+  const endsOn = body.endsOn || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const subscription = {
+    subscriptionId: createEntityId('sub'),
+    tenantId: tenant.dataset.tenantId,
+    planId: plan.planId,
+    planCode: plan.planCode,
+    planName: plan.name,
+    status: 'active',
+    startsOn,
+    endsOn,
+    seatCount: body.seatCount ?? tenant.dataset.members.length,
+    aiTokenQuota: body.aiTokenQuota,
+    renewalMode: body.renewalMode ?? 'manual',
+    version: (tenant.dataset.billingSubscription?.version ?? 0) + 1,
+    allowedActions: ['renew'],
+    createdAt: nowIso(),
+  }
+  tenant.dataset.billingSubscription = subscription
+  return ok(subscription)
 })
 
 define('GET', '/v1/tenants/:tenantId/subscription', (ctx) => {

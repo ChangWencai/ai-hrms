@@ -96,11 +96,104 @@ async function createCandidate(): Promise<void> {
 
 const interviewDialog = ref(false)
 const offerDialog = ref(false)
+const applicationDialog = ref(false)
+const feedbackDialog = ref(false)
 const activeApplication = ref<RecruitmentApplication | null>(null)
+const activeInterview = ref<RecruitmentInterview | null>(null)
 const interviews = ref<RecruitmentInterview[]>([])
 const offers = ref<JobOffer[]>([])
 const interviewForm = ref({ round: 1, type: 'video', startAt: '', endAt: '' })
 const offerForm = ref({ compensation: '', currency: 'CNY', expiresAt: '' })
+const applicationForm = ref({ candidateId: '', requisitionId: '' })
+const feedbackForm = ref({ recommendation: 'hire', feedback: '', evidence: '' })
+
+/** 阶段编码 → 中文标签,与后端 stage_code 取值一一对应。 */
+const stageLabels: Record<string, string> = {
+  applied: '已投递',
+  screening: '筛选中',
+  interview: '面试中',
+  offer: '已发 Offer',
+  hired: '已录用',
+  rejected: '已拒绝',
+}
+
+function stageLabel(stage: string): string {
+  return stageLabels[stage] ?? stage
+}
+
+/** 把 allowedActions 中的 advance:{stage} 拆成可渲染的流转按钮。 */
+function advanceTargets(item: RecruitmentApplication): string[] {
+  return item.allowedActions
+    .filter((action) => action.startsWith('advance:'))
+    .map((action) => action.slice('advance:'.length))
+}
+
+async function advanceApplicationTo(item: RecruitmentApplication, stage: string): Promise<void> {
+  if (stage === 'rejected') {
+    try {
+      await ElMessageBox.confirm('拒绝后该申请将结束且不可撤回。确认拒绝?', '拒绝申请', {
+        type: 'warning',
+        confirmButtonText: '拒绝',
+        cancelButtonText: '取消',
+      })
+    } catch {
+      return
+    }
+  }
+  try {
+    const updated = await recruitmentApi.advanceApplication(tenantId.value, item.applicationId, { stage })
+    ElMessage.success('申请已流转到「' + stageLabel(updated.stage) + '」')
+    if (activeApplication.value?.applicationId === updated.applicationId) {
+      activeApplication.value = updated
+    }
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  }
+}
+
+async function createApplicationForCandidate(): Promise<void> {
+  saving.value = true
+  try {
+    await recruitmentApi.createApplication(tenantId.value, {
+      candidateId: applicationForm.value.candidateId,
+      requisitionId: applicationForm.value.requisitionId,
+    })
+    applicationDialog.value = false
+    applicationForm.value = { candidateId: '', requisitionId: '' }
+    ElMessage.success('投递已创建')
+    await load()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
+
+function openFeedback(interview: RecruitmentInterview): void {
+  activeInterview.value = interview
+  feedbackForm.value = { recommendation: 'hire', feedback: '', evidence: '' }
+  feedbackDialog.value = true
+}
+
+async function submitInterviewFeedback(): Promise<void> {
+  if (!activeInterview.value) return
+  saving.value = true
+  try {
+    await recruitmentApi.submitInterviewFeedback(tenantId.value, activeInterview.value.interviewId, {
+      recommendation: feedbackForm.value.recommendation,
+      feedback: feedbackForm.value.feedback,
+      evidence: feedbackForm.value.evidence || undefined,
+    })
+    feedbackDialog.value = false
+    ElMessage.success('面试评价已提交')
+    await loadDetail()
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
 
 function openApplication(item: RecruitmentApplication): void {
   activeApplication.value = item
@@ -197,6 +290,7 @@ onMounted(load)
     <PageHeader title="招聘" description="招聘需求、候选人与申请流转">
       <template #actions>
         <el-button size="small" @click="candidateDialog = true">登记候选人</el-button>
+        <el-button size="small" :disabled="candidates.length === 0 || requisitions.length === 0" @click="applicationDialog = true">发起投递</el-button>
         <el-button size="small" type="primary" @click="requisitionDialog = true">新建招聘需求</el-button>
       </template>
     </PageHeader>
@@ -239,11 +333,22 @@ onMounted(load)
         <el-table v-else :data="applications" size="small">
           <el-table-column prop="applicationNo" label="申请编号" width="160" />
           <el-table-column prop="candidateName" label="候选人" width="140" />
-          <el-table-column prop="stage" label="阶段" width="120" />
+          <el-table-column label="阶段" width="120">
+            <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
+          </el-table-column>
           <el-table-column prop="status" label="状态" width="100" />
-          <el-table-column label="操作" width="120">
+          <el-table-column label="操作" min-width="240">
             <template #default="{ row }">
               <el-button link type="primary" @click="openApplication(row)">详情</el-button>
+              <el-button
+                v-for="target in advanceTargets(row)"
+                :key="target"
+                link
+                :type="target === 'rejected' ? 'danger' : 'primary'"
+                @click="advanceApplicationTo(row, target)"
+              >
+                {{ target === 'rejected' ? '拒绝' : '转到' + stageLabel(target) }}
+              </el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -309,12 +414,80 @@ onMounted(load)
         </template>
       </el-dialog>
 
+      <el-dialog v-model="applicationDialog" title="发起投递" width="480px">
+        <el-form label-width="96px">
+          <el-form-item label="候选人">
+            <el-select v-model="applicationForm.candidateId" placeholder="选择候选人" filterable>
+              <el-option v-for="item in candidates" :key="item.candidateId" :label="item.fullName" :value="item.candidateId" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="招聘需求">
+            <el-select v-model="applicationForm.requisitionId" placeholder="选择已开放的招聘需求" filterable>
+              <el-option
+                v-for="item in requisitions"
+                :key="item.requisitionId"
+                :label="item.requisitionNo + ' · ' + item.departmentName"
+                :value="item.requisitionId"
+                :disabled="item.status !== 'open'"
+              />
+            </el-select>
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="applicationDialog = false">取消</el-button>
+          <el-button
+            type="primary"
+            :loading="saving"
+            :disabled="!applicationForm.candidateId || !applicationForm.requisitionId"
+            @click="createApplicationForCandidate"
+          >
+            创建
+          </el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="feedbackDialog" title="面试评价" width="520px">
+        <el-form label-width="96px">
+          <el-form-item label="评价结论">
+            <el-select v-model="feedbackForm.recommendation">
+              <el-option label="强烈推荐" value="strong_hire" />
+              <el-option label="推荐" value="hire" />
+              <el-option label="不推荐" value="no_hire" />
+              <el-option label="强烈不推荐" value="strong_no_hire" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="评价内容">
+            <el-input v-model="feedbackForm.feedback" type="textarea" :rows="4" placeholder="记录评价要点" />
+          </el-form-item>
+          <el-form-item label="依据">
+            <el-input v-model="feedbackForm.evidence" type="textarea" :rows="2" placeholder="可引用的具体表现或题目" />
+          </el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button @click="feedbackDialog = false">取消</el-button>
+          <el-button type="primary" :loading="saving" :disabled="!feedbackForm.feedback.trim()" @click="submitInterviewFeedback">
+            提交评价
+          </el-button>
+        </template>
+      </el-dialog>
+
       <el-drawer :model-value="activeApplication !== null" title="申请详情" size="480px" @close="activeApplication = null">
         <template v-if="activeApplication">
-          <p class="recruitment-view__meta">申请 {{ activeApplication.applicationNo }} · {{ activeApplication.candidateName }}</p>
+          <p class="recruitment-view__meta">
+            申请 {{ activeApplication.applicationNo }} · {{ activeApplication.candidateName }} · 当前阶段 {{ stageLabel(activeApplication.stage) }}
+          </p>
           <div class="recruitment-view__actions">
             <el-button size="small" @click="interviewDialog = true">安排面试</el-button>
             <el-button size="small" type="primary" @click="offerDialog = true">发起 Offer</el-button>
+            <el-button
+              v-for="target in advanceTargets(activeApplication)"
+              :key="target"
+              size="small"
+              :type="target === 'rejected' ? 'danger' : 'default'"
+              @click="advanceApplicationTo(activeApplication, target)"
+            >
+              {{ target === 'rejected' ? '拒绝申请' : '转到' + stageLabel(target) }}
+            </el-button>
           </div>
           <el-divider>面试</el-divider>
           <EmptyState v-if="interviews.length === 0" title="暂无面试" description="安排面试后显示在这里。" />
@@ -324,6 +497,11 @@ onMounted(load)
             <el-table-column prop="status" label="状态" width="110" />
             <el-table-column label="反馈数" width="90">
               <template #default="{ row }">{{ row.feedback.length }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="90">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="openFeedback(row)">评价</el-button>
+              </template>
             </el-table-column>
           </el-table>
           <el-divider>Offer</el-divider>

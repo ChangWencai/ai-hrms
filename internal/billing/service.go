@@ -782,3 +782,26 @@ func parsePeriod(period string, fallback time.Time) (time.Time, error) {
 	}
 	return parsed, nil
 }
+
+// AIRunLimit implements the ai service's PlanLimit contract: it reports the
+// tenant plan's monthly AI run limit. ok=false means the tenant has no active
+// plan limit, and the caller keeps running without a quota.
+func (s *Service) AIRunLimit(ctx context.Context) (uint64, bool) {
+	actor, err := tenant.FromContext(ctx)
+	if err != nil {
+		return 0, false
+	}
+	current, err := s.store.CurrentSubscription(ctx, actor.TenantID)
+	if err != nil {
+		return 0, false
+	}
+	plan, err := s.store.PlanByID(ctx, current.PlanID)
+	if err != nil {
+		return 0, false
+	}
+	limits := decodeLimits(plan.LimitsJSON)
+	if limits.AIRunsPerMonth == nil {
+		return 0, false
+	}
+	return *limits.AIRunsPerMonth, true
+}

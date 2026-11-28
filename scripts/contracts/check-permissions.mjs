@@ -15,6 +15,13 @@ const RESERVED = new Set([
   'platform.tenant.manage',
   'platform.usage.read',
   'workflow.template.write',
+  // 平台能力码：平台端点由 AuthorizePlatform 中间件校验运营者身份,
+  // 租户授权器无法评估 platform.* 码,因此不通过租户处理器校验执行。
+  'platform.plan.read',
+  'platform.plan.manage',
+  'platform.subscription.manage',
+  'platform.invoice.read',
+  'platform.invoice.manage',
 ])
 
 const catalogSource = fs.readFileSync(CATALOG, 'utf8')

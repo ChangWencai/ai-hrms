@@ -68,7 +68,7 @@ function syncCaseFromInstance(dataset: TenantDataset, instance: WorkflowInstance
     item.allowedActions = ['complete_case']
   } else if (instance.status === 'rejected') {
     item.status = 'rejected'
-    item.allowedActions = ['update_case']
+    item.allowedActions = ['update_case', 'submit_workflow']
   }
   item.version += 1
   item.updatedAt = nowIso()
@@ -96,15 +96,30 @@ for (const family of CASE_FAMILIES) {
     requireCapability(tenant, 'employee.lifecycle.manage')
     const item = findCase(tenant.dataset, ctx.params.caseId, family.caseType)
     requireIfMatch(ctx, item.version)
-    const body = bodyOf<{ effectiveOn?: string; ownerName?: string }>(ctx)
-    if (body.effectiveOn) item.effectiveOn = body.effectiveOn
-    if (body.ownerName) item.ownerName = body.ownerName
+    if (item.status !== 'draft' && item.status !== 'rejected') {
+      throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '只有草稿或被退回的办理可以修改。')
+    }
+    // 与后端 PATCH 请求体一致:入职用 targetStartOn,转正用 dueOn,离职用 requestedLastDay。
+    const body = bodyOf<{
+      targetStartOn?: string
+      employmentType?: string
+      probationEndsOn?: string | null
+      dueOn?: string
+      evaluation?: string | null
+      decisionCode?: string | null
+      requestedLastDay?: string
+      reasonCode?: string
+      reason?: string | null
+    }>(ctx)
+    const dateField =
+      family.caseType === 'onboarding' ? body.targetStartOn : family.caseType === 'probation' ? body.dueOn : body.requestedLastDay
+    if (dateField) item.effectiveOn = dateField
     item.version += 1
     item.updatedAt = nowIso()
     return ok(item)
   })
 
-  define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId:submit', (ctx) => {
+  define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId/actions/submit', (ctx) => {
     const tenant = requireTenant(ctx)
     requireCapability(tenant, 'employee.lifecycle.manage')
     requireIdempotency(ctx)
@@ -155,11 +170,11 @@ for (const family of CASE_FAMILIES) {
     item.workflowInstanceId = instanceId
     item.version += 1
     item.updatedAt = nowIso()
-    item.allowedActions = ['update_case']
+    item.allowedActions = []
     return ok(item)
   })
 
-  define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId:complete', (ctx) => {
+  define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId/actions/complete', (ctx) => {
     const tenant = requireTenant(ctx)
     requireCapability(tenant, 'employee.lifecycle.manage')
     requireIdempotency(ctx)
@@ -168,6 +183,23 @@ for (const family of CASE_FAMILIES) {
       throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '审批通过后才能完成办理。')
     }
     item.status = 'completed'
+    item.version += 1
+    item.updatedAt = nowIso()
+    item.allowedActions = []
+    return ok(item)
+  })
+
+  define('POST', '/v1/tenants/:tenantId/' + family.path + '/:caseId/actions/retry-workflow-start', (ctx) => {
+    const tenant = requireTenant(ctx)
+    requireCapability(tenant, 'employee.lifecycle.manage')
+    requireIdempotency(ctx)
+    const item = findCase(tenant.dataset, ctx.params.caseId, family.caseType)
+    if (item.status !== 'blocked') {
+      throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '只有启动受阻的办理可以重试。')
+    }
+    // 与后端一致:重试成功后直接进入待审批,而不是退回草稿。
+    item.status = 'pending_approval'
+    item.workflowStartStatus = 'started'
     item.version += 1
     item.updatedAt = nowIso()
     item.allowedActions = []

@@ -811,7 +811,10 @@ func (h *Handlers) CalculateDaily(w http.ResponseWriter, r *http.Request) {
 
 // ListDailyResults handles GET /v1/tenants/{tenantId}/attendance/daily-results.
 func (h *Handlers) ListDailyResults(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "attendance.record.read") {
+	canReadAll := h.allows(r, "attendance.record.read")
+	if !canReadAll && !h.allows(r, "attendance.record.read_self") {
+		// 两者都没有:走统一拒绝路径,保证错误码稳定。
+		h.require(w, r, "attendance.record.read")
 		return
 	}
 	employmentID := uint64(0)
@@ -822,6 +825,15 @@ func (h *Handlers) ListDailyResults(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		employmentID = decoded
+	}
+	if !canReadAll {
+		// 仅有本人权限:强制收敛到调用者本人的用工关系,避免越权读取同事考勤。
+		selfID, err := h.service.ResolveSelfEmployment(r.Context(), employmentID)
+		if err != nil {
+			httpx.WriteError(w, r, err)
+			return
+		}
+		employmentID = selfID
 	}
 	items, err := h.service.ListDailyResults(r.Context(), employmentID, r.URL.Query().Get("from"), r.URL.Query().Get("to"))
 	if err != nil {
@@ -870,4 +882,42 @@ func (h *Handlers) ListMonthlySummaries(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+type createPunchRequest struct {
+	EmploymentID string `json:"employmentId"`
+	PunchType    string `json:"punchType"`
+	PunchedAt    string `json:"punchedAt"`
+	Timezone     string `json:"timezone"`
+	Location     string `json:"location"`
+}
+
+// CreatePunch handles POST /v1/tenants/{tenantId}/attendance/punches.
+func (h *Handlers) CreatePunch(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "attendance.punch.create_self") {
+		return
+	}
+	body, ok := decodeBody[createPunchRequest](w, r)
+	if !ok {
+		return
+	}
+	employmentID := uint64(0)
+	if trimmed := strings.TrimSpace(body.EmploymentID); trimmed != "" {
+		decoded, err := ids.Decode(ids.Employment, trimmed)
+		if err != nil {
+			httpx.WriteError(w, r, apperr.BadRequest.WithDetail("employmentId 格式不正确。"))
+			return
+		}
+		employmentID = decoded
+	}
+	meta := RequestMeta{IdempotencyKey: strings.TrimSpace(r.Header.Get("Idempotency-Key"))}
+	view, err := h.service.CreatePunch(r.Context(), CreatePunchInput{
+		EmploymentID: employmentID, PunchType: body.PunchType, PunchedAt: body.PunchedAt,
+		Timezone: body.Timezone, Location: body.Location,
+	}, meta)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusCreated, view)
 }

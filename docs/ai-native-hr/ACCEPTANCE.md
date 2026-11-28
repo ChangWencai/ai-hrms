@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 格式化 / 静态检查 / 单元与集成测试 / lint | `make check` | 通过，lint 0 issues |
 | 二进制构建 | `make build` | `bin/gateway-api`、`bin/event-worker` 构建成功 |
-| 库结构与迁移静态校验 | `make db-check` | 通过：113 张基线表、10 个有序迁移、12 个新增列；路由严格对齐 213 条；196 个处理器全部校验权限；前端 API 覆盖 109 条路径 |
+| 库结构与迁移静态校验 | `make db-check` | 通过：116 张基线表、15 个有序迁移；路由严格对齐 239 条；处理器权限校验全覆盖；前端 API 覆盖全部契约路径 |
 | 契约一致性 | `make contracts-check` | 48 项检查通过；215 条路由 / 165 条路径 / 27 个领域 / 23 个事件 / 4 个 proto |
 | 前端类型与测试 | `cd apps/web && npx vue-tsc --noEmit && npx vitest run` | 28 个测试文件 92 项测试通过 |
 | 前端构建 | `cd apps/web && npx vite build` | 构建成功 |
@@ -43,19 +43,15 @@
 ### 内部 gRPC
 4 个服务（Employee/Attendance/Workflow/Knowledge，11 个 RPC）实现、身份拦截器（fail-closed）、可选监听与优雅关闭、bufconn 测试。
 
-## 3. 待补齐接口（交叉校验发现）
+## 3. 待补齐接口（已全部补齐）
 
-\`scripts/contracts/check-routes.mjs\` 将实现与契约逐条比对，以下 5 条契约已定义但 REST 尚未实现：
+此前 \`check-routes.mjs\` 发现的 5 条「契约已定义、REST 未实现」路由已全部落地，\`--strict\`（\`make db-check\`）通过：
 
-| 路由 | 说明 |
-| --- | --- |
-| \`GET /v1/tenants/{tenantId}/departments/{departmentId}\` | 部门详情 |
-| \`GET /v1/tenants/{tenantId}/positions/{positionId}\` | 岗位详情 |
-| \`GET /v1/tenants/{tenantId}/attendance/records\` | 考勤记录查询 |
-| \`GET /v1/tenants/{tenantId}/payroll/payslips/{id}\` | 管理侧工资单详情 |
-| \`POST /v1/tenants/{tenantId}/workflows/tasks/{id}/actions/act\` | 流程任务动作（gRPC 已实现） |
-
-另外 4 条实现侧路由的差异来自自定义动作写法（\`...:confirm\`、\`:preview\`、\`:upload\`）的归一化差异，非真实缺口；脚本的归一化规则待完善后再启用 \`--strict\`。
+- \`GET /v1/tenants/{tenantId}/departments/{departmentId}\`
+- \`GET /v1/tenants/{tenantId}/positions/{positionId}\`
+- \`GET /v1/tenants/{tenantId}/attendance/records\`
+- \`GET /v1/tenants/{tenantId}/payroll/payslips/{payslipId}\`
+- \`POST /v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act\`
 
 ## 4. 未覆盖项
 
@@ -299,7 +295,7 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 | 项 | 原因 | 现状 |
 | --- | --- | --- |
 | 真实模型网关调用 | 需外部 API Key | Mock 网关 + httptest 覆盖协议 |
-| 邮件/短信通道 | 未接入外部服务 | 开发信箱（DevMailer）覆盖流程 |
+| 邮件/短信通道 | 已接入 | 阿里云短信与 SMTP 邮件已实现（验证码、邀请、入职欢迎短信）；业务通知仍为站内信 |
 | 监控告警与看板 | 需外部 Prometheus/Grafana 部署 | 服务已暴露 `/metrics`（含路由级请求计数与延迟直方图）、`/healthz` 与 OTLP 追踪；告警表达式见[运维手册](OPERATIONS.md) |
 | gRPC mTLS 注入约定 | 依赖基础设施 | 接口与鉴权已实现，注入方式待部署时确定 |
 
@@ -400,8 +396,8 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 
 ### 13.5 仍未覆盖
 
-- 真实模型网关调用（需外部 API Key）、邮件/短信通道（需外部服务商）、
-  监控看板（需 Prometheus/Grafana 部署）三项与第 12 章一致，属外部依赖。
+- 真实模型网关调用（需外部 API Key）、业务通知的邮件/短信渠道（需产品定义渠道偏好表）、
+  监控看板（需 Prometheus/Grafana 部署）三项属外部依赖或需求扩展。
 - 审计表的归档与分区策略已给出建议（见[运维手册](OPERATIONS.md)第 8 章），
   尚未实施分区，需按上线后的真实写入量决定。
 
@@ -596,7 +592,7 @@ PRD 的 46 个编号功能点（ORG/ATT/PAY/PERF/REC/ESS/SAAS/TRAIN）全部有�
 | 工作区 | 干净，无未提交改动 |
 | `make check` | 通过，lint 0 issues |
 | `make build` | bin/gateway-api 与 bin/event-worker 构建成功 |
-| `make db-check` | 113 张基线表，REST 面与契约一致 |
+| `make db-check` | 116 张基线表、15 个迁移，REST 面与契约一致 |
 | `make contracts-check` | 5 类检查（44 项契约 + 后端权限码 + 接口文档一致性 + 前端权限码 + 前端路由一致性）全部通过 |
 | 冒烟脚本 | **7 / 7 通过**（smoke / business / approval / security / concurrency / idempotency / ess）|
 | 前端 | vue-tsc 无错误，29 个测试文件 93 项通过，vite build 成功，主包 205 KB |
@@ -1078,3 +1074,19 @@ PRD P2 列出「可视化流程设计器」。此前只有表格形式的节点�
 ### 27.4 最后一处核查
 
 菜单「培训发展：课程、培训计划、报名、学习记录、考试」中的「考试」曾疑似缺失。核对 PRD 6.7 功能清单后确认：TRAIN-004 把「考试结果」定义为**学习记录的字段**，而非独立考试实体。实现中 `training_enrollments` 的 `result_ciphertext`（加密存储）即对应此字段，因此该项已满足，不构成缺口。
+
+## 28. 独立复核轮（契约、Mock 与真实后端一致性）
+
+本轮以「产品文档为意图基线、代码为事实」逐条复核，修复了此前自评未发现的缺口：
+
+| 类别 | 问题 | 修复 |
+| --- | --- | --- |
+| 权限语义 | `attendance.record.read_self` 仅存在于前端与 Mock，后端未定义；日考勤结果只接受运营者权限，员工端不可用 | 新增目录码与自助角色授予；日结果接口在仅有本人权限时强制收敛到调用者本人用工关系，并对不属于本人的 `employmentId` 返回失败 |
+| 功能缺口 | 打卡（PRD ATT-002）只有补卡写入，没有本人打卡接口 | 新增 `POST /attendance/punches`（幂等键 + source event 唯一键去重 + 审计），补契约、权限、Mock 与移动端入口 |
+| 前端闭环 | 招聘阶段流转与面试评价、培训场次创建、证明开具/驳回、案件草稿编辑在界面上不可达 | 补齐 API 与页面动作；平台端新增套餐目录与租户订阅设置 |
+| 契约漂移 | 14 条已实现路由未写入 API 设计；2 条平台路由写作 `/platform/...` | 全部补入 §3.1 表并统一 `/v1` 前缀 |
+| Mock 保真 | 案件动作名（`submit_case` vs 后端 `submit_workflow`）、`/:caseId:submit` 路径形状、日结果与打卡记录混用同一数据集、培训场次与考勤计算缺失 | Mock 与真实后端对齐，避免「测试全绿但真实环境不可用」 |
+| 额度控制 | 套餐 AI 配额只在开票时统计，不拦截运行 | 创建 Run 时校验本月调用次数，超限返回 `429 AI_QUOTA_EXCEEDED` |
+| 文档同步 | 迁移编号、验收结论、表数量等过期描述 | 同步为当前事实（116 表 / 15 迁移 / 239 路由） |
+
+验证：`make check`（lint 0 issues）、`make build`、`make db-check`（含 `--strict`）、`make contracts-check`（44+5 项）、前端 `vue-tsc`、`vitest` 41 文件 124 项、`vite build` 全部通过；`go test ./...` 全绿。

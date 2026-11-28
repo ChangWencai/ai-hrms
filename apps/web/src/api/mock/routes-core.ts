@@ -120,6 +120,8 @@ const SELF_SCOPED_CAPABILITIES = new Set([
   'employee.self.read',
   'attendance.leave.read_self',
   'attendance.leave.create_self',
+  'attendance.record.read_self',
+  'attendance.punch.create_self',
   'ai.memory.manage',
   'payroll.payslip.read_self',
 ])

@@ -149,8 +149,22 @@ type Service struct {
 	log         *slog.Logger
 	now         func() time.Time
 
+	// planLimit gates new runs against the tenant plan quota. Nil means the
+	// deployment does not enforce AI quotas (e.g. local development).
+	planLimit PlanLimit
+
 	conversationRetention time.Duration
 }
+
+// PlanLimit exposes the tenant plan's monthly AI run limit (PRD 模型成本控制).
+type PlanLimit interface {
+	// AIRunLimit returns the monthly limit; ok=false means unlimited.
+	AIRunLimit(ctx context.Context) (limit uint64, ok bool)
+}
+
+// SetPlanLimit wires the quota source after construction, because billing is
+// built after the AI service in the app wiring.
+func (s *Service) SetPlanLimit(limit PlanLimit) { s.planLimit = limit }
 
 // NewService builds the AI runtime.
 func NewService(options Options) (*Service, error) {

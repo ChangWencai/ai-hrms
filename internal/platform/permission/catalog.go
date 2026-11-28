@@ -65,6 +65,7 @@ const (
 	AttendancePolicyRead        Code = "attendance.policy.read"
 	AttendancePolicyWrite       Code = "attendance.policy.write"
 	AttendanceRecordRead        Code = "attendance.record.read"
+	AttendanceRecordReadSelf    Code = "attendance.record.read_self"
 	AttendanceLeaveTypeRead     Code = "attendance.leave_type.read"
 	AttendanceLeaveTypeWrite    Code = "attendance.leave_type.write"
 	AttendanceLeaveRead         Code = "attendance.leave.read"
@@ -85,6 +86,7 @@ const (
 	AttendanceShiftWrite        Code = "attendance.shift.write"
 	AttendanceScheduleRead      Code = "attendance.schedule.read"
 	AttendanceScheduleWrite     Code = "attendance.schedule.write"
+	AttendancePunchCreate       Code = "attendance.punch.create_self"
 
 	WorkflowTemplateRead  Code = "workflow.template.read"
 	WorkflowTemplateWrite Code = "workflow.template.write"
@@ -179,6 +181,7 @@ var Catalog = []Definition{
 	{AttendancePolicyRead, "attendance.policy", "read", "查看考勤规则", true},
 	{AttendancePolicyWrite, "attendance.policy", "write", "维护考勤规则", true},
 	{AttendanceRecordRead, "attendance.record", "read", "查看考勤记录", true},
+	{AttendanceRecordReadSelf, "attendance.record", "read_self", "查看本人考勤结果", false},
 	{AttendanceLeaveTypeRead, "attendance.leave_type", "read", "查看假期类型", true},
 	{AttendanceLeaveTypeWrite, "attendance.leave_type", "write", "维护假期类型", true},
 	{AttendanceLeaveRead, "attendance.leave", "read", "查看授权范围请假", true},
@@ -199,6 +202,7 @@ var Catalog = []Definition{
 	{AttendanceShiftWrite, "attendance.shift", "write", "维护班次", true},
 	{AttendanceScheduleRead, "attendance.schedule", "read", "查看排班", true},
 	{AttendanceScheduleWrite, "attendance.schedule", "write", "维护排班", true},
+	{AttendancePunchCreate, "attendance.punch", "create_self", "本人打卡", false},
 	{WorkflowTemplateRead, "workflow.template", "read", "查看流程模板", true},
 	{WorkflowTemplateWrite, "workflow.template", "write", "维护流程模板", true},
 	{WorkflowInstanceRead, "workflow.instance", "read", "查看流程实例", true},
@@ -361,6 +365,7 @@ var RoleTemplates = []RoleTemplate{
 			EmployeeSelfRead, AttendanceLeaveReadSelf, AttendanceLeaveCreate, AttendanceLeaveRead,
 			AttendanceOvertimeCreate, AttendanceOvertimeRead, AttendanceTripCreate, AttendanceTripRead,
 			AttendanceAdjustmentCreate, AttendanceAdjustmentRead, AttendanceRecordRead,
+			AttendanceRecordReadSelf, AttendancePunchCreate,
 			PayrollPayslipSelf, KnowledgeDocumentRead, WorkflowTaskRead, WorkflowTaskAct, AIMemorySelf, AIUse, NotificationRead,
 		},
 		DataScopes: map[string]DataScope{DataScopeResourceEmployee: ScopeSelf},

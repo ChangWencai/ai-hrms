@@ -89,6 +89,38 @@ async function addJobLevel(): Promise<void> {
   }
 }
 
+async function editJobLevel(row: JobLevel): Promise<void> {
+  const { value } = await ElMessageBox.prompt('修改职级名称', '编辑职级 ' + row.code, {
+    inputValue: row.name,
+    inputPlaceholder: '职级名称',
+  })
+  const name = String(value ?? '').trim()
+  if (!name || name === row.name) return
+  try {
+    await orgApi.updateJobLevel(tenantId.value, row.id, { name })
+    ElMessage.success('职级已更新')
+    await load()
+  } catch (error) {
+    localError.value = toApiError(error)
+  }
+}
+
+async function disableJobLevel(row: JobLevel): Promise<void> {
+  try {
+    await ElMessageBox.confirm('停用后新任职不能再选择该职级，已有任职不受影响。确认停用？', '停用职级', {
+      type: 'warning',
+      confirmButtonText: '停用',
+      cancelButtonText: '取消',
+    })
+    await orgApi.updateJobLevel(tenantId.value, row.id, { status: 'inactive' })
+    ElMessage.success('已停用')
+    await load()
+  } catch (error) {
+    if (error === 'cancel' || error === 'close') return
+    localError.value = toApiError(error)
+  }
+}
+
 async function addLeaveType(): Promise<void> {
   const { value } = await ElMessageBox.prompt('请输入假期类型名称', '新增假期类型', { inputPlaceholder: '如：调休' })
   const name = String(value ?? '').trim()
@@ -154,6 +186,12 @@ onMounted(load)
             <el-table-column prop="name" label="名称" />
             <el-table-column prop="rankOrder" label="排序" width="100" />
             <el-table-column prop="status" label="状态" width="120" />
+            <el-table-column label="操作" width="130">
+              <template #default="{ row }">
+                <el-button link type="primary" @click="editJobLevel(row)">编辑</el-button>
+                <el-button v-if="row.status === 'active'" link type="danger" @click="disableJobLevel(row)">停用</el-button>
+              </template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-tab-pane>

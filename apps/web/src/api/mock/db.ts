@@ -171,6 +171,19 @@ export interface TenantDataset {
   contributionRules?: { ruleId: string; regionCode: string; ruleCode: string; versionNo: number; parameters: unknown; effectiveFrom: string; status: string }[]
   statutoryProfiles?: { profileId: string; employmentId: string; regionCode: string; baseAmount: string; housingFundBase: string; validFrom: string }[]
   trainingSessions?: { sessionId: string; courseId: string; courseTitle?: string; sessionCode: string; startsAt: string; endsAt: string; timezone: string; capacity?: number; enrolled: number; status: string; createdAt: string }[]
+  certificateRequests?: {
+    requestId: string
+    employmentId: string
+    certificateType: string
+    purpose?: string
+    status: string
+    issuedNo?: string
+    issuedAt?: string
+    validFrom?: string
+    validTo?: string
+    rejectedReason?: string
+    createdAt: string
+  }[]
   performanceTemplates?: { templateId: string; code: string; name: string; versionNo: number; status: string; sections: unknown[]; createdAt: string }[]
   workflowTemplates?: Record<string, {
     templateCode: string
@@ -240,6 +253,7 @@ export interface TenantDataset {
   shifts?: { shiftId: string; code: string; name: string; startLocalTime: string; endLocalTime: string; crossesMidnight: boolean; breakMinutes: number; timezone: string; status: string; workMinutes: number }[]
   shiftSchedules?: { scheduleId: string; employmentId: string; shiftId: string; workDate: string; slot: string; status: string }[]
   assignments?: { assignmentId: string; departmentName: string; positionName: string; managerName: string | null; effectiveFrom: string; effectiveTo: string | null }[]
+  attendancePunches?: { punchId: string; employmentId: string; punchType: string; punchedAt: string; timezone: string; sourceCode: string }[]
   attendanceRecords?: { resultId: string; employmentId: string; workDate: string; scheduledMinutes: number; workedMinutes: number; lateMinutes: number; earlyLeaveMinutes: number; absenceMinutes: number; status: string; correctionNo: number; calculatedAt: string }[]
   employmentDocuments?: { documentId: string; employmentId: string; fileObjectId: string; documentType: string; documentNo?: string; signedOn?: string; validFrom?: string; validTo?: string; status: string; expiringSoon: boolean }[]
   payStructures?: { structureId: string; code: string; name: string; versionNo: number; status: string; effectiveFrom?: string; createdAt: string }[]
@@ -303,6 +317,8 @@ const HR_CAPABILITIES = [
   'employee.profile.write',
   'employee.lifecycle.read',
   'employee.lifecycle.manage',
+  'employee.document.read',
+  'employee.document.write',
   'org.legal_entity.read',
   'org.legal_entity.write',
   'org.job_level.read',
@@ -375,7 +391,16 @@ const HR_SPECIALIST_CAPABILITIES = [
   'knowledge.document.write',
 ]
 
-export const PLATFORM_CAPABILITIES = ['platform.tenant.read', 'platform.usage.read']
+export const PLATFORM_CAPABILITIES = [
+  'platform.tenant.read',
+  'platform.tenant.manage',
+  'platform.usage.read',
+  'platform.plan.read',
+  'platform.plan.manage',
+  'platform.subscription.manage',
+  'platform.invoice.read',
+  'platform.invoice.manage',
+]
 
 /* ------------------------------ 通用构造 ------------------------------ */
 
@@ -1455,7 +1480,7 @@ function seedXinghai(): TenantDataset {
       ],
       updatedAt: '2026-11-25T09:00:00Z',
       version: 2,
-      allowedActions: ['update_case', 'submit_case'],
+      allowedActions: ['update_case', 'submit_workflow'],
       summaryFields: [
         { label: '法人主体', value: legalEntityName },
         { label: '部门 / 岗位', value: '产品部 / 产品经理' },
@@ -1528,7 +1553,7 @@ function seedXinghai(): TenantDataset {
       ],
       updatedAt: '2026-11-25T08:00:00Z',
       version: 1,
-      allowedActions: ['update_case', 'submit_case'],
+      allowedActions: ['update_case', 'submit_workflow'],
       summaryFields: [
         { label: '法人主体', value: legalEntityName },
         { label: '部门 / 岗位', value: '前端组 / 前端工程师' },

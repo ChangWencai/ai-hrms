@@ -44,7 +44,7 @@ export function listTrainingSessions(tenantId: string, courseId: string): Promis
 export function createTrainingSession(
   tenantId: string,
   courseId: string,
-  body: { sessionCode: string; startsAt: string; endsAt: string; timezone?: string; capacity?: number },
+  body: { code: string; startsAt: string; endsAt: string; timezone?: string; capacity?: number; objectives?: string },
 ): Promise<TrainingSession> {
   return apiPost<TrainingSession>(
     tenantPath(tenantId, '/training/courses/' + encodeURIComponent(courseId) + '/sessions'),

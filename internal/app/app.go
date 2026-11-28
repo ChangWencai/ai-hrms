@@ -532,6 +532,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Billing = billingService
+	// 套餐额度门禁:AI Run 创建时校验本月调用次数(PRD 模型成本控制)。
+	aiService.SetPlanLimit(billingService)
 	// 订阅到期提醒:平台侧扫描临期订阅并给租户 owner 发站内信(SAAS-003)。
 	billingService.SetReminderSources(iamService, notificationService)
 	application.BillingHandlers = billingHandlers
@@ -915,6 +917,7 @@ func (a *App) Routes() []rest.Route {
 		"/v1/tenants/:tenantId/overtime-applications":                 {},
 		"/v1/tenants/:tenantId/business-trip-applications":            {},
 		"/v1/tenants/:tenantId/attendance-adjustments":                {},
+		"/v1/tenants/:tenantId/attendance/punches":                    {},
 		"/v1/tenants/:tenantId/ai/conversations/:conversationId/runs": {},
 	}
 	idempotencyMiddleware := httpx.Idempotent(a.Idempotency, a.Connections.DB, nil)
@@ -1055,6 +1058,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/overtime-applications", a.AttendanceHandlers.SubmitOvertime),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/overtime-applications/:applicationId", a.AttendanceHandlers.GetOvertime),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/attendance/records", a.AttendanceHandlers.ListRecords),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/attendance/punches", a.AttendanceHandlers.CreatePunch),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-accounts", a.AttendanceHandlers.ListAccounts),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/leave-accounts", a.AttendanceHandlers.GrantLeave),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/leave-accounts/:accountId/ledger", a.AttendanceHandlers.Ledger),

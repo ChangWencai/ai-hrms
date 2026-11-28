@@ -14,5 +14,12 @@
   "internal/hr/iam/http.go:GetPlatformTenantUsage": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
   "internal/knowledge/http.go:StoreFileContent": "上传内容：由上传令牌签名校验",
   "internal/hr/attendance/http.go:Withdraw": "请假撤回：服务层校验本人或审批人身份",
-  "internal/workflow/http.go:GetInstance": "按 workflow.instance.read 决定全量或本人可见范围（canReadAll 内校验）"
+  "internal/workflow/http.go:GetInstance": "按 workflow.instance.read 决定全量或本人可见范围（canReadAll 内校验）",
+  "internal/billing/http.go:ListPlans": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/billing/http.go:CreatePlan": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/billing/http.go:UpdatePlan": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/billing/http.go:AssignSubscription": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/billing/http.go:ExpiringSubscriptions": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/billing/http.go:GeneratePlatformInvoice": "平台运营端点：由 AuthorizePlatform 中间件校验运营者",
+  "internal/billing/http.go:ListPlatformInvoices": "平台运营端点：由 AuthorizePlatform 中间件校验运营者"
 }
