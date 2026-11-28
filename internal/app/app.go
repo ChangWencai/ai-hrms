@@ -261,6 +261,31 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	if cfg.DevMailbox {
 		application.DevMailer = iam.NewDevMailer(log)
 		mailer = application.DevMailer
+	} else if cfg.Mail.SMTPAddr != "" {
+		// 配置了 SMTP 就使用真实发信,否则退回只写日志(本地开发)。
+		smtpMailer, mailErr := iam.NewSMTPMailer(iam.SMTPConfig{
+			Addr: cfg.Mail.SMTPAddr, Username: cfg.Mail.Username,
+			Password: cfg.Mail.Password, From: cfg.Mail.From,
+			FromName: cfg.Mail.FromName, UseTLS: cfg.Mail.UseTLS,
+		})
+		if mailErr != nil {
+			return nil, mailErr
+		}
+		mailer = smtpMailer
+		log.Info("smtp mailer configured", "addr", cfg.Mail.SMTPAddr)
+	}
+	var smsSender iam.SMSender = iam.NewLogSMS(log)
+	if cfg.SMS.Provider == "aliyun" || cfg.SMS.AccessKeyID != "" {
+		aliyunSender, smsErr := iam.NewAliyunSMS(iam.AliyunSMSConfig{
+			Endpoint: cfg.SMS.Endpoint, AccessKeyID: cfg.SMS.AccessKeyID,
+			AccessKeySecret: cfg.SMS.AccessKeySecret, SignName: cfg.SMS.SignName,
+			TemplateCode: cfg.SMS.TemplateCode, RegionID: cfg.SMS.RegionID,
+		})
+		if smsErr != nil {
+			return nil, smsErr
+		}
+		smsSender = aliyunSender
+		log.Info("sms sender configured", "provider", "aliyun")
 	}
 	iamService, err := iam.NewService(iam.Options{
 		Store:         iamStore,
@@ -270,7 +295,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Verifications: application.Verifications,
 		LoginAttempts: application.LoginAttempts,
 		Mailer:        mailer,
-		SMSender:      iam.NewLogSMS(log),
+		SMSender:      smsSender,
 		Audit:         auditStore,
 		Security:      cfg.Security,
 		Provisioners:  []iam.Provisioner{orgService, workflowService},

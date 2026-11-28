@@ -74,15 +74,15 @@ type Mail struct {
 	UseTLS   bool
 }
 
-// SMS holds outbound SMS gateway settings for phone verification codes.
-//
-// 采用通用 HTTP 网关形式:本服务把 JSON 请求 POST 到 Endpoint,由租户侧的
-// 短信网关(阿里云/腾讯云/自建中转)负责真正下发,避免把某一家的 SDK 硬绑进来。
+// SMS holds outbound SMS settings. Currently supports Alibaba Cloud (dysmsapi).
 type SMS struct {
-	Endpoint string
-	APIKey   string
-	SignName string
-	Sender   string
+	Provider        string
+	Endpoint        string
+	AccessKeyID     string
+	AccessKeySecret string
+	SignName        string
+	TemplateCode    string
+	RegionID        string
 }
 
 // Security holds key material and token lifetimes.
@@ -233,10 +233,13 @@ func FromEnvironment(worker bool) (Config, error) {
 		UseTLS:   boolean("HR_SMTP_USE_TLS", true),
 	}
 	cfg.SMS = SMS{
-		Endpoint: value("HR_SMS_ENDPOINT", ""),
-		APIKey:   os.Getenv("HR_SMS_API_KEY"),
-		SignName: value("HR_SMS_SIGN_NAME", ""),
-		Sender:   value("HR_SMS_SENDER", ""),
+		Provider:        strings.ToLower(value("HR_SMS_PROVIDER", "")),
+		Endpoint:        value("HR_SMS_ENDPOINT", "https://dysmsapi.aliyuncs.com"),
+		AccessKeyID:     os.Getenv("HR_SMS_ACCESS_KEY_ID"),
+		AccessKeySecret: os.Getenv("HR_SMS_ACCESS_KEY_SECRET"),
+		SignName:        value("HR_SMS_SIGN_NAME", ""),
+		TemplateCode:    value("HR_SMS_TEMPLATE_CODE", ""),
+		RegionID:        value("HR_SMS_REGION_ID", "cn-hangzhou"),
 	}
 	cfg.PlatformBootstrapPhone = os.Getenv("HR_PLATFORM_BOOTSTRAP_PHONE")
 
@@ -382,8 +385,14 @@ func (c *Config) validate() error {
 		if c.Mail.From == "" {
 			return errors.New("HR_SMTP_FROM is required when HR_SERVICE_MODE is pro")
 		}
-		if c.SMS.Endpoint == "" {
-			return errors.New("HR_SMS_ENDPOINT is required when HR_SERVICE_MODE is pro")
+		if c.SMS.Provider == "" {
+			return errors.New("HR_SMS_PROVIDER is required when HR_SERVICE_MODE is pro")
+		}
+		if c.SMS.AccessKeyID == "" || c.SMS.AccessKeySecret == "" {
+			return errors.New("HR_SMS_ACCESS_KEY_ID and HR_SMS_ACCESS_KEY_SECRET are required when HR_SERVICE_MODE is pro")
+		}
+		if c.SMS.SignName == "" || c.SMS.TemplateCode == "" {
+			return errors.New("HR_SMS_SIGN_NAME and HR_SMS_TEMPLATE_CODE are required when HR_SERVICE_MODE is pro")
 		}
 	}
 	return nil

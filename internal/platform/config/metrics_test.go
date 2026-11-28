@@ -27,7 +27,11 @@ func TestMetricsAndModeConfiguration(t *testing.T) {
 	// pro 模式要求真实邮件与短信通道(否则验证码只写日志,用户收不到)。
 	t.Setenv("HR_SMTP_ADDR", "smtp.example.com:587")
 	t.Setenv("HR_SMTP_FROM", "noreply@example.com")
-	t.Setenv("HR_SMS_ENDPOINT", "https://sms.example.com/send")
+	t.Setenv("HR_SMS_PROVIDER", "aliyun")
+	t.Setenv("HR_SMS_ACCESS_KEY_ID", "ak-test")
+	t.Setenv("HR_SMS_ACCESS_KEY_SECRET", "sk-test")
+	t.Setenv("HR_SMS_SIGN_NAME", "测试签名")
+	t.Setenv("HR_SMS_TEMPLATE_CODE", "SMS_1")
 
 	cfg, err := FromEnvironment(false)
 	if err != nil {
