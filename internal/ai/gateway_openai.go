@@ -13,11 +13,14 @@ import (
 
 // OpenAIGatewayConfig configures an OpenAI-compatible chat completion gateway.
 type OpenAIGatewayConfig struct {
-	BaseURL    string
-	APIKey     string
-	Model      string
-	Timeout    time.Duration
-	HTTPClient *http.Client
+	BaseURL string
+	APIKey  string
+	Model   string
+	Timeout time.Duration
+	// MaxOutputTokens caps one completion. Zero omits the field so the provider
+	// default applies instead of sending max_tokens=0, which some providers reject.
+	MaxOutputTokens int
+	HTTPClient      *http.Client
 }
 
 // OpenAIGateway plans tool calls through a chat completion model. The model must
@@ -25,11 +28,12 @@ type OpenAIGatewayConfig struct {
 // and unknown tool codes are dropped so the runtime only executes registered
 // tools; the runtime still enforces permissions.
 type OpenAIGateway struct {
-	baseURL string
-	apiKey  string
-	model   string
-	timeout time.Duration
-	client  *http.Client
+	baseURL         string
+	apiKey          string
+	model           string
+	timeout         time.Duration
+	maxOutputTokens int
+	client          *http.Client
 }
 
 // NewOpenAIGateway builds the chat completion gateway.
@@ -47,14 +51,21 @@ func NewOpenAIGateway(config OpenAIGatewayConfig) (*OpenAIGateway, error) {
 	if client == nil {
 		client = &http.Client{Timeout: timeout}
 	}
-	return &OpenAIGateway{baseURL: baseURL, apiKey: config.APIKey, model: model, timeout: timeout, client: client}, nil
+	maxTokens := config.MaxOutputTokens
+	if maxTokens < 0 {
+		maxTokens = 0
+	}
+	return &OpenAIGateway{
+		baseURL: baseURL, apiKey: config.APIKey, model: model,
+		timeout: timeout, maxOutputTokens: maxTokens, client: client,
+	}, nil
 }
 
 // Plan asks the model for tool calls and answer notes.
 func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResponse, error) {
 	callCtx, cancel := context.WithTimeout(ctx, g.timeout)
 	defer cancel()
-	payload, err := json.Marshal(map[string]any{
+	fields := map[string]any{
 		"model": g.model,
 		"messages": []map[string]string{
 			{"role": "system", "content": systemPrompt(request.Tools)},
@@ -62,7 +73,11 @@ func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResp
 		},
 		"temperature":     0,
 		"response_format": map[string]string{"type": "json_object"},
-	})
+	}
+	if g.maxOutputTokens > 0 {
+		fields["max_tokens"] = g.maxOutputTokens
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return PlanResponse{}, err
 	}

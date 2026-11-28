@@ -64,3 +64,63 @@ func TestOpenAIGatewayRejectsMalformedPlan(t *testing.T) {
 		t.Fatal("malformed plan must surface an error")
 	}
 }
+
+// 单次调用必须带上配置的输出上限,否则模型按提供方默认长度生成,
+// 成本与延迟不受 HR_MODEL_MAX_OUTPUT_TOKENS 控制。
+func TestOpenAIGatewaySendsMaxOutputTokens(t *testing.T) {
+	var raw any
+	var present bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		raw, present = body["max_tokens"]
+		response, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": `{"toolCalls":[],"notes":""}`}}},
+		})
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+
+	gateway, err := NewOpenAIGateway(OpenAIGatewayConfig{
+		BaseURL: server.URL, Model: "deepseek-chat", MaxOutputTokens: 256,
+	})
+	if err != nil {
+		t.Fatalf("gateway: %v", err)
+	}
+	if _, err := gateway.Plan(context.Background(), PlanRequest{Query: "年假"}); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if !present {
+		t.Fatal("request body is missing max_tokens")
+	}
+	value, ok := raw.(float64)
+	if !ok || value != 256 {
+		t.Fatalf("max_tokens = %v, want 256", raw)
+	}
+}
+
+// 未配置(0)时不能发送 max_tokens=0:部分提供方会把 0 当作"最多 0 个 token"直接拒绝。
+func TestOpenAIGatewayOmitsMaxOutputTokensWhenUnset(t *testing.T) {
+	var present bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		_, present = body["max_tokens"]
+		response, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": `{"toolCalls":[],"notes":""}`}}},
+		})
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+
+	gateway, err := NewOpenAIGateway(OpenAIGatewayConfig{BaseURL: server.URL, Model: "deepseek-chat"})
+	if err != nil {
+		t.Fatalf("gateway: %v", err)
+	}
+	if _, err := gateway.Plan(context.Background(), PlanRequest{Query: "年假"}); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if present {
+		t.Fatal("unset max output tokens must be omitted from the request")
+	}
+}

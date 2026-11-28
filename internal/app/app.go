@@ -1290,10 +1290,11 @@ func buildModelGateway(cfg config.ModelGateway, log *slog.Logger) (ai.ModelGatew
 		return nil, fmt.Errorf("HR_MODEL_BASE_URL 与 HR_MODEL_NAME 在 HR_MODEL_PROVIDER=%s 时必须配置", provider)
 	}
 	primary, err := ai.NewOpenAIGateway(ai.OpenAIGatewayConfig{
-		BaseURL: baseURL,
-		APIKey:  strings.TrimSpace(cfg.APIKey),
-		Model:   name,
-		Timeout: cfg.Timeout,
+		BaseURL:         baseURL,
+		APIKey:          strings.TrimSpace(cfg.APIKey),
+		Model:           name,
+		Timeout:         cfg.Timeout,
+		MaxOutputTokens: cfg.MaxOutputTokens,
 	})
 	if err != nil {
 		return nil, err
