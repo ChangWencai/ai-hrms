@@ -25,6 +25,7 @@ RUN set -eux; \
     case "$BUILD_TARGET" in \
         gateway-api) target=./apps/gateway-api ;; \
         event-worker) target=./workers/event-worker ;; \
+        migrate) target=./apps/migrate ;; \
         *) echo "unknown BUILD_TARGET: $BUILD_TARGET" >&2; exit 1 ;; \
     esac; \
     CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o /out/service "$target"
@@ -35,6 +36,7 @@ FROM alpine:3.21
 RUN adduser -D -u 10001 app && apk add --no-cache ca-certificates && rm -rf /var/cache/apk/*
 WORKDIR /app
 COPY --from=builder /out/service /app/service
+COPY --from=builder /src/migrations /app/migrations
 USER app
 
 # 默认监听地址由 HR_HTTP_ADDR / HR_METRICS_ADDR 等环境变量决定，

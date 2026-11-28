@@ -1,0 +1,131 @@
+# AI Native HR — 生产编排清单
+#
+# 前置要求:
+#   1. 先创建 Secret(见 secrets.example.yaml),不要把密钥写进镜像或清单
+#   2. 数据库迁移由 Job 单独执行(migrate-job.yaml),不要在应用启动时跑
+#   3. HR_SERVICE_MODE 必须为 pro,否则服务会因缺少真实邮件/短信通道而启动失败
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hrms-config
+data:
+  HR_SERVICE_MODE: "pro"
+  HR_DB_DRIVER: "mysql"
+  HR_MYSQL_DATABASE: "hrms"
+  HR_CACHE_DRIVER: "redis"
+  HR_BROKER_DRIVER: "nats"
+  HR_HTTP_ADDR: "0.0.0.0:18080"
+  HR_METRICS_ADDR: "0.0.0.0:16060"
+  HR_METRICS_ENABLED: "true"
+  HR_CONSUMER_ROLE: "all"
+  # 模型网关:填具体提供方后必须同时给出 base url 与模型名,否则启动失败
+  HR_MODEL_PROVIDER: "deepseek"
+  HR_MODEL_BASE_URL: "https://api.deepseek.com/v1"
+  HR_MODEL_NAME: "deepseek-chat"
+  # 短信与邮件
+  HR_SMS_PROVIDER: "aliyun"
+  HR_SMS_REGION_ID: "cn-hangzhou"
+  HR_SMS_ENDPOINT: "https://dysmsapi.aliyuncs.com"
+  HR_SMTP_ADDR: "smtp.qq.com:465"
+  HR_SMTP_USE_TLS: "true"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hrms-gateway-api
+  labels: { app: hrms-gateway-api }
+spec:
+  replicas: 2
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+  selector:
+    matchLabels: { app: hrms-gateway-api }
+  template:
+    metadata:
+      labels: { app: hrms-gateway-api }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: api
+          image: aihr/hrms-gateway-api:latest
+          ports:
+            - { name: http, containerPort: 18080 }
+            - { name: metrics, containerPort: 16060 }
+          envFrom:
+            - configMapRef: { name: hrms-config }
+            - secretRef: { name: hrms-secrets }
+          resources:
+            requests: { cpu: 200m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hrms-gateway-api
+spec:
+  selector: { app: hrms-gateway-api }
+  ports:
+    - { name: http, port: 80, targetPort: http }
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: hrms-gateway-api
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: hrms-gateway-api }
+  minReplicas: 2
+  maxReplicas: 8
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: hrms-gateway-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: { app: hrms-gateway-api }
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hrms-gateway-api
+  annotations:
+    # 全局限流应在此处配置(应用层只做认证接口的针对性防护)
+    nginx.ingress.kubernetes.io/limit-rps: "50"
+    nginx.ingress.kubernetes.io/limit-burst-multiplier: "5"
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [hr.example.com]
+      secretName: hrms-tls
+  rules:
+    - host: hr.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hrms-gateway-api
+                port: { number: 80 }

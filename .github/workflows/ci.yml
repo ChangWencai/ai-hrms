@@ -1,0 +1,74 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: true
+      - name: 依赖校验
+        run: go mod verify
+      - name: 编译
+        run: go build ./...
+      - name: 单元测试
+        run: go test ./... -count=1 -timeout 600s
+      - name: 静态检查与 lint
+        run: make check
+
+  contracts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 接口契约校验
+        run: make contracts-check
+      - name: 结构化检查(表与迁移计数、路由一致性)
+        run: make db-check
+
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: apps/web/pnpm-lock.yaml
+      - name: 安装依赖
+        run: pnpm install --frozen-lockfile
+      - name: 类型检查
+        run: pnpm exec vue-tsc --noEmit
+      - name: 单元测试
+        run: pnpm exec vitest run
+      - name: 构建
+        run: pnpm exec vite build
+
+  image:
+    runs-on: ubuntu-latest
+    needs: [backend]
+    steps:
+      - uses: actions/checkout@v4
+      - name: 构建 API 镜像
+        run: docker build --build-arg BUILD_TARGET=gateway-api -t aihr/hrms-gateway-api:${{ github.sha }} .
+      - name: 构建 worker 镜像
+        run: docker build --build-arg BUILD_TARGET=event-worker -t aihr/hrms-event-worker:${{ github.sha }} .
