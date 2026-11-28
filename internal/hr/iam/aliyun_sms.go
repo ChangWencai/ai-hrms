@@ -21,26 +21,28 @@ import (
 // 使用阿里云 RPC 风格签名(HMAC-SHA1),按官方规范对参数做 RFC3986 编码后
 // 组成待签字符串。不引入官方 SDK,避免为单一能力增加大依赖。
 type AliyunSMS struct {
-	endpoint        string
-	accessKeyID     string
-	accessKeySecret string
-	signName        string
-	templateCode    string
-	regionID        string
-	client          *http.Client
-	now             func() time.Time
+	endpoint               string
+	accessKeyID            string
+	accessKeySecret        string
+	signName               string
+	templateCode           string
+	onboardingTemplateCode string
+	regionID               string
+	client                 *http.Client
+	now                    func() time.Time
 }
 
 // AliyunSMSConfig configures the Alibaba Cloud SMS sender.
 type AliyunSMSConfig struct {
-	Endpoint        string
-	AccessKeyID     string
-	AccessKeySecret string
-	SignName        string
-	TemplateCode    string
-	RegionID        string
-	HTTPClient      *http.Client
-	Now             func() time.Time
+	Endpoint               string
+	AccessKeyID            string
+	AccessKeySecret        string
+	SignName               string
+	TemplateCode           string
+	OnboardingTemplateCode string
+	RegionID               string
+	HTTPClient             *http.Client
+	Now                    func() time.Time
 }
 
 // NewAliyunSMS builds the Alibaba Cloud SMS sender.
@@ -69,15 +71,30 @@ func NewAliyunSMS(config AliyunSMSConfig) (*AliyunSMS, error) {
 	}
 	return &AliyunSMS{
 		endpoint: endpoint, accessKeyID: strings.TrimSpace(config.AccessKeyID),
-		accessKeySecret: strings.TrimSpace(config.AccessKeySecret),
-		signName:        strings.TrimSpace(config.SignName),
-		templateCode:    strings.TrimSpace(config.TemplateCode),
-		regionID:        region, client: client, now: now,
+		accessKeySecret:        strings.TrimSpace(config.AccessKeySecret),
+		signName:               strings.TrimSpace(config.SignName),
+		templateCode:           strings.TrimSpace(config.TemplateCode),
+		onboardingTemplateCode: strings.TrimSpace(config.OnboardingTemplateCode),
+		regionID:               region, client: client, now: now,
 	}, nil
 }
 
 // SendVerificationCode sends one verification code SMS.
 func (s *AliyunSMS) SendVerificationCode(ctx context.Context, phone, code, purpose string) error {
+	_ = purpose
+	return s.send(ctx, phone, s.templateCode, map[string]string{"code": code})
+}
+
+// SendOnboardingNotice sends the welcome SMS after an employee is onboarded.
+func (s *AliyunSMS) SendOnboardingNotice(ctx context.Context, phone, name, company string) error {
+	if strings.TrimSpace(s.onboardingTemplateCode) == "" {
+		return errors.New("onboarding sms template is not configured")
+	}
+	return s.send(ctx, phone, s.onboardingTemplateCode, map[string]string{"name": name, "company": company})
+}
+
+// send posts one templated SMS to the Aliyun gateway.
+func (s *AliyunSMS) send(ctx context.Context, phone, templateCode string, variables map[string]string) error {
 	params := map[string]string{
 		"AccessKeyId":      s.accessKeyID,
 		"Action":           "SendSms",
@@ -90,8 +107,8 @@ func (s *AliyunSMS) SendVerificationCode(ctx context.Context, phone, code, purpo
 		"Version":          "2017-05-25",
 		"PhoneNumbers":     strings.TrimSpace(phone),
 		"SignName":         s.signName,
-		"TemplateCode":     s.templateCode,
-		"TemplateParam":    buildTemplateParam(code, purpose),
+		"TemplateCode":     templateCode,
+		"TemplateParam":    buildTemplateParam(variables),
 	}
 	params["Signature"] = s.sign(params)
 	form := url.Values{}
@@ -127,10 +144,9 @@ func (s *AliyunSMS) SendVerificationCode(ctx context.Context, phone, code, purpo
 	return nil
 }
 
-// buildTemplateParam renders the template variables. 阿里云模板普遍使用 code 变量。
-func buildTemplateParam(code, purpose string) string {
-	payload, _ := json.Marshal(map[string]string{"code": code})
-	_ = purpose
+// buildTemplateParam renders the template variables as JSON.
+func buildTemplateParam(variables map[string]string) string {
+	payload, _ := json.Marshal(variables)
 	return string(payload)
 }
 

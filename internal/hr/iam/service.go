@@ -48,6 +48,9 @@ type VerificationMessage struct {
 // SMSender delivers phone verification codes.
 type SMSender interface {
 	SendVerificationCode(ctx context.Context, phone, code, purpose string) error
+	// SendOnboardingNotice 在员工入职完成后发送欢迎短信。
+	// 未配置入职模板的实现返回错误,由调用方决定是否忽略。
+	SendOnboardingNotice(ctx context.Context, phone, name, company string) error
 }
 
 // Provisioner bootstraps domain data for a new tenant inside the registration

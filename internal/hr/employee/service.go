@@ -63,26 +63,34 @@ type WorkflowGateway interface {
 }
 
 // Options configures the employee service.
+// OnboardingNotifier 在入职办理完成后发送欢迎短信。
+// 由通知/短信通道实现;未注入时跳过发送,不影响入职流程。
+type OnboardingNotifier interface {
+	SendOnboardingNotice(ctx context.Context, phone, name, company string) error
+}
+
 type Options struct {
-	Store    *Store
-	Cipher   *secrets.Cipher
-	Outbox   *outbox.Writer
-	Audit    *audit.Store
-	Org      OrgDirectory
-	Identity Identity
-	Workflow WorkflowGateway
-	Log      *slog.Logger
+	Store      *Store
+	Cipher     *secrets.Cipher
+	Outbox     *outbox.Writer
+	Audit      *audit.Store
+	Org        OrgDirectory
+	Identity   Identity
+	Workflow   WorkflowGateway
+	Onboarding OnboardingNotifier
+	Log        *slog.Logger
 }
 
 // Service implements employee and lifecycle use cases.
 type Service struct {
-	store    *Store
-	cipher   *secrets.Cipher
-	outbox   *outbox.Writer
-	audit    *audit.Store
-	org      OrgDirectory
-	identity Identity
-	workflow WorkflowGateway
+	store      *Store
+	cipher     *secrets.Cipher
+	outbox     *outbox.Writer
+	audit      *audit.Store
+	org        OrgDirectory
+	identity   Identity
+	workflow   WorkflowGateway
+	onboarding OnboardingNotifier
 	// attendanceSubjects maps attendance approval subjects to their employment so
 	// the workflow assignee resolver can find approvers for those approvals.
 	attendanceSubjects AttendanceSubjectDirectory
@@ -119,15 +127,16 @@ func NewService(options Options) (*Service, error) {
 		logger = slog.Default()
 	}
 	return &Service{
-		store:    options.Store,
-		cipher:   options.Cipher,
-		outbox:   options.Outbox,
-		audit:    options.Audit,
-		org:      options.Org,
-		identity: options.Identity,
-		workflow: options.Workflow,
-		log:      logger,
-		now:      time.Now,
+		store:      options.Store,
+		cipher:     options.Cipher,
+		outbox:     options.Outbox,
+		audit:      options.Audit,
+		org:        options.Org,
+		identity:   options.Identity,
+		workflow:   options.Workflow,
+		onboarding: options.Onboarding,
+		log:        logger,
+		now:        time.Now,
 	}, nil
 }
 
@@ -179,3 +188,9 @@ func outboxEvent(aggregateType string, aggregateID, aggregateVersion uint64, eve
 }
 
 var _ = types.JSON{}
+
+// SetOnboardingNotifier injects the SMS channel used for onboarding notices.
+// 该通道在员工域之后构造(依赖 iam),因此提供后置注入点。
+func (s *Service) SetOnboardingNotifier(notifier OnboardingNotifier) {
+	s.onboarding = notifier
+}

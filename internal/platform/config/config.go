@@ -76,13 +76,14 @@ type Mail struct {
 
 // SMS holds outbound SMS settings. Currently supports Alibaba Cloud (dysmsapi).
 type SMS struct {
-	Provider        string
-	Endpoint        string
-	AccessKeyID     string
-	AccessKeySecret string
-	SignName        string
-	TemplateCode    string
-	RegionID        string
+	Provider               string
+	Endpoint               string
+	AccessKeyID            string
+	AccessKeySecret        string
+	SignName               string
+	TemplateCode           string
+	OnboardingTemplateCode string
+	RegionID               string
 }
 
 // Security holds key material and token lifetimes.
@@ -233,13 +234,14 @@ func FromEnvironment(worker bool) (Config, error) {
 		UseTLS:   boolean("HR_SMTP_USE_TLS", true),
 	}
 	cfg.SMS = SMS{
-		Provider:        strings.ToLower(value("HR_SMS_PROVIDER", "")),
-		Endpoint:        value("HR_SMS_ENDPOINT", "https://dysmsapi.aliyuncs.com"),
-		AccessKeyID:     os.Getenv("HR_SMS_ACCESS_KEY_ID"),
-		AccessKeySecret: os.Getenv("HR_SMS_ACCESS_KEY_SECRET"),
-		SignName:        value("HR_SMS_SIGN_NAME", ""),
-		TemplateCode:    value("HR_SMS_TEMPLATE_CODE", ""),
-		RegionID:        value("HR_SMS_REGION_ID", "cn-hangzhou"),
+		Provider:               strings.ToLower(value("HR_SMS_PROVIDER", "")),
+		Endpoint:               value("HR_SMS_ENDPOINT", "https://dysmsapi.aliyuncs.com"),
+		AccessKeyID:            os.Getenv("HR_SMS_ACCESS_KEY_ID"),
+		AccessKeySecret:        os.Getenv("HR_SMS_ACCESS_KEY_SECRET"),
+		SignName:               value("HR_SMS_SIGN_NAME", ""),
+		TemplateCode:           value("HR_SMS_TEMPLATE_CODE", ""),
+		OnboardingTemplateCode: value("HR_SMS_ONBOARDING_TEMPLATE_CODE", ""),
+		RegionID:               value("HR_SMS_REGION_ID", "cn-hangzhou"),
 	}
 	cfg.PlatformBootstrapPhone = os.Getenv("HR_PLATFORM_BOOTSTRAP_PHONE")
 

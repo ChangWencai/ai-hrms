@@ -329,6 +329,8 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Employee = employeeService
+	// 入职欢迎短信依赖 iam 的短信通道(后于员工域构造),因此后置注入。
+	employeeService.SetOnboardingNotifier(smsSender)
 
 	attendanceStore, err := attendance.NewStore(connections.DB, identifier.Next)
 	if err != nil {

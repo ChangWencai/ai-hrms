@@ -31,6 +31,16 @@ func (m *LogMailer) SendEmailVerificationCode(_ context.Context, message Verific
 	return nil
 }
 
+// SendOnboardingNotice records an onboarding notice without secrets.
+func (m *LogSMS) SendOnboardingNotice(_ context.Context, phone, _ string, company string) error {
+	last := ""
+	if len(phone) >= 4 {
+		last = phone[len(phone)-4:]
+	}
+	m.log.Info("onboarding sms queued", "phoneLast4", last, "company", company)
+	return nil
+}
+
 func emailDomain(email string) string {
 	for index := 0; index < len(email); index++ {
 		if email[index] == '@' {

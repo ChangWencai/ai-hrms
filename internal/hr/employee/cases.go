@@ -510,7 +510,36 @@ func (s *Service) CompleteOnboardingCase(ctx context.Context, caseID uint64) (Li
 	if err != nil {
 		return LifecycleCaseView{}, apperr.From(err)
 	}
+	// 入职办理完成后发送欢迎短信。短信属于通知增强,失败不回滚入职结果,
+	// 只记录告警,避免因第三方通道故障导致业务操作回退。
+	s.notifyOnboarded(ctx, actor.TenantID, caseRecord.EmploymentID)
 	return s.GetOnboardingCase(ctx, caseID)
+}
+
+// notifyOnboarded sends the welcome SMS for a completed onboarding case.
+func (s *Service) notifyOnboarded(ctx context.Context, tenantID, employmentID uint64) {
+	if s.onboarding == nil {
+		return
+	}
+	employment, err := s.store.EmploymentByID(ctx, tenantID, employmentID)
+	if err != nil {
+		return
+	}
+	profile, err := s.store.PrivateProfile(ctx, tenantID, employment.EmployeeID)
+	if err != nil || len(profile.PhoneCiphertext) == 0 {
+		return
+	}
+	phone, err := s.cipher.DecryptString(profile.PhoneCiphertext)
+	if err != nil || phone == "" {
+		return
+	}
+	name := ""
+	if employee, empErr := s.store.EmployeeByID(ctx, tenantID, employment.EmployeeID); empErr == nil && employee.PreferredName != nil {
+		name = *employee.PreferredName
+	}
+	if sendErr := s.onboarding.SendOnboardingNotice(ctx, phone, name, ""); sendErr != nil {
+		s.log.WarnContext(ctx, "onboarding sms could not be sent", "error", sendErr.Error())
+	}
 }
 
 // RetryOnboardingWorkflow retries a blocked workflow start.
