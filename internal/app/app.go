@@ -41,6 +41,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/messaging"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/probes"
+	"example.com/aihr/hrms/internal/platform/ratelimit"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/store"
 	"example.com/aihr/hrms/internal/platform/vectorstore"
@@ -898,6 +899,11 @@ func (a *App) Routes() []rest.Route {
 	tenantScoped := guard.Authorize(a.IAM)
 	platformScoped := guard.AuthorizePlatform(a.IAM)
 	tenantPath := guard.TenantPath()
+	// 认证类接口按来源 IP 限流:这些接口没有主体身份,是暴力尝试的主要目标。
+	// 全局限流应配置在边缘(Ingress/Nginx),此处只做针对性防护。
+	authLimiter := a.buildLoginLimiter()
+	loginLimited := ratelimit.Middleware(authLimiter, 10, time.Minute)
+	codeLimited := ratelimit.Middleware(authLimiter, 5, time.Minute)
 
 	route := func(method, path string, handler http.HandlerFunc, middlewares ...httpx.Middleware) rest.Route {
 		return rest.Route{Method: method, Path: path, Handler: httpx.Chain(handler, middlewares...)}
@@ -936,10 +942,10 @@ func (a *App) Routes() []rest.Route {
 	handlers := a.IAMHandlers
 	routes := []rest.Route{
 		// Public identity endpoints.
-		route(http.MethodPost, "/v1/tenant-registrations", handlers.Register),
+		route(http.MethodPost, "/v1/tenant-registrations", handlers.Register, codeLimited),
 		route(http.MethodPost, "/v1/user-registrations", handlers.RegisterUser),
-		route(http.MethodPost, "/v1/session/phone-verifications", handlers.RequestPhoneVerification),
-		route(http.MethodPost, "/v1/session/login", handlers.Login),
+		route(http.MethodPost, "/v1/session/phone-verifications", handlers.RequestPhoneVerification, codeLimited),
+		route(http.MethodPost, "/v1/session/login", handlers.Login, loginLimited),
 		route(http.MethodPost, "/v1/session/refresh", handlers.Refresh),
 		route(http.MethodPost, "/v1/session/logout", handlers.Logout),
 
@@ -1295,4 +1301,19 @@ func buildModelGateway(cfg config.ModelGateway, log *slog.Logger) (ai.ModelGatew
 	}
 	log.Info("model gateway configured", "mode", "remote", "provider", provider, "model", name)
 	return fallback, nil
+}
+
+// buildLoginLimiter selects the rate limiter backend.
+//
+// Redis 可用时用共享计数(多实例一致),否则退回进程内计数并在日志中说明,
+// 避免因缺少 Redis 而让认证接口完全失去防护。
+func (a *App) buildLoginLimiter() ratelimit.Limiter {
+	if a.Connections != nil && a.Connections.Redis != nil {
+		limiter, err := ratelimit.NewRedisLimiter(a.Connections.Redis)
+		if err == nil {
+			return limiter
+		}
+	}
+	a.log.Warn("rate limiting falls back to in-process counters; multi-instance deployments need Redis")
+	return ratelimit.NewMemoryLimiter()
 }
