@@ -103,7 +103,7 @@ it('resumes an existing account after login and lands using the accepted tenant 
   await router.push(loginPath)
   const login = mount(LoginView, { global: { plugins: [router, ElementPlus] } })
   await login.get('input[autocomplete="tel"]').setValue('13600000000')
-  await login.get('button.submit').trigger('click')
+  await login.get('button.auth-form__submit').trigger('click')
   await flushPromises()
   expect(router.currentRoute.value.fullPath).toBe('/join')
   login.unmount()

@@ -37,9 +37,11 @@ async function logout(): Promise<void> {
 </script>
 
 <template>
-  <section class="card">
-    <h1 class="title">选择企业</h1>
-    <p class="muted small">选择你要进入的企业，或通过邀请加入新的企业。</p>
+  <section class="auth-form">
+    <header class="auth-form__head">
+      <h1 class="auth-form__title">选择企业</h1>
+      <p class="auth-form__lead">选择要进入的企业，或通过邀请加入新的企业。</p>
+    </header>
 
     <div v-if="activeMemberships.length === 0" class="empty-state">
       <el-empty description="当前账号没有有效企业成员关系" :image-size="72">
@@ -70,7 +72,7 @@ async function logout(): Promise<void> {
       </p>
     </div>
 
-    <p class="muted small help">
+    <p class="auth-form__lead">
       <router-link :to="{ name: INVITATION_ROUTE }">受邀加入企业</router-link>
       · 找不到企业？请联系企业管理员发送邀请。
     </p>

@@ -14,6 +14,7 @@ const formRef = ref<FormInstance>()
 const submitting = ref(false)
 
 const showDemo = mockEnabled()
+const demoOpen = ref(false)
 const form = reactive({ phone: showDemo ? '13800000000' : '', password: showDemo ? 'aihr-demo' : '' })
 
 const rules: FormRules = {
@@ -60,71 +61,106 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="card login-card">
-    <h1 class="title">登录</h1>
-    <p class="muted small">使用手机号登录。多企业成员登录后可选择企业。</p>
+  <section class="auth-form">
+    <header class="auth-form__head">
+      <h1 class="auth-form__title">登录</h1>
+      <p class="auth-form__lead">使用手机号登录。属于多家企业的账号，登录后选择要进入的企业。</p>
+    </header>
 
     <el-form ref="formRef" :model="form" :rules="rules" label-position="top" @submit.prevent="submit">
       <el-form-item label="手机号" prop="phone">
-        <el-input v-model="form.phone" autocomplete="tel" inputmode="tel" placeholder="请输入手机号" />
+        <el-input v-model="form.phone" autocomplete="tel" inputmode="tel" placeholder="请输入手机号" size="large" />
       </el-form-item>
       <el-form-item label="密码" prop="password">
-        <el-input v-model="form.password" type="password" show-password autocomplete="current-password" placeholder="请输入密码" @keyup.enter="submit" />
+        <el-input
+          v-model="form.password"
+          type="password"
+          show-password
+          autocomplete="current-password"
+          placeholder="请输入密码"
+          size="large"
+          @keyup.enter="submit"
+        />
       </el-form-item>
-      <el-alert v-if="session.error" :title="session.error.userMessage" type="error" :closable="false" show-icon class="form-alert" />
-      <el-button type="primary" class="submit" :loading="submitting" @click="submit">登录</el-button>
+      <el-alert v-if="session.error" :title="session.error.userMessage" type="error" :closable="false" show-icon class="auth-form__alert" />
+      <el-button type="primary" class="auth-form__submit" size="large" :loading="submitting" @click="submit">登录</el-button>
     </el-form>
 
-    <p class="switch">
+    <p class="auth-form__switch">
       <router-link :to="{ name: INVITATION_ROUTE }">受邀加入企业</router-link>
-      ·
+      <span class="auth-form__dot" aria-hidden="true">·</span>
       <router-link to="/register">创建企业</router-link>
     </p>
 
-    <template v-if="showDemo">
-      <el-divider>演示账号（mock 数据）</el-divider>
-      <div class="demo-list">
-        <el-button v-for="account in demoAccounts" :key="account.phone" size="small" plain @click="fill(account)">
-          {{ account.label }}
-        </el-button>
+    <div v-if="showDemo" class="auth-demo">
+      <button type="button" class="auth-demo__toggle" :aria-expanded="demoOpen" @click="demoOpen = !demoOpen">
+        演示数据（Mock）
+        <span class="auth-demo__chevron" :class="{ 'is-open': demoOpen }" aria-hidden="true">▾</span>
+      </button>
+      <div v-show="demoOpen" class="auth-demo__body">
+        <p class="auth-demo__hint">密码统一为 aihr-demo，仅在 VITE_USE_MOCK=true 时有效。</p>
+        <div class="auth-demo__list">
+          <el-button v-for="account in demoAccounts" :key="account.phone" size="small" plain @click="fill(account)">
+            {{ account.label }}
+          </el-button>
+        </div>
       </div>
-      <p class="muted small demo-hint">密码统一为 aihr-demo；演示账号仅在 VITE_USE_MOCK=true 时有效。</p>
-    </template>
+    </div>
   </section>
 </template>
 
 <style scoped>
-.login-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+.auth-demo {
+  margin-top: 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
-.title {
-  font-size: 22px;
+.auth-demo__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-soft);
+  font-family: var(--font-ui);
+  font-size: 13px;
+  cursor: pointer;
 }
 
-.submit {
-  width: 100%;
-  margin-top: 4px;
+.auth-demo__toggle:hover {
+  color: var(--ink);
 }
 
-.form-alert {
-  margin-bottom: 8px;
+.auth-demo__chevron {
+  display: inline-block;
+  transition: transform 0.15s ease;
 }
 
-.switch {
-  text-align: center;
-  font-size: 14px;
+.auth-demo__chevron.is-open {
+  transform: rotate(180deg);
 }
 
-.demo-list {
+.auth-demo__body {
+  margin-top: 12px;
+}
+
+.auth-demo__hint {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.auth-demo__list {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
 
-.demo-hint {
-  margin-top: 4px;
+@media (prefers-reduced-motion: reduce) {
+  .auth-demo__chevron {
+    transition: none;
+  }
 }
 </style>

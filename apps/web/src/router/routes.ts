@@ -1,5 +1,6 @@
 import type { RouteRecordRaw } from 'vue-router'
 import { captureBrowserInvitation, INVITATION_ENTRY_PATH, INVITATION_ROUTE } from '@/features/invitations/pending'
+import AuthLayout from '@/layouts/AuthLayout.vue'
 import EnterpriseLayout from '@/layouts/EnterpriseLayout.vue'
 import SelfLayout from '@/layouts/SelfLayout.vue'
 import PlatformLayout from '@/layouts/PlatformLayout.vue'
@@ -373,28 +374,36 @@ export const routes: RouteRecordRaw[] = [
     redirect: '/login',
   },
   {
-    path: '/login',
-    name: 'login',
-    component: () => import('@/views/auth/LoginView.vue'),
-    meta: { public: true, layout: 'auth', title: '登录' },
-  },
-  {
-    path: '/register',
-    name: 'register',
-    component: () => import('@/views/auth/RegisterView.vue'),
-    meta: { public: true, layout: 'auth', title: '企业注册' },
-  },
-  {
-    path: INVITATION_ENTRY_PATH,
-    name: INVITATION_ROUTE,
-    component: () => import('@/views/auth/InvitationView.vue'),
-    meta: { public: true, layout: 'auth', title: '加入企业' },
-  },
-  {
-    path: '/select-tenant',
-    name: 'select-tenant',
-    component: () => import('@/views/auth/SelectTenantView.vue'),
-    meta: { layout: 'auth', title: '选择企业' },
+    // 认证页共用左右分栏外壳:品牌面 + 380px 表单列。
+    path: '/',
+    component: AuthLayout,
+    meta: { layout: 'auth' },
+    children: [
+      {
+        path: 'login',
+        name: 'login',
+        component: () => import('@/views/auth/LoginView.vue'),
+        meta: { public: true, layout: 'auth', title: '登录' },
+      },
+      {
+        path: 'register',
+        name: 'register',
+        component: () => import('@/views/auth/RegisterView.vue'),
+        meta: { public: true, layout: 'auth', title: '企业注册' },
+      },
+      {
+        path: INVITATION_ENTRY_PATH.replace(/^\//, ''),
+        name: INVITATION_ROUTE,
+        component: () => import('@/views/auth/InvitationView.vue'),
+        meta: { public: true, layout: 'auth', title: '加入企业' },
+      },
+      {
+        path: 'select-tenant',
+        name: 'select-tenant',
+        component: () => import('@/views/auth/SelectTenantView.vue'),
+        meta: { layout: 'auth', title: '选择企业' },
+      },
+    ],
   },
   {
     path: '/t/:tenantId',

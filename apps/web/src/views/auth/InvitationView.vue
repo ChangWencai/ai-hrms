@@ -130,9 +130,11 @@ function switchAccount(): Promise<void> {
 </script>
 
 <template>
-  <section class="card invitation-card">
-    <h1>受邀加入企业</h1>
-    <p class="muted small">使用企业发送的邀请链接，登录个人账号并验证收件邮箱后加入。</p>
+  <section class="auth-form">
+    <header class="auth-form__head">
+      <h1 class="auth-form__title">受邀加入企业</h1>
+      <p class="auth-form__lead">使用企业发送的邀请链接，登录个人账号并验证收件邮箱后加入。</p>
+    </header>
     <el-alert v-if="error" :title="error" type="error" :closable="false" show-icon />
     <el-alert v-if="notice" :title="notice" type="success" :closable="false" show-icon />
 

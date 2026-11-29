@@ -146,14 +146,14 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <section class="card register-card">
-    <header>
-      <h1 class="title">创建企业</h1>
-      <p class="muted small">创建后，你将成为企业所有者，可以在设置中邀请同事加入。</p>
+  <section class="auth-form">
+    <header class="auth-form__head">
+      <h1 class="auth-form__title">创建企业</h1>
+      <p class="auth-form__lead">创建后你将成为企业所有者，可以在设置中邀请同事加入。</p>
     </header>
 
     <el-alert v-if="isDemo" title="演示模式：不会发送真实短信。" type="info" :closable="false" show-icon />
-    <p v-else class="muted small">此手机号将作为你的登录账号。</p>
+    <p v-else class="auth-form__lead">此手机号将作为你的登录账号。</p>
 
     <el-form ref="formRef" :model="form" :rules="rules" :disabled="submitting" label-position="top" @submit.prevent="submit">
       <el-form-item label="企业名称" prop="tenantName" :error="fieldErrors.tenantName">
@@ -184,9 +184,9 @@ async function submit(): Promise<void> {
         <el-input v-model="form.password" type="password" show-password autocomplete="new-password" placeholder="至少 10 位，包含字母和数字" />
       </el-form-item>
       <el-alert v-if="registrationError" :title="registrationError" type="error" :closable="false" show-icon class="form-alert" />
-      <el-button type="primary" native-type="submit" class="submit" :loading="submitting" :disabled="sending">创建企业并登录</el-button>
+      <el-button type="primary" native-type="submit" class="auth-form__submit" size="large" :loading="submitting" :disabled="sending">创建企业并登录</el-button>
     </el-form>
-    <p class="switch">
+    <p class="auth-form__switch">
       {{ registrationError ? '已有账号可以直接登录。' : '已有账号？' }}
       <router-link to="/login">{{ registrationError ? '继续登录' : '返回登录' }}</router-link>
     </p>
