@@ -4,6 +4,8 @@ export interface NavItem {
   capability?: string
   module?: string
   icon?: string
+  /** 一级导航在顶栏直接展示;未标记的归入「更多」下拉。 */
+  primary?: boolean
   children?: NavItem[]
 }
 

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown, Menu as MenuIcon } from '@element-plus/icons-vue'
+import { ArrowDown } from '@element-plus/icons-vue'
 import { useSessionStore } from '@/stores/session'
 import { useWorkflowStore } from '@/stores/workflow'
 import { enterpriseNav } from '@/router/nav'
@@ -19,21 +19,36 @@ const tenantId = computed(() => session.tenantId ?? '')
 const navItems = computed<NavItem[]>(() =>
   tenantId.value ? filterNavItems(enterpriseNav(tenantId.value), session.capabilities) : [],
 )
-const activeMenu = computed(() => route.path)
+const primaryItems = computed(() => navItems.value.filter((item) => item.primary))
+const moreItems = computed(() => navItems.value.filter((item) => !item.primary))
 const pendingCount = computed(() => workflow.pendingCount)
 const activeMemberships = computed(() => session.memberships.filter((item) => item.status === 'active'))
+const tenantName = computed(() => session.activeMembership?.tenantName ?? '')
 
-const breadcrumbs = computed(() => {
-  const items = route.matched
-    .filter((record) => Boolean(record.meta.title))
-    .map((record) => ({ title: record.meta.title as string, path: record.path }))
-  if (items.length === 0) return [{ title: '企业空间', path: route.path }]
-  return items
+/** 命中的一级模块:取匹配路径最长的一项,保证详情页仍停在本模块。 */
+const activeModule = computed<NavItem | undefined>(() => {
+  const path = route.path
+  let best: NavItem | undefined
+  let bestLength = -1
+  for (const item of navItems.value) {
+    for (const target of [item.to, ...(item.children ?? []).map((child) => child.to)]) {
+      if ((path === target || path.startsWith(target + '/')) && target.length > bestLength) {
+        best = item
+        bestLength = target.length
+      }
+    }
+  }
+  return best
 })
 
-function isGroupActive(item: NavItem): boolean {
-  if (route.path === item.to) return true
-  return (item.children ?? []).some((child) => route.path.startsWith(child.to))
+const tabs = computed(() => activeModule.value?.children ?? [])
+
+function isModuleActive(item: NavItem): boolean {
+  return activeModule.value?.to === item.to
+}
+
+function isTabActive(to: string): boolean {
+  return route.path === to || route.path.startsWith(to + '/')
 }
 
 function navigate(to: string): void {
@@ -70,241 +85,422 @@ watch(tenantId, loadPending)
 </script>
 
 <template>
-  <el-container class="enterprise-shell">
-    <el-aside class="sidebar h5-hide" width="232px">
-      <div class="brand">
-        <span class="brand-mark">AI</span>
-        <div class="brand-text">
-          <strong>AI Native HR</strong>
-          <span class="muted small">{{ session.activeMembership?.tenantName }}</span>
-        </div>
-      </div>
-      <el-menu :default-active="activeMenu" class="side-menu" router>
-        <template v-for="item in navItems" :key="item.to">
-          <el-sub-menu v-if="item.children && item.children.length > 0" :index="item.to" :class="{ 'is-group-active': isGroupActive(item) }">
-            <template #title>
-              <span>{{ item.label }}</span>
-            </template>
-            <el-menu-item v-for="child in item.children" :key="child.to" :index="child.to">
-              {{ child.label }}
-            </el-menu-item>
-          </el-sub-menu>
-          <el-menu-item v-else :index="item.to">{{ item.label }}</el-menu-item>
-        </template>
-      </el-menu>
-    </el-aside>
-
-    <el-container class="workspace">
-      <el-header class="topbar">
-        <div class="topbar-left">
-          <el-button class="menu-button h5-only" text :icon="MenuIcon" aria-label="打开导航" @click="drawerOpen = true" />
-          <el-breadcrumb separator="/">
-            <el-breadcrumb-item v-for="item in breadcrumbs" :key="item.path">{{ item.title }}</el-breadcrumb-item>
-          </el-breadcrumb>
-        </div>
-        <div class="topbar-right">
-          <router-link v-if="session.can('workflow.task.read')" :to="'/t/' + tenantId + '/workflow/tasks'" class="todo-link">
-            <el-badge :value="pendingCount" :hidden="pendingCount === 0" :max="99">
-              <el-button text>我的待办</el-button>
-            </el-badge>
+  <div class="app-shell">
+    <header class="app-bar">
+      <div class="app-bar__left">
+        <router-link :to="'/t/' + tenantId" class="app-brand">
+          <span class="app-brand__tenant">{{ tenantName }}</span>
+          <span class="app-brand__product">AI Native HR</span>
+        </router-link>
+        <nav class="app-nav" aria-label="主导航">
+          <router-link
+            v-for="item in primaryItems"
+            :key="item.to"
+            :to="item.to"
+            class="app-nav__item"
+            :class="{ 'is-active': isModuleActive(item) }"
+          >
+            {{ item.label }}
           </router-link>
-          <el-dropdown v-if="activeMemberships.length > 1" trigger="click" @command="handleTenantCommand">
-            <el-button text>
-              切换企业
+          <el-dropdown v-if="moreItems.length > 0" trigger="click" placement="bottom-start">
+            <button type="button" class="app-nav__item app-nav__more" :class="{ 'is-active': moreItems.some(isModuleActive) }">
+              更多
               <el-icon><ArrowDown /></el-icon>
-            </el-button>
+            </button>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item
-                  v-for="item in activeMemberships"
-                  :key="item.tenantId"
-                  :command="item.tenantId"
-                  :disabled="item.tenantId === tenantId"
-                >
-                  {{ item.tenantName }}
+                <el-dropdown-item v-for="item in moreItems" :key="item.to" :command="item.to" @click="navigate(item.to)">
+                  {{ item.label }}
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
-          <el-dropdown trigger="click" @command="handleUserCommand">
-            <el-button text>
-              {{ session.displayName }}
-              <el-icon><ArrowDown /></el-icon>
-            </el-button>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="/self">员工自助</el-dropdown-item>
-                <el-dropdown-item command="/self/profile">个人中心</el-dropdown-item>
-                <el-dropdown-item command="/self/preferences">AI 偏好</el-dropdown-item>
-                <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
+        </nav>
+      </div>
+
+      <div class="app-bar__right">
+        <router-link
+          v-if="session.can('workflow.task.read')"
+          :to="'/t/' + tenantId + '/workflow/tasks'"
+          class="app-todo"
+        >
+          待办
+          <span v-if="pendingCount > 0" class="app-todo__count">{{ pendingCount > 99 ? '99+' : pendingCount }}</span>
+        </router-link>
+
+        <el-dropdown v-if="activeMemberships.length > 1" trigger="click" @command="handleTenantCommand">
+          <button type="button" class="app-user">
+            切换企业
+            <el-icon><ArrowDown /></el-icon>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item
+                v-for="item in activeMemberships"
+                :key="item.tenantId"
+                :command="item.tenantId"
+                :disabled="item.tenantId === tenantId"
+              >
+                {{ item.tenantName }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+
+        <el-dropdown trigger="click" @command="handleUserCommand">
+          <button type="button" class="app-user">
+            {{ session.displayName }}
+            <el-icon><ArrowDown /></el-icon>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="/self">员工自助</el-dropdown-item>
+              <el-dropdown-item command="/self/profile">个人中心</el-dropdown-item>
+              <el-dropdown-item command="/self/preferences">AI 偏好</el-dropdown-item>
+              <el-dropdown-item command="logout" divided>退出登录</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+    </header>
+
+    <div v-if="tabs.length > 0" class="app-tabs">
+      <nav class="app-tabs__inner" aria-label="模块内导航">
+        <router-link
+          v-for="tab in tabs"
+          :key="tab.to"
+          :to="tab.to"
+          class="app-tabs__item"
+          :class="{ 'is-active': isTabActive(tab.to) }"
+        >
+          {{ tab.label }}
+        </router-link>
+      </nav>
+    </div>
+
+    <main class="app-main">
+      <section v-if="route.query.welcome === '1' && tenantId" class="app-welcome" aria-labelledby="welcome-title">
+        <h2 id="welcome-title">{{ tenantName }}已创建</h2>
+        <p>你已进入企业空间。可以先设置组织架构，或邀请同事加入。</p>
+        <div class="app-welcome__actions">
+          <el-button
+            v-if="session.can(['org.department.read', 'org.department.write'])"
+            type="primary"
+            @click="navigate('/t/' + tenantId + '/org/departments')"
+          >
+            设置组织架构
+          </el-button>
+          <el-button v-if="session.can('tenant.member.write')" @click="navigate('/t/' + tenantId + '/settings/members')">
+            邀请同事
+          </el-button>
+          <el-button text @click="router.replace({ query: { ...route.query, welcome: undefined } })">稍后再说</el-button>
         </div>
-      </el-header>
+      </section>
+      <router-view />
+    </main>
 
-      <el-main class="main">
-        <section v-if="route.query.welcome === '1' && tenantId" class="card welcome-card" aria-labelledby="welcome-title">
-          <h2 id="welcome-title">{{ session.activeMembership?.tenantName }}已创建</h2>
-          <p>你已进入企业空间。可以先设置组织架构，或邀请同事加入。</p>
-          <div class="welcome-actions">
-            <el-button v-if="session.can(['org.department.read', 'org.department.write'])" type="primary" @click="navigate('/t/' + tenantId + '/org/departments')">设置组织架构</el-button>
-            <el-button v-if="session.can('tenant.member.write')" @click="navigate('/t/' + tenantId + '/settings/members')">邀请同事</el-button>
-            <el-button text @click="router.replace({ query: { ...route.query, welcome: undefined } })">稍后再说</el-button>
-          </div>
-        </section>
-        <router-view />
-      </el-main>
-    </el-container>
-
+    <button type="button" class="app-mobile-trigger" aria-label="打开导航" @click="drawerOpen = true">菜单</button>
     <el-drawer v-model="drawerOpen" direction="ltr" size="260px" title="导航">
       <div class="drawer-nav">
         <template v-for="item in navItems" :key="item.to">
-          <el-button v-if="!item.children || item.children.length === 0" text class="drawer-link" @click="navigate(item.to)">
-            {{ item.label }}
-          </el-button>
-          <div v-else class="drawer-group">
-            <p class="field-label">{{ item.label }}</p>
-            <el-button v-for="child in item.children" :key="child.to" text class="drawer-link" @click="navigate(child.to)">
-              {{ child.label }}
-            </el-button>
-          </div>
+          <button type="button" class="drawer-link" @click="navigate(item.to)">{{ item.label }}</button>
+          <button
+            v-for="child in item.children ?? []"
+            :key="child.to"
+            type="button"
+            class="drawer-link drawer-link--child"
+            @click="navigate(child.to)"
+          >
+            {{ child.label }}
+          </button>
         </template>
       </div>
     </el-drawer>
-  </el-container>
+  </div>
 </template>
 
 <style scoped>
-.welcome-card { margin-bottom: 16px; }
-.welcome-card h2 { font-size: 20px; margin: 0; }
-.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.welcome-actions .el-button { margin: 0; }
+.app-shell {
+  /* 顶栏 + 内容:石墨中性底,细线分层,橙色只留给主操作与待办计数。 */
+  --el-color-primary: #c2410c;
+  --el-color-primary-light-3: #d4673a;
+  --el-color-primary-light-5: #e39a76;
+  --el-color-primary-light-7: #f0c3ae;
+  --el-color-primary-light-8: #f6d8c9;
+  --el-color-primary-light-9: #fdf0e9;
+  --el-color-primary-dark-2: #9a3409;
+  --el-border-radius-base: 6px;
 
-.enterprise-shell {
-  min-height: 100vh;
-  background: var(--aihr-bg);
-}
-
-.sidebar {
-  background: #0f172a;
-  color: #e2e8f0;
+  min-height: 100%;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  background: var(--ui-bg);
+  color: var(--ui-ink);
+}
+
+.app-bar {
   position: sticky;
   top: 0;
-}
-
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 16px;
-}
-
-.brand-mark {
-  width: 36px;
-  height: 36px;
-  border-radius: 10px;
-  background: var(--aihr-primary);
-  color: #fff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-weight: 700;
-}
-
-.brand-text {
-  display: flex;
-  flex-direction: column;
-  color: #f8fafc;
-  min-width: 0;
-}
-
-.side-menu {
-  border-right: none;
-  background: transparent;
-  --el-menu-bg-color: transparent;
-  --el-menu-text-color: #cbd5e1;
-  --el-menu-hover-bg-color: #1e293b;
-  --el-menu-active-color: #ffffff;
-  flex: 1;
-}
-
-:deep(.el-menu-item),
-:deep(.el-sub-menu__title) {
-  color: #cbd5e1;
-}
-
-:deep(.el-menu-item.is-active) {
-  background: #1e293b;
-  color: #fff;
-  font-weight: 600;
-}
-
-.workspace {
-  min-width: 0;
-}
-
-.topbar {
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  background: #fff;
-  border-bottom: 1px solid var(--aihr-border);
+  gap: 24px;
   height: 56px;
-  min-width: 0;
+  padding: 0 24px;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-line);
 }
 
-.topbar-left,
-.topbar-right {
+.app-bar__left {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 28px;
   min-width: 0;
 }
 
-.topbar-left {
-  flex: 1;
-  overflow: hidden;
+.app-brand {
+  display: flex;
+  flex-direction: column;
+  line-height: 1.2;
+  text-decoration: none;
+  color: inherit;
 }
 
-.todo-link {
+.app-brand__tenant {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.app-brand__product {
+  font-size: 11px;
+  color: var(--ui-ink-soft);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.app-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.app-nav__item {
   display: inline-flex;
   align-items: center;
+  gap: 4px;
+  height: 56px;
+  padding: 0 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--ui-ink-soft);
+  font-family: inherit;
+  font-size: 14px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
-.main {
-  padding: 20px;
-  min-width: 0;
-  overflow-x: hidden;
+.app-nav__item:hover {
+  color: var(--ui-ink);
+}
+
+.app-nav__item.is-active {
+  color: var(--ui-ink);
+  font-weight: 600;
+  border-bottom-color: var(--ui-ink);
+}
+
+.app-nav__more {
+  padding-right: 8px;
+}
+
+.app-bar__right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.app-todo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ui-ink-soft);
+  font-size: 14px;
+  text-decoration: none;
+}
+
+.app-todo:hover {
+  color: var(--ui-ink);
+}
+
+.app-todo__count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--ui-accent);
+  color: #fff;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.app-user {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border: 0;
+  background: none;
+  color: var(--ui-ink-soft);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.app-user:hover {
+  color: var(--ui-ink);
+}
+
+.app-tabs {
+  position: sticky;
+  top: 56px;
+  z-index: 19;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.app-tabs__inner {
+  display: flex;
+  gap: 20px;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 0 32px;
+  overflow-x: auto;
+}
+
+.app-tabs__item {
+  padding: 10px 0;
+  border-bottom: 2px solid transparent;
+  color: var(--ui-ink-soft);
+  font-size: 13px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.app-tabs__item:hover {
+  color: var(--ui-ink);
+}
+
+.app-tabs__item.is-active {
+  color: var(--ui-ink);
+  font-weight: 600;
+  border-bottom-color: var(--ui-ink);
+}
+
+.app-main {
+  flex: 1;
+  width: 100%;
+  /* 宽屏把横向空间给内容:表格更多列、列表与详情并排,而不是居中留白。 */
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 28px 32px 64px;
+}
+
+.app-welcome {
+  margin-bottom: 24px;
+  padding: 20px 24px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-left: 3px solid var(--ui-ink);
+}
+
+.app-welcome h2 {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.app-welcome p {
+  margin: 0;
+  color: var(--ui-ink-soft);
+  font-size: 14px;
+}
+
+.app-welcome__actions {
+  margin-top: 16px;
+  display: flex;
+  gap: 8px;
+}
+
+.app-mobile-trigger {
+  display: none;
 }
 
 .drawer-nav {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 4px;
+  gap: 2px;
 }
 
 .drawer-link {
-  justify-content: flex-start;
-}
-
-.drawer-group {
-  width: 100%;
   padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--ui-ink);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
 }
 
-@media (max-width: 768px) {
-  .main {
-    padding: 12px;
+.drawer-link--child {
+  padding-left: 14px;
+  color: var(--ui-ink-soft);
+  font-size: 13px;
+}
+
+@media (max-width: 900px) {
+  .app-bar {
+    height: 52px;
+    padding: 0 16px;
   }
 
-  .topbar {
-    padding: 0 8px;
+  .app-nav {
+    display: none;
+  }
+
+  .app-tabs {
+    top: 52px;
+  }
+
+  .app-tabs__inner {
+    padding: 0 16px;
+  }
+
+  .app-main {
+    padding: 20px 16px 48px;
+  }
+
+  .app-mobile-trigger {
+    display: block;
+    position: fixed;
+    right: 16px;
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 16px;
+    border: 0;
+    border-radius: 6px;
+    background: var(--ui-ink);
+    color: #fff;
+    font-family: inherit;
+    font-size: 13px;
+    box-shadow: 0 2px 10px rgba(23, 25, 28, 0.18);
+    z-index: 30;
   }
 }
 </style>

@@ -34,6 +34,30 @@ const messageListRef = ref<HTMLElement | null>(null)
 const assistantMessages = computed(() => ai.runState?.messages ?? [])
 const citations = computed(() => ai.runState?.citations ?? [])
 const runMeta = computed(() => (ai.runState ? AI_RUN_STATUS_META[ai.runState.status] : null))
+
+/** 状态条的一句话说明:替换原来占据整列的图例。 */
+const runStripText = computed(() => {
+  switch (ai.runState?.status) {
+    case 'queued':
+      return '已排队，等待模型执行'
+    case 'running':
+      return '正在执行工具或生成回答'
+    case 'awaiting_confirmation':
+      return '等你确认这次写入'
+    case 'awaiting_approval':
+      return '已送审，等待审批结果'
+    case 'succeeded':
+      return '已完成'
+    case 'failed':
+      return '技术失败，可改用手工表单'
+    case 'rejected':
+      return '已拒绝，或审批未通过'
+    case 'cancelled':
+      return '已停止'
+    default:
+      return ''
+  }
+})
 const canConfirm = computed(() => Boolean(ai.runState?.confirmation) && !deciding.value)
 
 async function scrollToBottom(): Promise<void> {
@@ -263,6 +287,11 @@ watch(
 
       <el-alert v-if="ai.error" :title="ai.error.userMessage" type="error" :closable="false" show-icon class="compose-error" />
 
+      <div v-if="ai.runState && runMeta" class="run-strip">
+        <StatusTag :meta="runMeta" size="small" />
+        <span class="run-strip__text">{{ runStripText }}</span>
+      </div>
+
       <div class="composer">
         <el-input
           v-model="prompt"
@@ -278,21 +307,25 @@ watch(
       <p class="muted small composer-hint">P0 对话 Run 不接受通用附件；制度文件请由 HR 在知识库上传并完成索引。</p>
     </section>
 
-    <aside class="context-panel h5-hide">
-      <div class="panel-head">
-        <strong>运行状态说明</strong>
-      </div>
-      <ul class="state-list">
-        <li><StatusTag :meta="AI_RUN_STATUS_META.queued" size="small" /> 已排队，等待模型执行</li>
-        <li><StatusTag :meta="AI_RUN_STATUS_META.running" size="small" /> 正在执行工具或生成内容</li>
-        <li><StatusTag :meta="AI_RUN_STATUS_META.awaiting_confirmation" size="small" /> 仅发起者可确认</li>
-        <li><StatusTag :meta="AI_RUN_STATUS_META.awaiting_approval" size="small" /> 已送审，待 Workflow 决定</li>
-        <li><StatusTag :meta="AI_RUN_STATUS_META.succeeded" size="small" /> 用业务回执收束回答</li>
-        <li><StatusTag :meta="AI_RUN_STATUS_META.failed" size="small" /> 技术失败，可改用手工表单</li>
-      </ul>
-      <p class="muted small">
-        刷新或断线后从任务中心恢复同一 Run；重复事件按事件 ID 去重，确认令牌只经鉴权连接下发。
-      </p>
+    <aside class="context-panel">
+      <div class="context-panel__head">本次运行</div>
+      <template v-if="ai.runState">
+        <AiRunStatusPanel :state="ai.runState" :stream-state="ai.streamState" :stream-error="ai.streamError" />
+        <div v-if="citations.length > 0" class="context-citations">
+          <div class="context-panel__head">引用来源</div>
+          <button
+            v-for="citation in citations"
+            :key="citation.citationId"
+            type="button"
+            class="context-citation"
+            @click="openCitation(citation)"
+          >
+            {{ citation.title }}
+            <span v-if="citation.section">{{ citation.section }}</span>
+          </button>
+        </div>
+      </template>
+      <p v-else class="context-panel__empty">提问后，这里显示工具步骤、引用和运行状态。</p>
     </aside>
 
     <CitationDrawer v-model="citationOpen" :citation="activeCitation" />
@@ -300,19 +333,34 @@ watch(
 </template>
 
 <style scoped>
+.run-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+}
+
+.run-strip__text {
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+}
+
 .ai-layout {
   display: grid;
-  grid-template-columns: 220px minmax(0, 1fr) 240px;
-  gap: 16px;
-  height: calc(100vh - 96px);
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 20px;
+  height: calc(100vh - 132px);
   min-width: 0;
 }
 
-.conversation-panel,
-.context-panel {
-  background: #fff;
-  border: 1px solid var(--aihr-border);
-  border-radius: var(--aihr-radius);
+.conversation-panel {
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
   padding: 12px;
   min-width: 0;
   display: flex;
@@ -352,8 +400,8 @@ watch(
 }
 
 .conversation-item.active {
-  background: var(--aihr-primary-soft);
-  border-color: #bfdbfe;
+  background: #f1efeb;
+  border-color: var(--ui-line-strong);
 }
 
 .conversation-item .title {
@@ -385,11 +433,13 @@ watch(
 .messages {
   flex: 1;
   overflow-y: auto;
-  padding: 16px;
+  padding: 24px 24px 16px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   min-height: 0;
+  /* 消息少时贴底,避免整块空白堆在对话区中部。 */
+  justify-content: flex-end;
 }
 
 .message {
@@ -399,11 +449,11 @@ watch(
 }
 
 .message .role {
-  flex: 0 0 28px;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  background: #f1f5f9;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  border-radius: 4px;
+  background: #ecebe7;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -412,21 +462,21 @@ watch(
 }
 
 .message.user .role {
-  background: var(--aihr-primary);
+  background: var(--ui-ink);
   color: #fff;
 }
 
 .bubble {
-  background: #f8fafc;
-  border-radius: 10px;
-  padding: 10px 12px;
+  padding: 2px 0;
   white-space: pre-wrap;
   word-break: break-word;
-  max-width: 100%;
+  max-width: 68ch;
+  font-size: 15px;
+  line-height: 1.75;
 }
 
 .message.user .bubble {
-  background: var(--aihr-primary-soft);
+  max-width: 60ch;
 }
 
 .run-block {
@@ -505,14 +555,85 @@ watch(
   color: var(--aihr-text-muted);
 }
 
+/* 宽屏:把横向空间用于上下文(运行状态与引用),不让对话区独自拉长留白。 */
+@media (min-width: 1400px) {
+  .ai-layout {
+    grid-template-columns: 248px minmax(0, 1fr) 320px;
+  }
+
+  .run-strip {
+    display: none;
+  }
+}
+
+.context-panel {
+  display: none;
+}
+
+@media (min-width: 1400px) {
+  .context-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 16px;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-line);
+    border-radius: var(--ui-radius);
+    overflow: auto;
+  }
+}
+
+.context-panel__head {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--ui-ink-soft);
+}
+
+.context-panel__empty {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ui-ink-faint);
+}
+
+.context-citations {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.context-citation {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: none;
+  color: var(--ui-ink);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.context-citation:hover {
+  border-color: var(--ui-line-strong);
+  background: #f7f6f3;
+}
+
+.context-citation span {
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+}
+
 @media (max-width: 1100px) {
   .ai-layout {
     grid-template-columns: 180px minmax(0, 1fr);
     height: auto;
-  }
-
-  .context-panel {
-    display: none;
   }
 
   .conversation-panel {

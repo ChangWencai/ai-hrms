@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import * as employeeApi from '@/api/employees'
 import * as orgApi from '@/api/org'
@@ -21,6 +21,16 @@ const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keywor
 const departmentId = ref(typeof route.query.departmentId === 'string' ? route.query.departmentId : '')
 const status = ref(typeof route.query.status === 'string' ? route.query.status : '')
 const departments = ref<Department[]>([])
+
+/** 宽屏下点行不跳页,右侧就地展示档案摘要。 */
+const wide = ref(false)
+const selected = ref<EmployeeDirectoryItem | null>(null)
+let wideQuery: MediaQueryList | null = null
+
+function handleWideChange(event: MediaQueryListEvent): void {
+  wide.value = event.matches
+  if (!event.matches) selected.value = null
+}
 
 const tenantId = computed(() => {
   const value = route.params.tenantId
@@ -83,6 +93,22 @@ async function reload(): Promise<void> {
 }
 
 function openRow(row: EmployeeDirectoryItem): void {
+  if (wide.value) {
+    selected.value = row
+    return
+  }
+  void router.push({
+    name: 'people-detail',
+    params: { tenantId: tenantId.value, employeeId: row.employeeId },
+    query: { employmentId: row.employmentId },
+  })
+}
+
+function rowClassName({ row }: { row: EmployeeDirectoryItem }): string {
+  return row.employmentId === selected.value?.employmentId ? 'is-selected' : ''
+}
+
+function openProfile(row: EmployeeDirectoryItem): void {
   void router.push({
     name: 'people-detail',
     params: { tenantId: tenantId.value, employeeId: row.employeeId },
@@ -95,6 +121,9 @@ watch([keyword, departmentId, status], () => {
 })
 
 onMounted(async () => {
+  wideQuery = window.matchMedia('(min-width: 1600px)')
+  wide.value = wideQuery.matches
+  wideQuery.addEventListener('change', handleWideChange)
   try {
     const response = await orgApi.getDepartments(tenantId.value)
     departments.value = response.items
@@ -102,6 +131,11 @@ onMounted(async () => {
     departments.value = []
   }
   await list.loadFirst()
+  if (wide.value && !selected.value) selected.value = list.items.value[0] ?? null
+})
+
+onBeforeUnmount(() => {
+  wideQuery?.removeEventListener('change', handleWideChange)
 })
 </script>
 
@@ -114,6 +148,7 @@ onMounted(async () => {
       </template>
     </PageHeader>
 
+    <div class="people-layout">
     <div class="card">
       <div class="filters">
         <el-input v-model="keyword" placeholder="搜索姓名或工号" clearable style="max-width: 220px" />
@@ -128,7 +163,14 @@ onMounted(async () => {
       <ErrorNotice :error="list.error.value" :on-retry="reload" />
 
       <div class="table-scroll">
-        <el-table :data="list.items.value" v-loading="list.loading.value" size="small" row-key="employmentId">
+        <el-table
+          :data="list.items.value"
+          v-loading="list.loading.value"
+          size="small"
+          row-key="employmentId"
+          :row-class-name="rowClassName"
+          @row-click="openRow"
+        >
           <el-table-column label="姓名" min-width="150">
             <template #default="{ row }">
               <span class="name-cell">
@@ -169,10 +211,123 @@ onMounted(async () => {
       </el-empty>
       <CursorPager :has-more="list.hasMore.value" :loading="list.loading.value" :loaded="list.loaded.value" @more="list.loadMore" />
     </div>
+
+    <aside v-if="wide" class="detail-panel">
+      <template v-if="selected">
+        <div class="detail-panel__head">
+          <h2>{{ selected.displayName }}</h2>
+          <el-tag v-if="selected.duplicateName" size="small" type="info">姓名相同</el-tag>
+        </div>
+        <p class="detail-panel__meta">{{ selected.employeeNumber }} · {{ selected.legalEntityName }}</p>
+        <dl class="detail-list">
+          <div><dt>部门</dt><dd>{{ selected.departmentName ?? '未分配' }}</dd></div>
+          <div><dt>岗位</dt><dd>{{ selected.positionName ?? '未分配' }}</dd></div>
+          <div><dt>用工状态</dt><dd><StatusTag :meta="metaOf(EMPLOYMENT_STATUS_META, selected.employmentStatus)" /></dd></div>
+          <div><dt>入职日</dt><dd>{{ formatDate(selected.hiredOn) }}</dd></div>
+        </dl>
+        <div class="detail-panel__actions">
+          <el-button type="primary" @click="openProfile(selected)">查看档案</el-button>
+          <el-button v-if="session.can('employee.lifecycle.read')" @click="router.push('/t/' + tenantId + '/people/cases')">入转离办理</el-button>
+        </div>
+      </template>
+      <p v-else class="detail-panel__empty">选择左侧一名员工查看摘要。</p>
+    </aside>
+    </div>
   </div>
 </template>
 
 <style scoped>
+:deep(.el-table__row.is-selected) {
+  background: #f1efeb;
+}
+
+:deep(.el-table__row) {
+  cursor: pointer;
+}
+
+.people-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1600px) {
+  .people-layout {
+    grid-template-columns: minmax(0, 1fr) 360px;
+  }
+}
+
+.detail-panel {
+  position: sticky;
+  top: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+}
+
+.detail-panel__head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.detail-panel__head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.detail-panel__meta {
+  margin: 0;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.detail-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 12px;
+}
+
+.detail-list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.detail-list dt {
+  color: var(--ui-ink-soft);
+  font-size: 13px;
+}
+
+.detail-list dd {
+  margin: 0;
+  font-size: 13px;
+  text-align: right;
+}
+
+.detail-panel__actions {
+  display: flex;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.detail-panel__empty {
+  margin: 0;
+  color: var(--ui-ink-faint);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
 .filters {
   display: flex;
   flex-wrap: wrap;

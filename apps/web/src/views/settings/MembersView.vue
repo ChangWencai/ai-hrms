@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as settingsApi from '@/api/settings'
@@ -29,6 +29,25 @@ const saving = ref(false)
 const inviteForm = reactive({ email: '', roleId: '' })
 const invitation = ref<CreatedInvitation | null>(null)
 const selectedRoleIds = ref<string[]>([])
+
+/** 宽屏:点行在右侧就地展示成员详情,不弹窗。 */
+const wide = ref(false)
+const selectedMember = ref<MemberListItem | null>(null)
+let wideQuery: MediaQueryList | null = null
+
+function handleWideChange(event: MediaQueryListEvent): void {
+  wide.value = event.matches
+  if (!event.matches) selectedMember.value = null
+}
+
+function selectMember(row: MemberListItem): void {
+  if (!wide.value) return
+  selectedMember.value = row
+}
+
+function rowClassName({ row }: { row: MemberListItem }): string {
+  return row.membershipId === selectedMember.value?.membershipId ? 'is-selected' : ''
+}
 
 const tenantId = computed(() => {
   const value = route.params.tenantId
@@ -151,6 +170,16 @@ async function saveRoles(): Promise<void> {
   }
 }
 
+onMounted(() => {
+  wideQuery = window.matchMedia('(min-width: 1600px)')
+  wide.value = wideQuery.matches
+  wideQuery.addEventListener('change', handleWideChange)
+})
+
+onBeforeUnmount(() => {
+  wideQuery?.removeEventListener('change', handleWideChange)
+})
+
 watch(tenantId, () => {
   members.value = []
   roles.value = []
@@ -186,9 +215,17 @@ watch(tenantId, () => {
       <p>邀请编号：{{ invitation.invitationId }} · 有效期至：{{ formatDateTime(invitation.expiresAt) }}</p>
     </el-alert>
 
-    <div v-if="canReadMembers" class="card">
+    <div v-if="canReadMembers" class="members-layout">
+    <div class="card">
       <div class="table-scroll">
-        <el-table :data="members" v-loading="loading" size="small" row-key="membershipId">
+        <el-table
+          :data="members"
+          v-loading="loading"
+          size="small"
+          row-key="membershipId"
+          :row-class-name="rowClassName"
+          @row-click="selectMember"
+        >
           <el-table-column prop="displayName" label="成员" width="140" />
           <el-table-column label="状态" width="110">
             <template #default="{ row }">
@@ -229,6 +266,46 @@ watch(tenantId, () => {
       </p>
     </div>
 
+    <aside v-if="wide" class="member-detail">
+      <template v-if="selectedMember">
+        <div class="member-detail__head">
+          <h2>{{ selectedMember.displayName }}</h2>
+          <StatusTag
+            :meta="selectedMember.status === 'active'
+              ? { label: '有效', tone: 'success', icon: 'check' }
+              : selectedMember.status === 'invited'
+                ? { label: '待接受邀请', tone: 'warning', icon: 'clock' }
+                : { label: '已失效', tone: 'neutral', icon: 'remove' }"
+          />
+        </div>
+        <dl class="member-detail__list">
+          <div v-if="isMock && selectedMember.phone"><dt>手机号</dt><dd><SensitiveValue :field="selectedMember.phone" /></dd></div>
+          <div v-if="isMock && selectedMember.email"><dt>邮箱</dt><dd><SensitiveValue :field="selectedMember.email" /></dd></div>
+          <div><dt>加入日期</dt><dd>{{ formatDate(selectedMember.joinedAt) }}</dd></div>
+          <div>
+            <dt>角色</dt>
+            <dd>
+              <el-tag v-for="role in selectedMember.roles" :key="typeof role === 'string' ? role : role.roleId" size="small" class="role-tag">
+                {{ roleName(role) }}
+              </el-tag>
+            </dd>
+          </div>
+        </dl>
+        <div class="member-detail__actions">
+          <el-button
+            v-if="canAssignRoles"
+            type="primary"
+            :disabled="loading || !activeRoles.length"
+            @click="openRoleDialog(selectedMember)"
+          >
+            分配角色
+          </el-button>
+        </div>
+      </template>
+      <p v-else class="member-detail__empty">选择左侧一名成员查看角色与授权状态。</p>
+    </aside>
+    </div>
+
     <el-dialog v-model="inviteVisible" title="邀请成员" width="480px">
       <el-form label-position="top">
         <el-form-item label="受邀邮箱">
@@ -265,6 +342,89 @@ watch(tenantId, () => {
 </template>
 
 <style scoped>
+.members-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1600px) {
+  .members-layout {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+:deep(.el-table__row) {
+  cursor: pointer;
+}
+
+:deep(.el-table__row.is-selected) {
+  background: #f1efeb;
+}
+
+.member-detail {
+  position: sticky;
+  top: 120px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 20px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+}
+
+.member-detail__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.member-detail__head h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.member-detail__list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--ui-line);
+  padding-top: 12px;
+}
+
+.member-detail__list div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.member-detail__list dt {
+  color: var(--ui-ink-soft);
+  font-size: 13px;
+}
+
+.member-detail__list dd {
+  margin: 0;
+  font-size: 13px;
+  text-align: right;
+}
+
+.member-detail__actions {
+  padding-top: 4px;
+}
+
+.member-detail__empty {
+  margin: 0;
+  color: var(--ui-ink-faint);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
 .role-tag {
   margin: 2px 4px 2px 0;
 }
