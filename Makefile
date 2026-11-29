@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: image-build image-build-worker init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: migrate image-build image-build-worker init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
 .PHONY: image-build-parser-test image-test-parser
 
 # 构建生产镜像(需要 Docker 至少有 4 GB 可用内存)。
@@ -74,6 +74,17 @@ smoke-idempotency:
 smoke-ess:
 	set -a; . ./.env; set +a; HR_SMOKE_LOG=$${HR_SMOKE_LOG:-/tmp/api.log} python3 scripts/smoke/ess_flow.py
 
+
+# Apply pending SQL migrations to the configured database.
+# A database initialised by docker-entrypoint-initdb.d has no schema_migrations
+# ledger; adopt it once with: make migrate ADOPT=0016
+migrate:
+	set -a; . ./.env; set +a; \
+	HR_MYSQL_ADDR=$${HR_MYSQL_ADDR:-127.0.0.1:$${HR_MYSQL_PORT:-13306}} \
+	HR_MYSQL_DATABASE=$${HR_MYSQL_DATABASE:-hrms} \
+	HR_MIGRATE_MYSQL_USER=$${HR_MIGRATE_MYSQL_USER:-root} \
+	HR_MIGRATE_MYSQL_PASSWORD=$${HR_MIGRATE_MYSQL_PASSWORD:-$${MYSQL_ROOT_PASSWORD}} \
+	go run ./apps/migrate -dir migrations $(if $(ADOPT),-baseline-through $(ADOPT),)
 
 # Remove the embedded SQLite database created by make run-api-dev.
 # Backups: MySQL consistent snapshot plus the object-store volume.
