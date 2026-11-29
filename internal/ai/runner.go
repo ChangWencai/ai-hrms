@@ -349,7 +349,6 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 			processed++
 			continue
 		}
-		s.recordUsage(ctx, run.TenantID, run.ID, run.CreatedAt)
 		processed++
 	}
 	return processed, nil
@@ -434,6 +433,9 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 	if planErr != nil {
 		return planErr
 	}
+	// 模型调用已发生即计费:放在 Plan 之后、工具执行之前,工具或后续步骤失败
+	// 也不影响本次 token 记账。
+	s.recordUsage(runCtx, run.TenantID, run.ID, run.CreatedAt, plan.Usage)
 
 	// 多 Agent 协作:把计划中的工具调用归属到各领域 Agent。
 	// HR Master Agent 固定作为编排方;跨领域时在事件流中显式记录分工,
@@ -1538,23 +1540,27 @@ var (
 	_ = gorm.ErrRecordNotFound
 )
 
-// recordUsage persists one usage record per completed run. Token counts are
-// estimates until a real gateway reports exact usage; failures never fail the run.
-func (s *Service) recordUsage(ctx context.Context, tenantID, runID uint64, startedAt time.Time) {
-	provider := "mock"
-	modelCode := "mock-planner-v1"
-
-	inputTokens := uint64(0)
-	outputTokens := uint64(0)
+// recordUsage persists one usage record per model invocation and reports the
+// tokens to the platform-usage domain. Failures never fail the run.
+func (s *Service) recordUsage(ctx context.Context, tenantID, runID uint64, startedAt time.Time, usage TokenUsage) {
+	occurredAt := s.now().UTC()
 	record := UsageRecord{
-		TenantID: tenantID, ID: runID, ProviderCode: provider, ModelCode: modelCode,
-		InputTokens: inputTokens, OutputTokens: outputTokens, Status: "succeeded",
-		OccurredAt: startedAt.UTC(),
+		TenantID: tenantID, ID: runID,
+		ProviderCode: s.modelProvider, ModelCode: s.modelCode,
+		InputTokens: usage.InputTokens, OutputTokens: usage.OutputTokens,
+		Status: "succeeded", OccurredAt: occurredAt,
 	}
 	duration := uint32(time.Since(startedAt).Milliseconds())
 	record.DurationMS = &duration
 	if err := s.store.DB().WithContext(ctx).Create(&record).Error; err != nil {
 		s.log.Warn("could not record ai usage", "runId", runID, "error", err.Error())
+		return
+	}
+	// 月度汇总供账单与平台用量接口读取;单条用量记录仍是唯一事实来源。
+	if s.usageRollup != nil {
+		if rollupErr := s.usageRollup.AddTenantUsage(ctx, tenantID, occurredAt, usage.InputTokens, usage.OutputTokens); rollupErr != nil {
+			s.log.Warn("could not roll up tenant usage", "tenantId", tenantID, "error", rollupErr.Error())
+		}
 	}
 }
 

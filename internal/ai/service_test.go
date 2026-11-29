@@ -748,3 +748,58 @@ func TestInterviewAssistantTools(t *testing.T) {
 		})
 	}
 }
+
+// usageGateway 返回固定 token 用量,用于验证计量链路。
+type usageGateway struct{ usage TokenUsage }
+
+func (g usageGateway) Plan(context.Context, PlanRequest) (PlanResponse, error) {
+	return PlanResponse{Notes: "ok", Usage: g.usage}, nil
+}
+
+// rollupStub 记录被写入的月度汇总,验证 ai 域把用量交给归属域。
+type rollupStub struct {
+	calls          int
+	input, output  uint64
+	occurredAtSeen time.Time
+}
+
+func (r *rollupStub) AddTenantUsage(_ context.Context, _ uint64, occurredAt time.Time, inputTokens, outputTokens uint64) error {
+	r.calls++
+	r.input = inputTokens
+	r.output = outputTokens
+	r.occurredAtSeen = occurredAt
+	return nil
+}
+
+func TestRunRecordsProviderUsageAndRollup(t *testing.T) {
+	env := newTestEnv(t, []string{"ai.use"})
+	env.service.gateway = usageGateway{usage: TokenUsage{InputTokens: 700, OutputTokens: 120}}
+	rollup := &rollupStub{}
+	env.service.usageRollup = rollup
+
+	conversation, err := env.service.CreateConversation(env.ctx, CreateConversationInput{})
+	if err != nil {
+		t.Fatalf("conversation: %v", err)
+	}
+	conversationID, _ := ids.Decode(ids.Conversation, conversation.ConversationID)
+	if _, err := env.service.CreateRun(env.ctx, CreateRunInput{ConversationID: conversationID, Message: "年假余额"}, "usage-tokens-1"); err != nil {
+		t.Fatalf("create run: %v", err)
+	}
+	if _, err := env.service.ProcessRunsOnce(env.ctx); err != nil {
+		t.Fatalf("process: %v", err)
+	}
+
+	var record UsageRecord
+	if err := env.db.Where("tenant_id = ?", testTenantID).First(&record).Error; err != nil {
+		t.Fatalf("load usage: %v", err)
+	}
+	if record.InputTokens != 700 || record.OutputTokens != 120 {
+		t.Fatalf("usage record tokens = %d/%d, want 700/120", record.InputTokens, record.OutputTokens)
+	}
+	if rollup.calls != 1 || rollup.input != 700 || rollup.output != 120 {
+		t.Fatalf("rollup = %+v", rollup)
+	}
+	if rollup.occurredAtSeen.IsZero() {
+		t.Fatal("rollup must receive the usage timestamp")
+	}
+}

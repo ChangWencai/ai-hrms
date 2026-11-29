@@ -183,3 +183,31 @@ func captureThinking(t *testing.T, config OpenAIGatewayConfig) (string, bool) {
 	}
 	return captured, present
 }
+
+// 提供方返回的 usage 必须被解析出来,否则账单与配额只能看到 0 token。
+func TestOpenAIGatewayParsesUsage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		response, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": `{"toolCalls":[],"notes":""}`}}},
+			"usage": map[string]any{
+				"prompt_tokens":     123,
+				"completion_tokens": 45,
+				"total_tokens":      168,
+			},
+		})
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+
+	gateway, err := NewOpenAIGateway(OpenAIGatewayConfig{BaseURL: server.URL, Model: "deepseek-flash"})
+	if err != nil {
+		t.Fatalf("gateway: %v", err)
+	}
+	plan, err := gateway.Plan(context.Background(), PlanRequest{Query: "年假"})
+	if err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	if plan.Usage.InputTokens != 123 || plan.Usage.OutputTokens != 45 {
+		t.Fatalf("usage = %+v, want input 123 output 45", plan.Usage)
+	}
+}

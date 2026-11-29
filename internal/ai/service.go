@@ -130,6 +130,19 @@ type Options struct {
 	// ConversationRetention is how long a conversation is kept before the
 	// retention job purges it. Zero keeps conversations indefinitely.
 	ConversationRetention time.Duration
+	// UsageRollup receives monthly token totals for the tenant usage table.
+	// Optional: local deployments without a plan may leave it nil.
+	UsageRollup UsageRollup
+	// ModelProvider and ModelCode label usage records; empty means "mock".
+	ModelProvider string
+	ModelCode     string
+}
+
+// UsageRollup is the platform-usage surface owned by the IAM domain. The AI
+// domain reports token consumption through it instead of writing another
+// domain's table directly.
+type UsageRollup interface {
+	AddTenantUsage(ctx context.Context, tenantID uint64, occurredAt time.Time, inputTokens, outputTokens uint64) error
 }
 
 // Service implements conversations, runs, tools and memory.
@@ -152,6 +165,10 @@ type Service struct {
 	// planLimit gates new runs against the tenant plan quota. Nil means the
 	// deployment does not enforce AI quotas (e.g. local development).
 	planLimit PlanLimit
+	// usageRollup receives monthly token totals; nil skips the rollup.
+	usageRollup   UsageRollup
+	modelProvider string
+	modelCode     string
 
 	conversationRetention time.Duration
 }
@@ -199,6 +216,9 @@ func NewService(options Options) (*Service, error) {
 		log:                   logger,
 		now:                   time.Now,
 		conversationRetention: options.ConversationRetention,
+		usageRollup:           options.UsageRollup,
+		modelProvider:         firstNonEmpty(options.ModelProvider, "mock"),
+		modelCode:             firstNonEmpty(options.ModelCode, "mock-planner-v1"),
 	}, nil
 }
 
@@ -645,4 +665,12 @@ func (s *Service) ListToolInvocations(ctx context.Context, status string, limit 
 		views = append(views, view)
 	}
 	return views, nil
+}
+
+// firstNonEmpty returns raw when non-empty, else fallback.
+func firstNonEmpty(raw, fallback string) string {
+	if strings.TrimSpace(raw) != "" {
+		return raw
+	}
+	return fallback
 }

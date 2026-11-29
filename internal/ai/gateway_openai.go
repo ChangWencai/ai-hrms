@@ -129,11 +129,23 @@ func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResp
 				Content string `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
+		Usage struct {
+			PromptTokens     uint64 `json:"prompt_tokens"`
+			CompletionTokens uint64 `json:"completion_tokens"`
+		} `json:"usage"`
 	}
 	if err := json.Unmarshal(body, &completion); err != nil || len(completion.Choices) == 0 {
 		return PlanResponse{}, errors.New("model gateway returned an invalid payload")
 	}
-	return parsePlan(completion.Choices[0].Message.Content, request.Tools)
+	plan, err := parsePlan(completion.Choices[0].Message.Content, request.Tools)
+	if err != nil {
+		return PlanResponse{}, err
+	}
+	plan.Usage = TokenUsage{
+		InputTokens:  completion.Usage.PromptTokens,
+		OutputTokens: completion.Usage.CompletionTokens,
+	}
+	return plan, nil
 }
 
 // parsePlan decodes the model JSON and keeps only registered tool codes.

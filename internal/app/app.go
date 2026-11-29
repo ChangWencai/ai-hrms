@@ -454,6 +454,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		// Conversation retention drives the retention job; zero keeps data forever.
 		ConversationRetention: time.Duration(cfg.AIConversationRetentionDays) * 24 * time.Hour,
 		Gateway:               modelGateway,
+		// 用量计量:单条记录写 ai_usage_records,月度汇总交给 IAM(表归属域)。
+		UsageRollup:   iamService,
+		ModelProvider: cfg.Model.Provider,
+		ModelCode:     cfg.Model.Name,
 	})
 	if err != nil {
 		return nil, err

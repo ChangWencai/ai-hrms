@@ -465,3 +465,41 @@ func containsString(values []string, target string) bool {
 	}
 	return false
 }
+
+// 月度用量必须按 (tenant, 月) 累加而不是覆盖:账单与配额都依赖这个汇总。
+func TestAddTenantUsageAccumulatesMonthlyTotals(t *testing.T) {
+	env := newTestEnv(t)
+	const tenantID uint64 = 4242
+	ctx := tenant.WithContext(context.Background(), tenant.Context{TenantID: tenantID})
+	first := time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
+	second := time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC)
+	nextMonth := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+
+	for _, call := range []struct {
+		at  time.Time
+		in  uint64
+		out uint64
+	}{
+		{first, 100, 20},
+		{second, 50, 5},
+		{nextMonth, 7, 3},
+	} {
+		if err := env.service.AddTenantUsage(ctx, tenantID, call.at, call.in, call.out); err != nil {
+			t.Fatalf("add usage: %v", err)
+		}
+	}
+
+	var rows []TenantUsageMonthly
+	if err := env.db.Where("tenant_id = ?", tenantID).Order("period_start").Find(&rows).Error; err != nil {
+		t.Fatalf("load usage: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows = %d, want 2 (one per month)", len(rows))
+	}
+	if rows[0].AIRuns != 2 || rows[0].AIInputTokens != 150 || rows[0].AIOutputTokens != 25 {
+		t.Fatalf("november = %+v", rows[0])
+	}
+	if rows[1].AIRuns != 1 || rows[1].AIInputTokens != 7 {
+		t.Fatalf("december = %+v", rows[1])
+	}
+}

@@ -158,6 +158,15 @@ type PlanRequest struct {
 type PlanResponse struct {
 	ToolCalls []ToolCall
 	Notes     string
+	// Usage reports provider token accounting; zero when the provider (or the
+	// mock planner) does not report usage.
+	Usage TokenUsage
+}
+
+// TokenUsage is one model invocation's token accounting.
+type TokenUsage struct {
+	InputTokens  uint64
+	OutputTokens uint64
 }
 
 // ModelGateway plans tool calls and answer text for a run.
