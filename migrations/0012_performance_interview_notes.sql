@@ -1,6 +1,6 @@
 -- 绩效面谈记录:PRD PERF-005 要求支持面谈记录。
 -- 一次评价可有多条面谈(如初谈、复谈),内容加密存储,保留历史不覆盖。
-CREATE TABLE performance_interview_notes (
+CREATE TABLE IF NOT EXISTS performance_interview_notes (
     tenant_id BIGINT UNSIGNED NOT NULL,
     id BIGINT UNSIGNED NOT NULL,
     review_id BIGINT UNSIGNED NOT NULL,

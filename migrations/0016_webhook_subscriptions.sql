@@ -1,5 +1,5 @@
 -- 外部系统集成:出站 Webhook 订阅(PRD P2)。
-CREATE TABLE webhook_subscriptions (
+CREATE TABLE IF NOT EXISTS webhook_subscriptions (
     tenant_id BIGINT UNSIGNED NOT NULL,
     id BIGINT UNSIGNED NOT NULL,
     name VARCHAR(128) NOT NULL,

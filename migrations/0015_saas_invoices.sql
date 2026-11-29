@@ -1,6 +1,6 @@
 -- SaaS 账单(PRD 5.1 一级菜单「SaaS 管理:租户、套餐、订阅、账单、用量」)。
 -- 账单按月生成,记录套餐费与 AI 用量费,不做记账凭证或总账(见 PRD 4.3 非目标)。
-CREATE TABLE saas_invoices (
+CREATE TABLE IF NOT EXISTS saas_invoices (
     tenant_id BIGINT UNSIGNED NOT NULL,
     id BIGINT UNSIGNED NOT NULL,
     invoice_no VARCHAR(64) NOT NULL,

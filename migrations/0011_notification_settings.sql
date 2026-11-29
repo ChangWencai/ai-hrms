@@ -1,6 +1,6 @@
 -- 通知配置:按租户控制各类站内通知是否投递。
 -- 缺失行表示该类通知启用,便于新增类别无需回填。
-CREATE TABLE notification_settings (
+CREATE TABLE IF NOT EXISTS notification_settings (
     tenant_id BIGINT UNSIGNED NOT NULL,
     id BIGINT UNSIGNED NOT NULL,
     category_code VARCHAR(48) NOT NULL,

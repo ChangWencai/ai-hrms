@@ -3,7 +3,7 @@
 -- proof of employment) and HR issues them with a certificate number, validity
 -- window and an audit trail. The table is appended to the baseline schema as
 -- well so fresh installs and existing databases converge.
-CREATE TABLE certificate_requests (
+CREATE TABLE IF NOT EXISTS certificate_requests (
     tenant_id BIGINT UNSIGNED NOT NULL,
     id BIGINT UNSIGNED NOT NULL,
     employment_id BIGINT UNSIGNED NOT NULL,
