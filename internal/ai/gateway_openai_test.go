@@ -124,3 +124,62 @@ func TestOpenAIGatewayOmitsMaxOutputTokensWhenUnset(t *testing.T) {
 		t.Fatal("unset max output tokens must be omitted from the request")
 	}
 }
+
+// 留空时不发送 thinking 字段:纯 OpenAI 兼容提供方可能拒绝未知参数。
+func TestOpenAIGatewayOmitsThinkingByDefault(t *testing.T) {
+	thinking, present := captureThinking(t, OpenAIGatewayConfig{BaseURL: "http://placeholder", Model: "gpt-4o-mini"})
+	if present {
+		t.Fatalf("thinking field must be omitted, got type %q", thinking)
+	}
+}
+
+// DeepSeek 思考模式默认开启,思维链会先消耗 max_tokens,导致 content 为空,
+// 进而被 JSON 解析失败掩盖成"静默降级到 Mock";配置 disabled 必须显式下发。
+func TestOpenAIGatewayDisablesThinkingWhenConfigured(t *testing.T) {
+	thinking, _ := captureThinking(t, OpenAIGatewayConfig{
+		BaseURL: "http://placeholder", Model: "deepseek-flash", ThinkingMode: "disabled",
+	})
+	if thinking != "disabled" {
+		t.Fatalf("thinking.type = %q, want disabled", thinking)
+	}
+}
+
+func TestOpenAIGatewayEnablesThinkingWhenConfigured(t *testing.T) {
+	thinking, _ := captureThinking(t, OpenAIGatewayConfig{
+		BaseURL: "http://placeholder", Model: "deepseek-flash", ThinkingMode: "enabled",
+	})
+	if thinking != "enabled" {
+		t.Fatalf("thinking.type = %q, want enabled", thinking)
+	}
+}
+
+// captureThinking runs one Plan call against a stub server and returns
+// request.body["thinking"]["type"].
+func captureThinking(t *testing.T, config OpenAIGatewayConfig) (string, bool) {
+	t.Helper()
+	var captured string
+	var present bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if thinking, ok := body["thinking"].(map[string]any); ok {
+			present = true
+			captured, _ = thinking["type"].(string)
+		}
+		response, _ := json.Marshal(map[string]any{
+			"choices": []map[string]any{{"message": map[string]string{"content": `{"toolCalls":[],"notes":""}`}}},
+		})
+		_, _ = w.Write(response)
+	}))
+	defer server.Close()
+
+	config.BaseURL = server.URL
+	gateway, err := NewOpenAIGateway(config)
+	if err != nil {
+		t.Fatalf("gateway: %v", err)
+	}
+	if _, err := gateway.Plan(context.Background(), PlanRequest{Query: "年假"}); err != nil {
+		t.Fatalf("plan: %v", err)
+	}
+	return captured, present
+}

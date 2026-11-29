@@ -1,0 +1,7 @@
+{"ts":"2026-11-28T19:06:32.562Z","cmd":"goto","args":"https://api-docs.deepseek.com/zh-cn/quick_start/pricing/","origin":"https://api-docs.deepseek.com/zh-cn/quick_start/pricing/","durationMs":297,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-11-28T19:06:40.421Z","cmd":"text","args":"","origin":"https://api-docs.deepseek.com/zh-cn/quick_start/pricing/","durationMs":3,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-11-28T19:06:51.087Z","cmd":"links","args":"","origin":"https://api-docs.deepseek.com/zh-cn/quick_start/pricing/","durationMs":4,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-11-28T19:06:55.872Z","cmd":"goto","args":"https://api-docs.deepseek.com/zh-cn/","origin":"https://api-docs.deepseek.com/zh-cn/","durationMs":87,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-11-28T19:06:55.953Z","cmd":"text","args":"","origin":"https://api-docs.deepseek.com/zh-cn/","durationMs":15,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-11-28T19:07:01.505Z","cmd":"goto","args":"https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/","origin":"https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/","durationMs":104,"status":"ok","hasCookies":false,"mode":"launched"}
+{"ts":"2026-11-28T19:07:01.584Z","cmd":"text","args":"","origin":"https://api-docs.deepseek.com/zh-cn/guides/thinking_mode/","durationMs":8,"status":"ok","hasCookies":false,"mode":"launched"}

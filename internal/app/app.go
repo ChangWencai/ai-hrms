@@ -357,7 +357,10 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	iamService.AddProvisioner(attendanceService)
 
 	var blobStore blob.Store
-	if cfg.ObjectStore.Endpoint != "" && cfg.ObjectStore.AccessKey != "" {
+	// 显式驱动优先;留空时保持旧行为(端点与密钥齐全即走 S3)。
+	useS3 := cfg.ObjectStore.Driver == "s3" ||
+		(cfg.ObjectStore.Driver == "" && cfg.ObjectStore.Endpoint != "" && cfg.ObjectStore.AccessKey != "")
+	if useS3 {
 		s3Store, s3Err := blob.NewS3Store(blob.S3Config{
 			Endpoint: cfg.ObjectStore.Endpoint, Region: cfg.ObjectStore.Region, Bucket: cfg.ObjectStore.Bucket,
 			AccessKey: cfg.ObjectStore.AccessKey, SecretKey: cfg.ObjectStore.SecretKey, UsePathStyle: cfg.ObjectStore.UsePathStyle,
@@ -1295,6 +1298,7 @@ func buildModelGateway(cfg config.ModelGateway, log *slog.Logger) (ai.ModelGatew
 		Model:           name,
 		Timeout:         cfg.Timeout,
 		MaxOutputTokens: cfg.MaxOutputTokens,
+		ThinkingMode:    cfg.ThinkingMode,
 	})
 	if err != nil {
 		return nil, err

@@ -102,6 +102,11 @@ type Security struct {
 
 // ObjectStore configures the S3-compatible document store.
 type ObjectStore struct {
+	// Driver selects the document store: "fs", "s3", or "" (auto: s3 when an
+	// endpoint and access key are both present). The no-Docker development
+	// profile sets "fs" because the default endpoint and generated S3 key would
+	// otherwise always select S3 with no server running.
+	Driver       string
 	Endpoint     string
 	Region       string
 	Bucket       string
@@ -128,6 +133,10 @@ type ModelGateway struct {
 	EmbeddingModel  string
 	EmbeddingDim    int
 	MaxOutputTokens int
+	// ThinkingMode is "enabled", "disabled" or "" (omit). Empty by default so
+	// plain OpenAI-compatible providers keep working; DeepSeek defaults to
+	// thinking on, so it must be set to "disabled".
+	ThinkingMode string
 }
 
 // Runtime holds execution limits for background processing.
@@ -287,6 +296,7 @@ func (c *Config) populateSecurity() error {
 
 func (c *Config) populateObjectStore() {
 	c.ObjectStore = ObjectStore{
+		Driver:       normaliseStorageDriver(value("HR_STORAGE_DRIVER", "")),
 		Endpoint:     value("HR_S3_ENDPOINT", "http://127.0.0.1:18333"),
 		Region:       value("HR_S3_REGION", "us-east-1"),
 		Bucket:       value("HR_S3_BUCKET", "hrms-knowledge"),
@@ -314,7 +324,8 @@ func (c *Config) populateModel() {
 		Timeout:         duration("HR_MODEL_TIMEOUT", 45*time.Second),
 		EmbeddingModel:  value("HR_EMBEDDING_MODEL", "local-hash"),
 		EmbeddingDim:    integer("HR_EMBEDDING_DIM", 256),
-		MaxOutputTokens: integer("HR_MODEL_MAX_OUTPUT_TOKENS", 1024),
+		MaxOutputTokens: nonNegativeInteger("HR_MODEL_MAX_OUTPUT_TOKENS", 1024),
+		ThinkingMode:    normaliseThinking(value("HR_MODEL_THINKING", "")),
 	}
 }
 
@@ -419,6 +430,30 @@ func decodeKey(key string) ([]byte, error) {
 	return decoded, nil
 }
 
+// normaliseStorageDriver keeps only fs/s3; anything else means "auto".
+func normaliseStorageDriver(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "fs":
+		return "fs"
+	case "s3":
+		return "s3"
+	default:
+		return ""
+	}
+}
+
+// normaliseThinking keeps only enabled/disabled; anything else means "omit".
+func normaliseThinking(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "enabled":
+		return "enabled"
+	case "disabled":
+		return "disabled"
+	default:
+		return ""
+	}
+}
+
 func duration(key string, fallback time.Duration) time.Duration {
 	raw := os.Getenv(key)
 	if raw == "" {
@@ -433,6 +468,21 @@ func duration(key string, fallback time.Duration) time.Duration {
 
 func seconds(key string, fallback int) time.Duration {
 	return time.Duration(integer(key, fallback)) * time.Second
+}
+
+// nonNegativeInteger parses an integer that accepts 0. It exists for settings
+// where 0 is a meaningful value (e.g. "omit max_tokens"), unlike integer where
+// 0 falls back to the default.
+func nonNegativeInteger(key string, fallback int) int {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback
+	}
+	parsed, err := strconv.Atoi(raw)
+	if err != nil || parsed < 0 {
+		return fallback
+	}
+	return parsed
 }
 
 func integer(key string, fallback int) int {

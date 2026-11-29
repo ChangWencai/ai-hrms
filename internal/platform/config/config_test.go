@@ -134,3 +134,89 @@ func TestDurationsAndDriversAreParsed(t *testing.T) {
 		t.Fatalf("NodeID = %d, want 12", cfg.NodeID)
 	}
 }
+
+// HR_MODEL_MAX_OUTPUT_TOKENS=0 表示"不发送 max_tokens",必须保留 0,
+// 不能被整数解析的"非正数回退默认值"规则改写成 1024。
+func TestModelMaxOutputTokensAcceptsZero(t *testing.T) {
+	setRequiredSecrets(t)
+	t.Setenv("REDIS_PASSWORD", "redis-secret")
+	t.Setenv("NATS_TOKEN", "nats-secret")
+	t.Setenv("HR_MODEL_MAX_OUTPUT_TOKENS", "0")
+	// 默认 DB 驱动是 mysql,validate 要求数据库口令存在;这里只关心模型字段。
+	t.Setenv("HR_API_PASSWORD", "api-secret")
+
+	cfg, err := FromEnvironment(false)
+	if err != nil {
+		t.Fatalf("FromEnvironment(false) error = %v", err)
+	}
+	if cfg.Model.MaxOutputTokens != 0 {
+		t.Fatalf("MaxOutputTokens = %d, want 0", cfg.Model.MaxOutputTokens)
+	}
+
+	t.Setenv("HR_MODEL_MAX_OUTPUT_TOKENS", "-5")
+	cfg, err = FromEnvironment(false)
+	if err != nil {
+		t.Fatalf("FromEnvironment(false) error = %v", err)
+	}
+	if cfg.Model.MaxOutputTokens != 1024 {
+		t.Fatalf("negative value must fall back to 1024, got %d", cfg.Model.MaxOutputTokens)
+	}
+}
+
+// 思考模式默认留空(不发送):纯 OpenAI 兼容提供方可能拒绝未知参数。
+func TestModelThinkingModeParsing(t *testing.T) {
+	setRequiredSecrets(t)
+	t.Setenv("REDIS_PASSWORD", "redis-secret")
+	t.Setenv("NATS_TOKEN", "nats-secret")
+	t.Setenv("HR_API_PASSWORD", "api-secret")
+
+	cfg, err := FromEnvironment(false)
+	if err != nil {
+		t.Fatalf("FromEnvironment(false) error = %v", err)
+	}
+	if cfg.Model.ThinkingMode != "" {
+		t.Fatalf("ThinkingMode = %q, want empty", cfg.Model.ThinkingMode)
+	}
+
+	for raw, want := range map[string]string{"ENABLED": "enabled", "disabled": "disabled", "bogus": ""} {
+		t.Setenv("HR_MODEL_THINKING", raw)
+		cfg, err = FromEnvironment(false)
+		if err != nil {
+			t.Fatalf("FromEnvironment(false) error = %v", err)
+		}
+		if cfg.Model.ThinkingMode != want {
+			t.Fatalf("HR_MODEL_THINKING=%s => %q, want %q", raw, cfg.Model.ThinkingMode, want)
+		}
+	}
+}
+
+// 无 Docker 的开发路径需要显式选择本地文件存储:HR_S3_ENDPOINT 有默认值、
+// S3 密钥由 make init 生成,单靠"端点与密钥非空"判定会永远走 S3,
+// 导致 run-api-dev 下文档上传 503。
+func TestStorageDriverSelection(t *testing.T) {
+	setRequiredSecrets(t)
+	t.Setenv("REDIS_PASSWORD", "redis-secret")
+	t.Setenv("NATS_TOKEN", "nats-secret")
+	t.Setenv("HR_API_PASSWORD", "api-secret")
+	t.Setenv("S3_ACCESS_KEY", "abcdef0123456789abcdef0123456789")
+	t.Setenv("S3_SECRET_KEY", "abcdef0123456789abcdef0123456789abcdef0123456789")
+
+	cfg, err := FromEnvironment(false)
+	if err != nil {
+		t.Fatalf("FromEnvironment(false) error = %v", err)
+	}
+	if cfg.ObjectStore.Driver != "" {
+		t.Fatalf("Driver = %q, want empty (auto)", cfg.ObjectStore.Driver)
+	}
+
+	for raw, want := range map[string]string{"fs": "fs", "S3": "s3", "bogus": ""} {
+		t.Setenv("HR_STORAGE_DRIVER", raw)
+		cfg, err = FromEnvironment(false)
+		if err != nil {
+			t.Fatalf("FromEnvironment(false) error = %v", err)
+		}
+		if cfg.ObjectStore.Driver != want {
+			t.Fatalf("HR_STORAGE_DRIVER=%s => %q, want %q", raw, cfg.ObjectStore.Driver, want)
+		}
+	}
+}

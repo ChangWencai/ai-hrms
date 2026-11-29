@@ -29,7 +29,7 @@ run-api: up
 
 # Embedded local profile: SQLite, in-process cache and broker, no Docker required.
 run-api-dev: init
-	set -a; . ./.env; set +a; HR_DB_DRIVER=sqlite HR_CACHE_DRIVER=memory HR_BROKER_DRIVER=memory HR_DEV_MAILBOX=1 HR_OTEL_SAMPLE_RATE=0 go run ./apps/gateway-api
+	set -a; . ./.env; set +a; HR_DB_DRIVER=sqlite HR_CACHE_DRIVER=memory HR_BROKER_DRIVER=memory HR_STORAGE_DRIVER=fs HR_DEV_MAILBOX=1 HR_OTEL_SAMPLE_RATE=0 go run ./apps/gateway-api
 
 # The worker takes HR_WORKER_NODE_ID (default 2) so it never shares the API's
 # Snowflake node id; identical ids would mint colliding primary keys.

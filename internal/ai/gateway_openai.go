@@ -20,7 +20,12 @@ type OpenAIGatewayConfig struct {
 	// MaxOutputTokens caps one completion. Zero omits the field so the provider
 	// default applies instead of sending max_tokens=0, which some providers reject.
 	MaxOutputTokens int
-	HTTPClient      *http.Client
+	// ThinkingMode controls the provider reasoning switch: "enabled", "disabled",
+	// or "" to omit the field. Omission keeps plain OpenAI-compatible providers
+	// working (unknown parameters can be rejected); DeepSeek defaults to thinking
+	// on, so it must be set to "disabled" explicitly.
+	ThinkingMode string
+	HTTPClient   *http.Client
 }
 
 // OpenAIGateway plans tool calls through a chat completion model. The model must
@@ -33,6 +38,7 @@ type OpenAIGateway struct {
 	model           string
 	timeout         time.Duration
 	maxOutputTokens int
+	thinkingMode    string
 	client          *http.Client
 }
 
@@ -57,8 +63,22 @@ func NewOpenAIGateway(config OpenAIGatewayConfig) (*OpenAIGateway, error) {
 	}
 	return &OpenAIGateway{
 		baseURL: baseURL, apiKey: config.APIKey, model: model,
-		timeout: timeout, maxOutputTokens: maxTokens, client: client,
+		timeout: timeout, maxOutputTokens: maxTokens,
+		thinkingMode: normaliseThinkingMode(config.ThinkingMode), client: client,
 	}, nil
+}
+
+// normaliseThinkingMode keeps only the two supported values; anything else
+// means "omit the field".
+func normaliseThinkingMode(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "enabled":
+		return "enabled"
+	case "disabled":
+		return "disabled"
+	default:
+		return ""
+	}
 }
 
 // Plan asks the model for tool calls and answer notes.
@@ -76,6 +96,11 @@ func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResp
 	}
 	if g.maxOutputTokens > 0 {
 		fields["max_tokens"] = g.maxOutputTokens
+	}
+	// 显式声明思考模式:提供方默认值不一(DeepSeek 默认开启),不写会拿到
+	// 思维链并挤占 max_tokens;留空则不发送,兼容不支持该参数的提供方。
+	if g.thinkingMode != "" {
+		fields["thinking"] = map[string]string{"type": g.thinkingMode}
 	}
 	payload, err := json.Marshal(fields)
 	if err != nil {

@@ -11,7 +11,7 @@
 | 2 | 域名的 TLS 证书 | Ingress 需 `cert-manager` 或已有证书 |
 | 3 | 阿里云短信 | 开通服务、申请签名与模板;验证码模板变量须为 `${code}`,入职模板须为 `${name}`、`${company}` |
 | 4 | 邮箱 SMTP | QQ 邮箱需开启 SMTP 并使用**授权码**(非登录密码) |
-| 5 | 模型网关 | 配置 `HR_MODEL_PROVIDER`、`HR_MODEL_BASE_URL`、`HR_MODEL_API_KEY`、`HR_MODEL_NAME` |
+| 5 | 模型网关 | 配置 `HR_MODEL_PROVIDER`、`HR_MODEL_BASE_URL`、`HR_MODEL_API_KEY`、`HR_MODEL_NAME`；接 DeepSeek 时另设 `HR_MODEL_THINKING=disabled`（其思考模式默认开启，会挤占输出） |
 | 6 | 等保与合规 | 按客户与行业要求评估(见文末) |
 
 ## 二、部署顺序
