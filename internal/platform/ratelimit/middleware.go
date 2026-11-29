@@ -20,7 +20,9 @@ func Middleware(limiter Limiter, limit int, window time.Duration) httpx.Middlewa
 				next(w, r)
 				return
 			}
-			key := "ip:" + clientIP(r)
+			// 键里必须带路由:这些接口共用同一批 IP,不区分路由时一次登录尝试
+			// 会消耗发码/注册的配额,表现为"等够一个窗口仍然 429"。
+			key := "ip:" + clientIP(r) + "|" + r.Method + " " + r.URL.Path
 			allowed, err := limiter.Allow(r.Context(), key, limit, window)
 			if err == nil && !allowed {
 				httpx.WriteError(w, r, apperr.RateLimited)

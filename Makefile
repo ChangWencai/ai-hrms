@@ -1,6 +1,6 @@
 SHELL := /bin/sh
 
-.PHONY: migrate image-build image-build-worker init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: seed-demo migrate image-build image-build-worker init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
 .PHONY: image-build-parser-test image-test-parser
 
 # 构建生产镜像(需要 Docker 至少有 4 GB 可用内存)。
@@ -74,6 +74,11 @@ smoke-idempotency:
 smoke-ess:
 	set -a; . ./.env; set +a; HR_SMOKE_LOG=$${HR_SMOKE_LOG:-/tmp/api.log} python3 scripts/smoke/ess_flow.py
 
+
+# Create the fixed demo account (13800000000 / aihr-demo-2026) on the real backend.
+# Uses the dev verification code from .env; nothing secret is printed.
+seed-demo:
+	set -a; . ./.env; set +a; python3 scripts/dev/seed_demo_account.py
 
 # Apply pending SQL migrations to the configured database.
 # A database initialised by docker-entrypoint-initdb.d has no schema_migrations

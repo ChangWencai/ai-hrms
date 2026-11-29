@@ -70,3 +70,30 @@ func TestMiddlewareAllowsWithoutLimiter(t *testing.T) {
 		t.Fatalf("code = %d", recorder.Code)
 	}
 }
+
+// 不同接口必须各自计数:登录与发码共用同一个 IP 键时,一次登录尝试会
+// 吃掉发码的配额,表现为"等一分钟仍然 429"。
+func TestMiddlewareScopesQuotaPerRoute(t *testing.T) {
+	limiter := NewMemoryLimiter()
+	handler := Middleware(limiter, 1, time.Minute)(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	call := func(path string) int {
+		request := httptest.NewRequest(http.MethodPost, path, nil)
+		request.RemoteAddr = "203.0.113.10:12345"
+		recorder := httptest.NewRecorder()
+		handler(recorder, request)
+		return recorder.Code
+	}
+	if status := call("/v1/session/login"); status != http.StatusOK {
+		t.Fatalf("login status = %d", status)
+	}
+	// 登录已用掉自己的 1 次配额,发码接口不受影响。
+	if status := call("/v1/session/phone-verifications"); status != http.StatusOK {
+		t.Fatalf("verification status = %d, want 200 (quota must be per route)", status)
+	}
+	// 同一路由第二次才被拦。
+	if status := call("/v1/session/login"); status != http.StatusTooManyRequests {
+		t.Fatalf("second login status = %d, want 429", status)
+	}
+}

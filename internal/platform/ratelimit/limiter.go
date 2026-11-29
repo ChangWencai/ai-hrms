@@ -36,14 +36,20 @@ func (l *RedisLimiter) Allow(ctx context.Context, key string, limit int, window 
 	if limit <= 0 || window <= 0 {
 		return true, nil
 	}
-	pipe := l.client.TxPipeline()
-	counter := pipe.Incr(ctx, "hr:ratelimit:"+key)
-	pipe.Expire(ctx, "hr:ratelimit:"+key, window)
-	if _, err := pipe.Exec(ctx); err != nil {
+	redisKey := "hr:ratelimit:" + key
+	count, err := l.client.Incr(ctx, redisKey).Result()
+	if err != nil {
 		// 限流组件故障时放行,避免把整个服务拖垮;由监控告警兜底。
 		return true, err
 	}
-	return counter.Val() <= int64(limit), nil
+	// 只在窗口第一次计数时设置过期:每次请求都续期会让窗口永不结束,
+	// 持续访问时计数器一直高于上限。
+	if count == 1 {
+		if expErr := l.client.Expire(ctx, redisKey, window).Err(); expErr != nil {
+			return true, expErr
+		}
+	}
+	return count <= int64(limit), nil
 }
 
 // MemoryLimiter is an in-process fallback used when Redis is not configured.
