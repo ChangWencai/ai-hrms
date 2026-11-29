@@ -45,16 +45,23 @@ const (
 	RenewalAuto   = "auto"
 )
 
-// PlanLimits mirrors the keys already used by provisioned plans
-// (maxAdmins/maxEmployees/aiRunsPerMonth/storageBytes) and adds the pricing
-// fields the billing API exposes. Unknown keys are ignored on read.
+// PlanLimits mirrors the keys already used by provisioned plans and adds the
+// pricing fields the billing API exposes. AI run limits and token quotas are
+// separate units. Unknown keys are ignored on read.
 type PlanLimits struct {
 	MaxAdmins         *uint32 `json:"maxAdmins,omitempty"`
 	MaxEmployees      *uint32 `json:"maxEmployees,omitempty"`
 	AIRunsPerMonth    *uint64 `json:"aiRunsPerMonth,omitempty"`
+	AITokenQuota      *uint64 `json:"aiTokenQuota,omitempty"`
 	StorageBytes      *uint64 `json:"storageBytes,omitempty"`
 	MonthlyPriceCents uint64  `json:"monthlyPriceCents,omitempty"`
 	Currency          string  `json:"currency,omitempty"`
+}
+
+// TokenQuota returns the plan's token allowance. Legacy aiRunsPerMonth values
+// remain run limits and must not be interpreted as tokens.
+func (limits PlanLimits) TokenQuota() *uint64 {
+	return limits.AITokenQuota
 }
 
 // Plan is one platform-level pricing plan bound to saas_plans.

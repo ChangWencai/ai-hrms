@@ -25,6 +25,7 @@ import (
 
 // EventRow is one outbox row read for delivery.
 type EventRow struct {
+	ID            uint64    `gorm:"column:id"`
 	EventID       []byte    `gorm:"column:event_id"`
 	EventType     string    `gorm:"column:event_type"`
 	EventVersion  uint16    `gorm:"column:event_version"`
@@ -32,26 +33,29 @@ type EventRow struct {
 	AggregateID   uint64    `gorm:"column:aggregate_id"`
 	PayloadJSON   []byte    `gorm:"column:payload_json"`
 	OccurredAt    time.Time `gorm:"column:occurred_at"`
+	PublishedAt   time.Time `gorm:"column:published_at"`
 }
 
 // Options builds a Service.
 type Options struct {
-	Store  *Store
-	Cipher *secrets.Cipher
-	Audit  *audit.Store
-	Client *http.Client
-	Now    func() time.Time
-	Log    *slog.Logger
+	Store          *Store
+	Cipher         *secrets.Cipher
+	Audit          *audit.Store
+	Client         *http.Client
+	AllowedOrigins []string
+	Now            func() time.Time
+	Log            *slog.Logger
 }
 
 // Service implements outbound webhook subscriptions.
 type Service struct {
-	store  *Store
-	cipher *secrets.Cipher
-	audit  *audit.Store
-	client *http.Client
-	now    func() time.Time
-	log    *slog.Logger
+	store   *Store
+	cipher  *secrets.Cipher
+	audit   *audit.Store
+	client  *http.Client
+	now     func() time.Time
+	log     *slog.Logger
+	origins map[string]struct{}
 }
 
 // NewService builds the integration service.
@@ -64,14 +68,20 @@ func NewService(options Options) (*Service, error) {
 		now = func() time.Time { return time.Now().UTC() }
 	}
 	client := options.Client
+	var origins map[string]struct{}
 	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
+		var err error
+		origins, err = webhookOrigins(options.AllowedOrigins)
+		if err != nil {
+			return nil, err
+		}
+		client = safeWebhookClient()
 	}
 	logger := options.Log
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, client: client, now: now, log: logger}, nil
+	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, client: client, now: now, log: logger, origins: origins}, nil
 }
 
 // SubscriptionView is the API projection.
@@ -110,6 +120,13 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (SubscriptionVi
 	if err != nil {
 		return SubscriptionView{}, err
 	}
+	if s.origins != nil && !allowTarget(target, s.origins) {
+		return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "targetUrl", Code: "TARGET_NOT_ALLOWED", Message: "回调地址必须使用管理员允许的 HTTPS 来源。"})
+	}
+	secret := strings.TrimSpace(input.Secret)
+	if s.origins != nil && secret == "" {
+		return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "secret", Code: "REQUIRED", Message: "必须提供 Webhook 签名密钥。"})
+	}
 	eventTypes := normalizeEventTypes(input.EventTypes)
 	if len(eventTypes) == 0 {
 		return SubscriptionView{}, apperr.Validation(apperr.FieldError{Field: "eventTypes", Code: "REQUIRED", Message: "至少订阅一个事件类型。"})
@@ -126,7 +143,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (SubscriptionVi
 		TenantID: actor.TenantID, ID: id, Name: name, TargetURL: target,
 		EventTypesJSON: payload, Status: StatusActive, Version: 1,
 	}
-	if secret := strings.TrimSpace(input.Secret); secret != "" {
+	if secret != "" {
 		if s.cipher == nil {
 			return SubscriptionView{}, apperr.Internal.WithDetail("未配置加密组件，无法保存签名密钥。")
 		}
@@ -196,28 +213,64 @@ func (s *Service) Dispatch(ctx context.Context, tenantID uint64) (int, error) {
 	}
 	delivered := 0
 	for _, subscription := range subscriptions {
-		before := delivered
 		delivered += s.dispatchOne(ctx, tenantID, subscription)
-		_ = before
 	}
 	return delivered, nil
 }
 
+// RunDispatcher is owned by the worker. For a given subscription it never
+// sends the next event until the previous delivery's checkpoint is persisted.
+func (s *Service) RunDispatcher(ctx context.Context, interval time.Duration) {
+	if len(s.origins) == 0 {
+		return
+	}
+	if interval <= 0 {
+		interval = 5 * time.Second
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	var tenantID, id uint64
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			rows, err := s.store.activeBatch(ctx, tenantID, id, 25)
+			if err != nil {
+				s.log.WarnContext(ctx, "could not read active webhook subscriptions")
+				continue
+			}
+			for _, subscription := range rows {
+				if ctx.Err() != nil {
+					return
+				}
+				// Limit the time one unhealthy destination can take from others.
+				sendCtx, cancel := context.WithTimeout(ctx, 12*time.Second)
+				s.dispatchOne(sendCtx, subscription.TenantID, subscription)
+				cancel()
+				tenantID, id = subscription.TenantID, subscription.ID
+			}
+			if len(rows) < 25 {
+				tenantID, id = 0, 0
+			}
+		}
+	}
+}
+
 func (s *Service) dispatchOne(ctx context.Context, tenantID uint64, subscription Subscription) int {
 	eventTypes := decodeEventTypes(subscription.EventTypesJSON)
-	rows, err := s.store.RecentEvents(ctx, tenantID, subscription.LastEventAt, 50)
+	rows, err := s.store.RecentEvents(ctx, tenantID, subscription, 50)
 	if err != nil {
 		return 0
 	}
 	count := 0
-	cursor := time.Time{}
-	if subscription.LastEventAt != nil {
-		cursor = *subscription.LastEventAt
-	}
 	for _, row := range rows {
+		if ctx.Err() != nil {
+			break
+		}
 		if !matchesEventType(eventTypes, row.EventType) {
-			if row.OccurredAt.After(cursor) {
-				cursor = row.OccurredAt
+			if err := s.store.Advance(ctx, tenantID, subscription.ID, row); err != nil {
+				return count
 			}
 			continue
 		}
@@ -229,46 +282,57 @@ func (s *Service) dispatchOne(ctx context.Context, tenantID uint64, subscription
 			OccurredAt:    row.OccurredAt.UTC().Format(time.RFC3339),
 			Payload:       string(row.PayloadJSON),
 		}
-		status, detail := s.deliver(subscription, event)
-		var nextCursor *time.Time
+		status, detail := s.deliver(ctx, subscription, event)
+		var nextCursor *EventRow
 		if status == DeliverySucceeded {
-			nextCursor = &row.OccurredAt
+			nextCursor = &row
 		}
 		if markErr := s.store.MarkDelivery(ctx, tenantID, subscription.ID, nextCursor, status, detail); markErr != nil {
 			s.log.WarnContext(ctx, "webhook delivery could not be recorded", "subscription", subscription.ID)
+			return count
 		}
 		if status != DeliverySucceeded {
 			// 失败时停在当前事件,保留游标以便下一轮重试。
 			return count
 		}
-		cursor = row.OccurredAt
 		count++
 	}
 	return count
 }
 
-func (s *Service) deliver(subscription Subscription, event Event) (string, string) {
+func (s *Service) deliver(ctx context.Context, subscription Subscription, event Event) (string, string) {
+	if s.origins != nil && !allowTarget(subscription.TargetURL, s.origins) {
+		return DeliveryFailed, "webhook target is not on the approved HTTPS origin list"
+	}
+	if s.origins != nil && len(subscription.SecretCiphertext) == 0 {
+		return DeliveryFailed, "webhook signing key is required"
+	}
 	body, err := json.Marshal(event)
 	if err != nil {
 		return DeliveryFailed, "payload could not be encoded"
 	}
-	request, err := http.NewRequest(http.MethodPost, subscription.TargetURL, bytes.NewReader(body))
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, subscription.TargetURL, bytes.NewReader(body))
 	if err != nil {
 		return DeliveryFailed, "target url is invalid"
 	}
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("X-Webhook-Event", event.EventType)
 	request.Header.Set("X-Webhook-Id", event.EventID)
-	if len(subscription.SecretCiphertext) > 0 && s.cipher != nil {
-		if secret, decryptErr := s.cipher.Decrypt(subscription.SecretCiphertext); decryptErr == nil {
-			mac := hmac.New(sha256.New, secret)
-			mac.Write(body)
-			request.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+	if len(subscription.SecretCiphertext) > 0 {
+		if s.cipher == nil {
+			return DeliveryFailed, "webhook signing key is unavailable"
 		}
+		secret, decryptErr := s.cipher.Decrypt(subscription.SecretCiphertext)
+		if decryptErr != nil {
+			return DeliveryFailed, "webhook signing key is unavailable"
+		}
+		mac := hmac.New(sha256.New, secret)
+		mac.Write(body)
+		request.Header.Set("X-Webhook-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
 	}
 	response, err := s.client.Do(request)
 	if err != nil {
-		return DeliveryFailed, truncate(err.Error())
+		return DeliveryFailed, "could not contact webhook target"
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {

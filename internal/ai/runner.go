@@ -212,9 +212,23 @@ func (s *Service) CancelRun(ctx context.Context, runID uint64, reasonCode string
 		return s.runView(ctx, run)
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		locked, lockErr := lockWorkflowRun(tx, actor.TenantID, runID)
+		if lockErr != nil {
+			return lockErr
+		}
+		switch locked.Status {
+		case RunSucceeded, RunRejected, RunFailed, RunCancelled:
+			return nil
+		}
+		now := s.now().UTC()
+		if locked.Status == RunAwaitingApproval {
+			if err := cancelWorkflowGate(tx, actor.TenantID, runID, now); err != nil {
+				return err
+			}
+		}
 		if updateErr := s.store.UpdateRun(tx, actor.TenantID, runID, map[string]any{
 			"status":       RunCancelled,
-			"completed_at": s.now().UTC(),
+			"completed_at": now,
 			"error_code":   nil,
 		}); updateErr != nil {
 			return updateErr
@@ -314,19 +328,24 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 			if errors.Is(execErr, errRunClaimLost) {
 				continue
 			}
-			s.log.Error("ai run failed", "runId", run.ID, "error", execErr.Error())
+			errorCode := "RUNTIME_ERROR"
+			var modelErr modelFailure
+			if errors.As(execErr, &modelErr) {
+				errorCode = string(modelErr)
+			}
+			s.log.Error("ai run failed", "runId", run.ID, "errorCode", errorCode)
 			failedAt := s.now().UTC()
 			if failErr := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 				if updateErr := s.store.UpdateRun(tx, run.TenantID, run.ID, map[string]any{
 					"status":       RunFailed,
 					"completed_at": failedAt,
-					"error_code":   "RUNTIME_ERROR",
+					"error_code":   errorCode,
 				}); updateErr != nil {
 					return updateErr
 				}
 				if eventErr := s.appendEvents(ctx, tx, run.TenantID, run.ID, []eventSpec{
 					{Type: "run.status", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunFailed, "occurredAt": failedAt.Format(time.RFC3339)}},
-					{Type: "run.failed", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunFailed, "errorCode": "RUNTIME_ERROR"}},
+					{Type: "run.failed", Data: map[string]any{"runId": ids.Encode(ids.Run, run.ID), "status": RunFailed, "errorCode": errorCode}},
 				}); eventErr != nil {
 					return eventErr
 				}
@@ -337,7 +356,7 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 						"runId":          ids.Encode(ids.Run, run.ID),
 						"conversationId": ids.Encode(ids.Conversation, run.ConversationID),
 						"status":         RunFailed,
-						"errorCode":      "RUNTIME_ERROR",
+						"errorCode":      errorCode,
 					})); outboxErr != nil {
 						return outboxErr
 					}
@@ -350,6 +369,9 @@ func (s *Service) ProcessRunsOnce(ctx context.Context) (int, error) {
 			continue
 		}
 		processed++
+	}
+	if err := s.reconcileWorkflowApprovals(ctx); err != nil {
+		return processed, err
 	}
 	return processed, nil
 }
@@ -395,43 +417,69 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 	memories := s.memoryTexts(runCtx)
 	history := s.historyTexts(runCtx, run)
 
-	// Only tools bound to the run's agent version are usable: a published agent
-	// must not silently gain new capabilities. A version without bindings (created
-	// before bindings existed) falls back to the code catalogue.
-	boundIDs, bindErr := s.store.AgentToolIDs(runCtx, run.TenantID, run.AgentVersionID)
-	if bindErr != nil {
-		return bindErr
+	// Only versions with no binding rows use the legacy catalogue fallback.
+	// Disabled or unresolved bindings must never expand the planner's tool set.
+	bindings, err := s.store.AgentToolBindings(runCtx, run.TenantID, run.AgentVersionID)
+	if err != nil {
+		return err
 	}
-	boundCodes := map[string]struct{}{}
-	if len(boundIDs) > 0 {
-		tools, toolsErr := s.store.ToolsByCodes(runCtx, run.TenantID, builtinToolCodes())
-		if toolsErr == nil {
-			boundSet := make(map[uint64]struct{}, len(boundIDs))
-			for _, id := range boundIDs {
-				boundSet[id] = struct{}{}
-			}
-			for code, tool := range tools {
-				if _, ok := boundSet[tool.ID]; ok {
-					boundCodes[code] = struct{}{}
-				}
-			}
-		}
+	tools, err := s.store.ToolsByCodes(runCtx, run.TenantID, builtinToolCodes())
+	if err != nil {
+		return err
+	}
+	enabledBindings := make(map[uint64]bool, len(bindings))
+	for _, binding := range bindings {
+		enabledBindings[binding.ToolID] = binding.Enabled
+	}
+	settings, err := s.toolPolicy(runCtx)
+	if err != nil {
+		return err
 	}
 	specs := builtinTools()
 	allowed := make([]ToolSpec, 0, len(specs))
 	for _, spec := range specs {
-		if len(boundCodes) > 0 {
-			if _, ok := boundCodes[spec.Code]; !ok {
-				continue
-			}
+		if len(bindings) > 0 && !enabledBindings[tools[spec.Code].ID] {
+			continue
 		}
-		if permissions[spec.PermissionCode] || spec.Code == ToolKnowledgeSearch {
+		if spec.Code == ToolPayrollCost && (s.humanCapitalCost == nil || !permissions["analytics.metric.read"]) {
+			continue
+		}
+		if toolEnabled(settings.Features, spec) && (permissions[spec.PermissionCode] || spec.Code == ToolKnowledgeSearch) {
 			allowed = append(allowed, spec)
 		}
 	}
-	plan, planErr := s.gateway.Plan(runCtx, PlanRequest{Query: query, Memories: memories, History: history, Tools: allowed})
+	manifestRecorder := &contextManifestRecorder{manifest: contextManifest{
+		Version:           1,
+		TenantID:          run.TenantID,
+		MembershipID:      run.InitiatingMembershipID,
+		ConversationID:    run.ConversationID,
+		AgentVersionID:    run.AgentVersionID,
+		ConfigurationHash: hex.EncodeToString(run.ConfigurationHash),
+		PermissionHash:    hashStrings(sortedPermissionCodes(permissions)),
+		ToolCodes:         sortedToolCodes(allowed),
+		InputHash:         hashStrings([]string{query}),
+		MemoryHash:        hashStrings(memories),
+		HistoryHash:       hashStrings(history),
+		CreatedAt:         now,
+	}}
+	runCtx = withContextManifestRecorder(runCtx, manifestRecorder)
+	manifestCiphertext, manifestHash, err := s.sealContextManifest(manifestRecorder.snapshot())
+	if err != nil {
+		return err
+	}
+	if err := s.store.UpdateRun(nil, run.TenantID, run.ID, map[string]any{
+		"context_manifest_ciphertext": manifestCiphertext,
+		"context_manifest_hash":       manifestHash,
+	}); err != nil {
+		return err
+	}
+	plan, planErr := s.gateway.Plan(runCtx, PlanRequest{Query: query, ReferenceDate: now.Format(time.DateOnly), Memories: memories, History: history, Tools: allowed})
 	if planErr != nil {
-		return planErr
+		var modelErr modelFailure
+		if errors.As(planErr, &modelErr) {
+			return modelErr
+		}
+		return modelUnavailable
 	}
 	// 模型调用已发生即计费:放在 Plan 之后、工具执行之前,工具或后续步骤失败
 	// 也不影响本次 token 记账。
@@ -450,19 +498,20 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 		return eventErr
 	}
 
-	stepNo := uint32(0)
 	stepID, idErr := s.store.NewID()
 	if idErr != nil {
 		return idErr
 	}
-	toolIDByCode := s.toolIDs(runCtx, run.TenantID)
+	var legacyToolIDs map[string]uint64
+	if len(bindings) == 0 {
+		legacyToolIDs = s.toolIDs(runCtx, run.TenantID)
+	}
 	if err := s.store.CreateRunStep(nil, RunStep{
-		TenantID: run.TenantID, ID: stepID, AgentRunID: run.ID, StepNo: stepNo,
+		TenantID: run.TenantID, ID: stepID, AgentRunID: run.ID, StepNo: 0,
 		StepType: "plan", Status: "completed", StartedAt: &now, CompletedAt: &now,
 	}); err != nil {
 		return err
 	}
-	stepNo++
 
 	evidence := make([]CitationView, 0, 4)
 	answerParts := make([]string, 0, 4)
@@ -471,10 +520,32 @@ func (s *Service) executeRun(ctx context.Context, run Run) error {
 		if !ok {
 			continue
 		}
-		if spec.RiskLevel == RiskL3 {
-			return s.requestConfirmation(runCtx, run, stepID, stepNo, call, spec, toolIDByCode, query)
+		if callIndex >= int(^uint16(0)) {
+			return apperr.InvalidState.WithDetail("工具调用次数超出限制。")
 		}
-		resultText, citations, execErr := s.executeTool(runCtx, call, spec, toolIDByCode)
+		currentSettings, policyErr := s.toolPolicy(runCtx)
+		if policyErr != nil {
+			return policyErr
+		}
+		if !toolEnabled(currentSettings.Features, spec) {
+			s.recordGuardrail(runCtx, run.TenantID, run.ID, call.Code, "该 AI 工具已被租户策略停用。")
+			if eventErr := s.appendEvents(runCtx, nil, run.TenantID, run.ID, []eventSpec{
+				{Type: "tool.status", Data: map[string]any{"toolCode": call.Code, "status": "failed", "errorCode": apperr.PermissionDenied.Code}},
+			}); eventErr != nil {
+				return eventErr
+			}
+			continue
+		}
+		toolCtx := withToolPolicyVersion(runCtx, currentSettings.PolicyVersion)
+		callNo := uint16(callIndex + 1)
+		toolID := tools[call.Code].ID
+		if legacyToolIDs != nil {
+			toolID = legacyToolIDs[call.Code]
+		}
+		if spec.RiskLevel == RiskL3 {
+			return s.requestConfirmation(toolCtx, run, stepID, callNo, call, spec, toolID)
+		}
+		resultText, citations, execErr := s.executeTool(toolCtx, run.ID, stepID, callNo, call, spec, toolID)
 		if execErr != nil {
 			if apperr.From(execErr).Code == "PERMISSION_DENIED" {
 				s.recordGuardrail(runCtx, run.TenantID, run.ID, call.Code, apperr.From(execErr).Detail)
@@ -572,7 +643,10 @@ func (s *Service) finalizeRun(ctx context.Context, run Run, parts []string, cita
 
 // requestConfirmation pauses the run and stores a one-time confirmation token
 // hash plus the action hash over the exact tool arguments.
-func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint64, stepNo uint32, call ToolCall, spec ToolSpec, toolIDs map[string]uint64, query string) error {
+func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint64, callNo uint16, call ToolCall, spec ToolSpec, toolID uint64) error {
+	if err := validateToolArguments(spec, call.Arguments); err != nil {
+		return err
+	}
 	actor, err := s.actor(ctx)
 	if err != nil {
 		return err
@@ -586,8 +660,7 @@ func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint6
 		return apperr.Internal
 	}
 	argumentsHash := sha256.Sum256(argumentsJSON)
-	toolID, ok := toolIDs[call.Code]
-	if !ok {
+	if toolID == 0 {
 		return apperr.DependencyUnavailable.WithDetail("AI 工具尚未注册。")
 	}
 	invocationID, err := s.store.NewID()
@@ -602,16 +675,16 @@ func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint6
 	if err != nil {
 		return apperr.Internal
 	}
-	actionHash := sha256.Sum256(append([]byte(ids.Encode(ids.Run, run.ID)+":"+spec.Code+":"), argumentsJSON...))
+	actionHash := confirmationActionHash(run.ID, spec.Code, argumentsJSON)
 	now := s.now().UTC()
 	expiresAt := now.Add(confirmationTokenTTL)
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if createErr := s.store.CreateToolInvocation(tx, ToolInvocation{
-			TenantID: run.TenantID, ID: invocationID, AgentRunStepID: stepID, ToolID: toolID, CallNo: 1,
+			TenantID: run.TenantID, ID: invocationID, AgentRunStepID: stepID, ToolID: toolID, CallNo: callNo,
 			ArgumentsCiphertext: sealedArguments, ArgumentsHash: argumentsHash[:],
 			PermissionCode: spec.PermissionCode, PermissionDecision: "granted",
-			PolicyVersion: "1", RiskLevel: spec.RiskLevel, Status: "awaiting_confirmation",
-			IdempotencyKey: fmt.Sprintf("run:%d:%s:1", run.ID, spec.Code),
+			PolicyVersion: firstNonEmpty(actor.PolicyVersion, "1"), RiskLevel: spec.RiskLevel, Status: "awaiting_confirmation",
+			IdempotencyKey: fmt.Sprintf("run:%d:%s:%d", run.ID, spec.Code, callNo),
 			StartedAt:      &now,
 		}); createErr != nil {
 			return createErr
@@ -665,6 +738,10 @@ func (s *Service) requestConfirmation(ctx context.Context, run Run, stepID uint6
 
 // DecideConfirmation executes or rejects a confirmed tool call.
 func (s *Service) DecideConfirmation(ctx context.Context, runID, requestID uint64, decision, token string) (RunView, error) {
+	return s.decideConfirmation(ctx, runID, requestID, decision, token, "")
+}
+
+func (s *Service) decideConfirmation(ctx context.Context, runID, requestID uint64, decision, token, expectedActionHash string) (RunView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
 		return RunView{}, err
@@ -680,13 +757,17 @@ func (s *Service) DecideConfirmation(ctx context.Context, runID, requestID uint6
 	if err != nil {
 		return RunView{}, apperr.From(err)
 	}
-	if approval.RequestedByMembershipID != actor.MembershipID {
+	if approval.RequestedByMembershipID != actor.MembershipID || approval.DecisionType != "user_confirmation" {
 		return RunView{}, apperr.NotFound
+	}
+	invocation, err := s.store.ToolInvocationForRun(ctx, actor.TenantID, runID, approval.ToolInvocationID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
 	}
 	if approval.Status != ConfirmationPending {
 		return RunView{}, apperr.InvalidState.WithDetail("该确认请求已处理。")
 	}
-	if s.now().UTC().After(approval.ExpiresAt) {
+	if !s.now().UTC().Before(approval.ExpiresAt) {
 		return RunView{}, apperr.InvalidState.WithDetail("确认请求已过期，请重新发起。")
 	}
 	if !strings.EqualFold(strings.TrimSpace(decision), ConfirmationConfirmed) && !strings.EqualFold(strings.TrimSpace(decision), ConfirmationRejected) {
@@ -696,16 +777,20 @@ func (s *Service) DecideConfirmation(ctx context.Context, runID, requestID uint6
 	if !hmac.Equal(tokenHash[:], approval.ConfirmationTokenHash) {
 		return RunView{}, apperr.PermissionDenied.WithDetail("确认令牌不正确。")
 	}
-	invocation, err := s.store.ToolInvocationByID(ctx, actor.TenantID, approval.ToolInvocationID)
-	if err != nil {
-		return RunView{}, apperr.From(err)
+	if run.Status != RunAwaitingConfirmation || invocation.Status != "awaiting_confirmation" {
+		return RunView{}, apperr.InvalidState.WithDetail("该运行已不在等待确认状态。")
+	}
+	permissions := s.permissionSet(ctx)
+	if !permissions["ai.use"] {
+		return RunView{}, apperr.PermissionDenied
+	}
+	if expectedActionHash != "" && !hmac.Equal([]byte(expectedActionHash), []byte(base64.RawURLEncoding.EncodeToString(approval.ActionHash))) {
+		return RunView{}, apperr.PermissionDenied.WithDetail("确认操作已变更，请重新发起。")
 	}
 	now := s.now().UTC()
 	if strings.EqualFold(strings.TrimSpace(decision), ConfirmationRejected) {
 		err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			if updateErr := s.store.UpdateApprovalRequest(tx, actor.TenantID, requestID, map[string]any{
-				"status": ConfirmationRejected, "decided_at": now, "approved_by_membership_id": actor.MembershipID,
-			}); updateErr != nil {
+			if updateErr := s.store.ClaimConfirmation(tx, actor.TenantID, runID, requestID, actor.MembershipID, ConfirmationRejected, now); updateErr != nil {
 				return updateErr
 			}
 			if updateErr := s.store.UpdateToolInvocation(tx, actor.TenantID, invocation.ID, map[string]any{"status": "rejected", "completed_at": now}); updateErr != nil {
@@ -732,29 +817,104 @@ func (s *Service) DecideConfirmation(ctx context.Context, runID, requestID uint6
 		return s.runView(ctx, updated)
 	}
 
-	// Confirmed: execute the stored tool call, then finalize the run.
+	// Resolve the original persisted tool and check that current policy still
+	// allows this exact contract for the run's agent and authenticated member.
+	tool, err := s.store.ToolByID(ctx, actor.TenantID, invocation.ToolID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	spec, ok := specByCode(tool.ToolCode)
+	bound, err := s.store.BoundToolIDsByVersion(ctx, actor.TenantID, run.AgentVersionID)
+	if err != nil {
+		return RunView{}, apperr.From(err)
+	}
+	_, enabled := bound[tool.ID]
+	if !ok || !enabled || tool.Status != "active" || tool.HandlerBuildRef != spec.Code ||
+		spec.RiskLevel != RiskL3 || tool.RiskLevel != spec.RiskLevel || invocation.RiskLevel != spec.RiskLevel ||
+		tool.ConfirmationPolicy != "user_confirmation" || tool.PermissionCode != spec.PermissionCode ||
+		invocation.PermissionCode != spec.PermissionCode || !permissions[spec.PermissionCode] {
+		denied := apperr.PermissionDenied.WithDetail("当前策略不再允许执行该确认操作。")
+		s.recordGuardrail(ctx, actor.TenantID, runID, tool.ToolCode, denied.Detail)
+		return RunView{}, denied
+	}
 	argumentsJSON, err := s.cipher.Decrypt(invocation.ArgumentsCiphertext)
 	if err != nil {
 		return RunView{}, apperr.Internal
+	}
+	actionHash := confirmationActionHash(runID, tool.ToolCode, argumentsJSON)
+	if !hmac.Equal(actionHash[:], approval.ActionHash) {
+		return RunView{}, apperr.PermissionDenied.WithDetail("确认操作已变更，请重新发起。")
 	}
 	var arguments map[string]any
 	if err := json.Unmarshal(argumentsJSON, &arguments); err != nil {
 		return RunView{}, apperr.Internal
 	}
-	spec, ok := specByCode(ToolLeaveSubmit)
-	if !ok {
+	settings, err := s.toolPolicy(ctx)
+	if err != nil {
+		return RunView{}, err
+	}
+	if !toolEnabled(settings.Features, spec) {
+		denied := apperr.PermissionDenied.WithDetail("该 AI 工具已被租户策略停用。")
+		s.recordGuardrail(ctx, actor.TenantID, runID, tool.ToolCode, denied.Detail)
+		return RunView{}, denied
+	}
+	actor.PolicyVersion = firstNonEmpty(settings.PolicyVersion, actor.PolicyVersion)
+	if err := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := s.store.ClaimConfirmation(tx, actor.TenantID, runID, requestID, actor.MembershipID, ConfirmationConfirmed, s.now().UTC()); err != nil {
+			return err
+		}
+		return s.store.UpdateToolInvocation(tx, actor.TenantID, invocation.ID, map[string]any{"policy_version": firstNonEmpty(actor.PolicyVersion, invocation.PolicyVersion)})
+	}); err != nil {
+		return RunView{}, apperr.From(err)
+	}
+
+	// Keep the caller's verified identity and let the owning domain resolve and
+	// validate current self-service employment and other business constraints.
+	actor.AIRunID, actor.AIToolInvocationID = runID, invocation.ID
+	runCtx := tenant.WithContext(ctx, actor)
+	runCtx, err = s.restoreContextManifest(runCtx, run)
+	if err != nil {
 		return RunView{}, apperr.Internal
 	}
-	runCtx := s.runContext(ctx, run)
-	resultText, citations, execErr := s.executeTool(runCtx, ToolCall{Code: ToolLeaveSubmit, Arguments: arguments}, spec, s.toolIDs(runCtx, actor.TenantID))
+	submission := &workflowSubmission{}
+	resultText, citations, execErr := s.dispatchTool(withWorkflowSubmission(runCtx, submission), ToolCall{Code: tool.ToolCode, Arguments: arguments}, invocation.IdempotencyKey)
+	if workflowSubjectForTool(tool.ToolCode) != "" && (execErr != nil || submission.subjectID == 0) {
+		// A response/readback error can occur after the attendance commit.
+		committed, text, receiptErr := s.committedWorkflowSubmission(runCtx, run, invocation, tool.ToolCode)
+		if receiptErr != nil {
+			return RunView{}, apperr.From(receiptErr)
+		}
+		if committed != nil {
+			submission, resultText, execErr = committed, text, nil
+		}
+	}
+	if execErr == nil && submission.subjectID != 0 {
+		recordWorkflowContextSource(runCtx, submission)
+		if err := s.persistContextManifest(runCtx, actor.TenantID, runID); err != nil {
+			return RunView{}, apperr.From(err)
+		}
+		if err := s.waitForWorkflow(runCtx, run, invocation, resultText, submission, false); err != nil {
+			return RunView{}, apperr.From(err)
+		}
+		updated, err := s.store.RunByID(ctx, actor.TenantID, runID)
+		if err != nil {
+			return RunView{}, apperr.From(err)
+		}
+		return s.runView(ctx, updated)
+	}
+	now = s.now().UTC()
+	if execErr != nil && apperr.Is(execErr, "PERMISSION_DENIED") {
+		s.recordGuardrail(ctx, actor.TenantID, runID, tool.ToolCode, apperr.From(execErr).Detail)
+	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		decisionStatus := map[string]any{
-			"status": ConfirmationConfirmed, "decided_at": now, "approved_by_membership_id": actor.MembershipID,
+		locked, err := lockWorkflowRun(tx, run.TenantID, runID)
+		if err != nil {
+			return err
 		}
-		if updateErr := s.store.UpdateApprovalRequest(tx, actor.TenantID, requestID, decisionStatus); updateErr != nil {
-			return updateErr
+		if locked.Status != RunAwaitingConfirmation {
+			return nil
 		}
-		invocationUpdates := map[string]any{"completed_at": now}
+		invocationUpdates := map[string]any{"completed_at": now, "policy_version": firstNonEmpty(actor.PolicyVersion, invocation.PolicyVersion)}
 		if execErr != nil {
 			invocationUpdates["status"] = "failed"
 			invocationUpdates["error_code"] = apperr.From(execErr).Code
@@ -899,11 +1059,23 @@ func specByCode(code string) (ToolSpec, bool) {
 }
 
 // executeTool dispatches one tool call to the owning domain.
-func (s *Service) executeTool(ctx context.Context, call ToolCall, spec ToolSpec, toolIDs map[string]uint64) (string, []CitationView, error) {
+func (s *Service) executeTool(ctx context.Context, runID, stepID uint64, callNo uint16, call ToolCall, spec ToolSpec, toolID uint64) (string, []CitationView, error) {
+	if toolID == 0 {
+		return "", nil, apperr.DependencyUnavailable.WithDetail("AI 工具尚未注册。")
+	}
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return "", nil, err
+	}
 	started := s.now().UTC()
-	text, citations, err := s.dispatchTool(ctx, call)
+	text, citations, err := s.dispatchTool(ctx, call, "")
 	completed := s.now().UTC()
-	if invocationID, err := s.store.NewID(); err == nil {
+	if err == nil {
+		if updateErr := s.persistContextManifest(ctx, actor.TenantID, runID); updateErr != nil {
+			return "", nil, apperr.From(updateErr)
+		}
+	}
+	if invocationID, idErr := s.store.NewID(); idErr == nil {
 		status := "completed"
 		var errorCode *string
 		if err != nil {
@@ -915,9 +1087,9 @@ func (s *Service) executeTool(ctx context.Context, call ToolCall, spec ToolSpec,
 		sealedArguments, _ := s.cipher.Encrypt(argumentsJSON)
 		argumentsHash := sha256.Sum256(argumentsJSON)
 		invocation := ToolInvocation{
-			TenantID: runTenantID(ctx), ID: invocationID, AgentRunStepID: 0,
-			ToolID: toolIDs[call.Code], CallNo: 1, ArgumentsCiphertext: sealedArguments, ArgumentsHash: argumentsHash[:],
-			PermissionCode: spec.PermissionCode, PermissionDecision: "granted", PolicyVersion: "1",
+			TenantID: actor.TenantID, ID: invocationID, AgentRunStepID: stepID,
+			ToolID: toolID, CallNo: callNo, ArgumentsCiphertext: sealedArguments, ArgumentsHash: argumentsHash[:],
+			PermissionCode: spec.PermissionCode, PermissionDecision: "granted", PolicyVersion: firstNonEmpty(actor.PolicyVersion, "1"),
 			RiskLevel: spec.RiskLevel, Status: status, IdempotencyKey: fmt.Sprintf("tool:%s:%d", call.Code, invocationID),
 			StartedAt: &started, CompletedAt: &completed, ErrorCode: errorCode,
 		}
@@ -933,16 +1105,27 @@ func (s *Service) executeTool(ctx context.Context, call ToolCall, spec ToolSpec,
 	return text, citations, err
 }
 
-func runTenantID(ctx context.Context) uint64 {
-	actor, err := tenant.FromContext(ctx)
-	if err != nil {
-		return 0
+func recordWorkflowContextSource(ctx context.Context, submission *workflowSubmission) {
+	if submission == nil || submission.subjectID == 0 {
+		return
 	}
-	return actor.TenantID
+	switch submission.subjectType {
+	case attendance.SubjectLeaveApplication:
+		recordContextSources(ctx, "attendance.leave_application", ids.Encode(ids.LeaveApp, submission.subjectID))
+	case attendance.SubjectAttendanceAdjustment:
+		recordContextSources(ctx, "attendance.adjustment", ids.Encode(ids.Adjustment, submission.subjectID))
+	}
 }
 
 // dispatchTool executes the concrete tool against its domain service.
-func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []CitationView, error) {
+func (s *Service) dispatchTool(ctx context.Context, call ToolCall, idempotencyKey string) (string, []CitationView, error) {
+	spec, ok := specByCode(call.Code)
+	if !ok {
+		return "", nil, apperr.NotFound
+	}
+	if err := validateToolArguments(spec, call.Arguments); err != nil {
+		return "", nil, err
+	}
 	switch call.Code {
 	case ToolKnowledgeSearch:
 		if s.knowledge == nil {
@@ -967,6 +1150,8 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		builder := strings.Builder{}
 		builder.WriteString("根据企业制度：")
 		for index, result := range response.Results {
+			recordContextSources(ctx, "knowledge.document", result.DocumentID)
+			recordContextSources(ctx, "knowledge.citation", result.CitationID)
 			citations = append(citations, CitationView{
 				CitationID: result.CitationID, DocumentID: result.DocumentID,
 				DocumentTitle: result.DocumentTitle, DocumentVersion: result.DocumentVersion, Snippet: result.Snippet,
@@ -991,6 +1176,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 			if leaveTypeCode != "" && account.LeaveTypeCode != leaveTypeCode {
 				continue
 			}
+			recordContextSources(ctx, "attendance.leave_account", account.AccountID)
 			return fmt.Sprintf("你的%s余额为 %s 天（已用 %s 天，审批中预占 %s 天）。",
 				account.LeaveTypeName, account.AvailableDays, account.UsedDays, account.ReservedDays), nil, nil
 		}
@@ -1010,6 +1196,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		var builder strings.Builder
 		fmt.Fprintf(&builder, "%s 至 %s 共 %d 条打卡记录：", from, to, len(punches))
 		for index, punch := range punches {
+			recordContextSources(ctx, "attendance.punch", punch.PunchID)
 			if index >= 10 {
 				break
 			}
@@ -1024,6 +1211,9 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		results, err := s.attendance.ListDailyResults(ctx, 0, from, to)
 		if err != nil {
 			return "", nil, err
+		}
+		for _, result := range results {
+			recordContextSources(ctx, "attendance.daily_result", result.ResultID)
 		}
 		late, early, absent := 0, 0, 0
 		var builder strings.Builder
@@ -1060,6 +1250,9 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		return fmt.Sprintf("请假预览：共 %s 天（%d 分钟），可用余额 %s 天。",
 			preview.RequestedDays, preview.RequestedMinutes, preview.AvailableDays), nil, nil
 	case ToolLeaveSubmit:
+		if idempotencyKey == "" {
+			return "", nil, apperr.PermissionDenied
+		}
 		if s.attendance == nil {
 			return "", nil, apperr.DependencyUnavailable
 		}
@@ -1069,13 +1262,19 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		reason, _ := call.Arguments["reason"].(string)
 		application, err := s.attendance.SubmitLeave(ctx, attendance.SubmitLeaveInput{
 			LeaveTypeCode: leaveTypeCode, StartsAt: startAt, EndsAt: endAt, Reason: reason,
-		}, attendance.RequestMeta{IdempotencyKey: fmt.Sprintf("ai-run:%s", startAt+endAt+leaveTypeCode)})
+		}, attendance.RequestMeta{IdempotencyKey: idempotencyKey})
 		if err != nil {
+			return "", nil, err
+		}
+		if err := recordWorkflowSubmission(ctx, attendance.SubjectLeaveApplication, ids.LeaveApp, application.ApplicationID); err != nil {
 			return "", nil, err
 		}
 		return fmt.Sprintf("已提交请假申请 %s，当前状态 %s，审批通过后额度才会转为已用。",
 			application.ApplicationNo, application.Status), nil, nil
 	case ToolAdjustmentSubmit:
+		if idempotencyKey == "" {
+			return "", nil, apperr.PermissionDenied
+		}
 		if s.attendance == nil {
 			return "", nil, apperr.DependencyUnavailable
 		}
@@ -1084,8 +1283,11 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		reason, _ := call.Arguments["reason"].(string)
 		adjustment, err := s.attendance.SubmitAdjustment(ctx, attendance.SubmitAdjustmentInput{
 			PunchType: punchType, PunchAt: punchAt, Reason: reason,
-		}, attendance.RequestMeta{IdempotencyKey: fmt.Sprintf("ai-run-adjust:%s:%s", punchType, punchAt)})
+		}, attendance.RequestMeta{IdempotencyKey: idempotencyKey})
 		if err != nil {
+			return "", nil, err
+		}
+		if err := recordWorkflowSubmission(ctx, attendance.SubjectAttendanceAdjustment, ids.Adjustment, adjustment.AdjustmentID); err != nil {
 			return "", nil, err
 		}
 		return fmt.Sprintf("已提交补卡申请 %s（补 %s），当前状态 %s，审批通过后考勤结果会重新结算。",
@@ -1101,6 +1303,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if len(slips) == 0 {
 			return "暂未查询到已发布的工资单。", nil, nil
 		}
+		recordPayslipSources(ctx, slips[:1])
 		latest := slips[0]
 		return fmt.Sprintf("你最近一期工资单（%s）实发 %s %s，应发 %s，扣款 %s。", latest.GeneratedAt.Format("2006-01-02"), latest.Net, latest.Currency, latest.Gross, latest.Deductions), nil, nil
 	case ToolPayrollAnomaly:
@@ -1111,6 +1314,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if len(slips) == 0 {
 			return "暂未查询到已发布的工资单。", nil, nil
 		}
+		recordPayslipSources(ctx, slips[:1])
 		latest := slips[0]
 		var builder strings.Builder
 		fmt.Fprintf(&builder, "工资异常检测(%d 年 %d 月,实发 %s %s):", latest.Year, latest.Month, latest.Net, latest.Currency)
@@ -1139,6 +1343,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if len(slips) < 2 {
 			return "需要至少两期工资单才能做差异分析。", nil, nil
 		}
+		recordPayslipSources(ctx, slips[:2])
 		current, previous := slips[0], slips[1]
 		currentGross, currentErr := strconv.ParseFloat(current.Gross, 64)
 		previousGross, previousErr := strconv.ParseFloat(previous.Gross, 64)
@@ -1158,30 +1363,8 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		builder.WriteString("\n\n说明:差异只说明金额变化,不判断变化是否合理;奖金、补发与考勤扣款等需结合业务单据核对。")
 		return builder.String(), nil, nil
 	case ToolPayrollCost:
-		slips, err := s.payrollSlips(ctx)
-		if err != nil {
-			return "", nil, err
-		}
-		if len(slips) == 0 {
-			return "暂未查询到可统计的工资单。", nil, nil
-		}
-		grossTotal, deductionsTotal, netTotal := 0.0, 0.0, 0.0
-		counted := 0
-		for _, slip := range slips {
-			gross, grossErr := strconv.ParseFloat(slip.Gross, 64)
-			deductions, deductionsErr := strconv.ParseFloat(slip.Deductions, 64)
-			net, netErr := strconv.ParseFloat(slip.Net, 64)
-			if grossErr != nil || deductionsErr != nil || netErr != nil {
-				continue
-			}
-			grossTotal += gross
-			deductionsTotal += deductions
-			netTotal += net
-			counted++
-		}
-		currency := slips[0].Currency
-		return fmt.Sprintf("人力成本统计(授权范围内 %d 份工资单):应发合计 %.2f %s,扣款合计 %.2f %s,实发合计 %.2f %s。\n\n说明:统计范围取决于当前身份的薪酬数据权限;不含企业承担部分(如社保公积金单位缴纳)。",
-			counted, grossTotal, currency, deductionsTotal, currency, netTotal, currency), nil, nil
+		text, err := s.departmentCostText(ctx, call.Arguments)
+		return text, nil, err
 	case ToolPayrollExplain:
 		slips, err := s.payrollSlips(ctx)
 		if err != nil {
@@ -1190,6 +1373,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if len(slips) == 0 {
 			return "暂未查询到已发布的工资单。", nil, nil
 		}
+		recordPayslipSources(ctx, slips[:1])
 		latest := slips[0]
 		var builder strings.Builder
 		fmt.Fprintf(&builder, "工资核算解释(%d 年 %d 月):", latest.Year, latest.Month)
@@ -1216,6 +1400,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 			return "暂未查询到你的绩效评价。", nil, nil
 		}
 		latest := reviews[0]
+		recordContextSources(ctx, "performance.review", latest.ReviewID)
 		rating := latest.OverallRating
 		if rating == "" {
 			rating = "尚未评定"
@@ -1347,6 +1532,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		}
 		completed := 0
 		for _, enrollment := range enrollments {
+			recordContextSources(ctx, "training.enrollment", enrollment.EnrollmentID)
 			if enrollment.Status == "completed" {
 				completed++
 			}
@@ -1368,12 +1554,16 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		completed := map[string]struct{}{}
 		for _, enrollment := range enrollments {
 			if enrollment.Status == "completed" {
+				recordContextSources(ctx, "training.enrollment", enrollment.EnrollmentID)
 				completed[enrollment.CourseID] = struct{}{}
 			}
 		}
 		courses, err := s.training.ListCourses(ctx, "active")
 		if err != nil {
 			return "", nil, err
+		}
+		for _, course := range courses {
+			recordContextSources(ctx, "training.course", course.CourseID)
 		}
 		lowered := strings.ToLower(strings.TrimSpace(keyword))
 		var builder strings.Builder
@@ -1415,6 +1605,9 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if len(enrollments) == 0 {
 			return "暂未查询到你的培训记录。", nil, nil
 		}
+		for _, enrollment := range enrollments {
+			recordContextSources(ctx, "training.enrollment", enrollment.EnrollmentID)
+		}
 		var builder strings.Builder
 		builder.WriteString("培训内容总结:")
 		totalMinutes := uint32(0)
@@ -1450,6 +1643,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if err != nil {
 			return "", nil, err
 		}
+		recordContextSources(ctx, "recruitment.interview", interview.InterviewID)
 		var builder strings.Builder
 		fmt.Fprintf(&builder, "面试问题草稿(第 %d 轮,%s):", interview.Round, interview.Type)
 		builder.WriteString("\n\n1. 开场与背景核实")
@@ -1470,6 +1664,7 @@ func (s *Service) dispatchTool(ctx context.Context, call ToolCall) (string, []Ci
 		if err != nil {
 			return "", nil, err
 		}
+		recordContextSources(ctx, "recruitment.interview", interview.InterviewID)
 		if len(interview.Feedback) == 0 {
 			return fmt.Sprintf("第 %d 轮面试暂无已提交的反馈,无法整理面试记录。请先在面试中录入反馈。", interview.Round), nil, nil
 		}
@@ -1521,6 +1716,10 @@ func composeAnswer(query, notes string, parts []string, citations []CitationView
 		return "未检索到可回答该问题的企业制度依据，也未查询到相关业务数据。请补充信息或联系 HR 确认。"
 	}
 	return strings.Join(parts, "\n")
+}
+
+func confirmationActionHash(runID uint64, toolCode string, argumentsJSON []byte) [sha256.Size]byte {
+	return sha256.Sum256(append([]byte(ids.Encode(ids.Run, runID)+":"+toolCode+":"), argumentsJSON...))
 }
 
 func newConfirmationToken() (string, []byte, error) {
@@ -1597,13 +1796,19 @@ func (s *Service) performanceReviewArg(ctx context.Context, call ToolCall) (perf
 		if len(reviews) == 0 {
 			return performance.ReviewView{}, apperr.NotFound
 		}
+		recordContextSources(ctx, "performance.review", reviews[0].ReviewID)
 		return reviews[0], nil
 	}
 	reviewID, decodeErr := ids.Decode(ids.PerfReview, trimmed)
 	if decodeErr != nil {
 		return performance.ReviewView{}, apperr.Validation(apperr.FieldError{Field: "reviewId", Code: "INVALID_ID", Message: "评价标识格式不正确。"})
 	}
-	return s.performance.GetReview(ctx, reviewID)
+	review, err := s.performance.GetReview(ctx, reviewID)
+	if err != nil {
+		return performance.ReviewView{}, err
+	}
+	recordContextSources(ctx, "performance.review", review.ReviewID)
+	return review, nil
 }
 
 // candidateMatch 对比候选人简历解析结果与招聘需求要求,输出技能/经验匹配
@@ -1629,13 +1834,18 @@ func (s *Service) candidateMatch(ctx context.Context, call ToolCall) (string, []
 	if err != nil {
 		return "", nil, err
 	}
+	recordContextSources(ctx, "recruitment.candidate", candidate.CandidateID)
 	requisition, err := s.recruitment.GetRequisition(ctx, requisitionID)
 	if err != nil {
 		return "", nil, err
 	}
+	recordContextSources(ctx, "recruitment.requisition", requisition.RequisitionID)
 	documents, err := s.recruitment.ListCandidateDocuments(ctx, candidateID)
 	if err != nil {
 		return "", nil, err
+	}
+	for _, document := range documents {
+		recordContextSources(ctx, "recruitment.candidate_document", document.DocumentID)
 	}
 	resumeText := ""
 	for _, document := range documents {
@@ -1644,6 +1854,7 @@ func (s *Service) candidateMatch(ctx context.Context, call ToolCall) (string, []
 			continue
 		}
 		for _, parsed := range parses {
+			recordContextSources(ctx, "recruitment.resume_parse", parsed.ParseID)
 			if strings.TrimSpace(parsed.ParsedData) != "" {
 				resumeText = parsed.ParsedData
 				break
@@ -1765,6 +1976,12 @@ func (s *Service) payrollSlips(ctx context.Context) ([]payroll.PayslipView, erro
 		return nil, err
 	}
 	return slips, nil
+}
+
+func recordPayslipSources(ctx context.Context, slips []payroll.PayslipView) {
+	for _, slip := range slips {
+		recordContextSources(ctx, "payroll.payslip", slip.PayslipID)
+	}
 }
 
 // interviewArg resolves the interview referenced by the tool call.

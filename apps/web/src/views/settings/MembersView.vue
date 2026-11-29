@@ -1,112 +1,192 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as settingsApi from '@/api/settings'
+import type { CreatedInvitation, MemberListItem, MemberRoleOption } from '@/api/settings'
+import { mockEnabled } from '@/api/client'
+import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
-import { formatDate } from '@/utils/format'
+import { formatDate, formatDateTime } from '@/utils/format'
 import StatusTag from '@/components/StatusTag.vue'
 import SensitiveValue from '@/components/SensitiveValue.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
-import type { Member, Role } from '@/api/types'
 
 const route = useRoute()
-const members = ref<Member[]>([])
-const roles = ref<Role[]>([])
+const session = useSessionStore()
+const isMock = mockEnabled()
+const members = ref<MemberListItem[]>([])
+const roles = ref<MemberRoleOption[]>([])
+const nextCursor = ref<string | null>(null)
 const loading = ref(false)
 const error = ref<ApiError | null>(null)
 const inviteVisible = ref(false)
 const roleVisible = ref(false)
-const roleTarget = ref<Member | null>(null)
+const roleTarget = ref<MemberListItem | null>(null)
 const saving = ref(false)
-const inviteForm = reactive({ email: '', roleId: '', displayName: '' })
+const inviteForm = reactive({ email: '', roleId: '' })
+const invitation = ref<CreatedInvitation | null>(null)
 const selectedRoleIds = ref<string[]>([])
 
 const tenantId = computed(() => {
   const value = route.params.tenantId
   return typeof value === 'string' ? value : ''
 })
+const canReadMembers = computed(() => session.can(isMock ? 'tenant.member.write' : 'tenant.member.read'))
+const canReadRoles = computed(() => session.can(isMock ? 'tenant.role.write' : 'tenant.role.read'))
+const canInvite = computed(() => canReadRoles.value && session.can('tenant.member.write'))
+const canAssignRoles = computed(() => canReadRoles.value && session.can(isMock ? 'tenant.role.write' : 'tenant.member.write'))
+const activeRoles = computed(() => roles.value.filter((role) => role.active))
+const inviteRoles = computed(() => activeRoles.value.filter((role) => role.code !== 'owner' && role.code !== 'sys_owner'))
 
 async function load(): Promise<void> {
+  const tenant = tenantId.value
+  if (!tenant) return
   loading.value = true
   error.value = null
   try {
-    const [memberResponse, roleResponse] = await Promise.all([
-      settingsApi.listMembers(tenantId.value),
-      settingsApi.listRoles(tenantId.value),
+    const [memberResponse, roleResponse] = await Promise.allSettled([
+      canReadMembers.value ? settingsApi.listMembers(tenant) : undefined,
+      canReadRoles.value ? settingsApi.listMemberRoles(tenant) : undefined,
     ])
-    members.value = memberResponse.items
-    roles.value = roleResponse.items
-    if (!inviteForm.roleId && roles.value.length > 0) inviteForm.roleId = roles.value[0].roleId
-  } catch (caught) {
-    error.value = toApiError(caught)
+    if (tenant !== tenantId.value) return
+    members.value = memberResponse.status === 'fulfilled' ? memberResponse.value?.items ?? [] : []
+    nextCursor.value = memberResponse.status === 'fulfilled' ? memberResponse.value?.page.nextCursor ?? null : null
+    roles.value = roleResponse.status === 'fulfilled' ? roleResponse.value ?? [] : []
+    const failure = [memberResponse, roleResponse].find((response) => response.status === 'rejected')
+    if (failure?.status === 'rejected') error.value = toApiError(failure.reason)
   } finally {
-    loading.value = false
+    if (tenant === tenantId.value) loading.value = false
   }
 }
 
+async function loadMore(): Promise<void> {
+  if (!canReadMembers.value || !nextCursor.value || loading.value) return
+  const tenant = tenantId.value
+  loading.value = true
+  try {
+    const response = await settingsApi.listMembers(tenant, nextCursor.value)
+    if (tenant !== tenantId.value) return
+    members.value.push(...response.items)
+    nextCursor.value = response.page.nextCursor
+  } catch (caught) {
+    if (tenant === tenantId.value) ElMessage.error(toApiError(caught).userMessage)
+  } finally {
+    if (tenant === tenantId.value) loading.value = false
+  }
+}
+
+function openInvite(): void {
+  inviteForm.roleId = ''
+  inviteVisible.value = true
+}
+
 async function invite(): Promise<void> {
+  if (!canInvite.value || saving.value) return
   if (!inviteForm.email.trim()) {
     ElMessage.warning('请输入受邀人邮箱')
     return
   }
+  if (!inviteRoles.value.some((role) => role.roleId === inviteForm.roleId)) {
+    ElMessage.warning('请选择初始角色')
+    return
+  }
+  const tenant = tenantId.value
   saving.value = true
   try {
-    await settingsApi.inviteMember(tenantId.value, {
+    const result = await settingsApi.inviteMember(tenant, {
       email: inviteForm.email.trim(),
       roleId: inviteForm.roleId,
-      displayName: inviteForm.displayName.trim() || undefined,
     })
-    ElMessage.success('邀请已创建：受邀人需先登录，再验证邮箱后接受邀请')
+    if (tenant !== tenantId.value) return
     inviteVisible.value = false
     inviteForm.email = ''
-    inviteForm.displayName = ''
-    await load()
+    if ('invitationId' in result) {
+      invitation.value = result
+    } else {
+      ElMessage.success('模拟邀请已创建')
+      await load()
+    }
   } catch (caught) {
-    ElMessage.error(toApiError(caught).userMessage)
+    if (tenant === tenantId.value) ElMessage.error(toApiError(caught).userMessage)
   } finally {
-    saving.value = false
+    if (tenant === tenantId.value) saving.value = false
   }
 }
 
-function openRoleDialog(member: Member): void {
+function roleName(role: MemberListItem['roles'][number]): string {
+  return typeof role === 'string' ? roles.value.find((item) => item.code === role)?.name ?? role : role.name
+}
+
+function openRoleDialog(member: MemberListItem): void {
+  if (!canAssignRoles.value) return
+  const roleIds = member.roles.map((role) =>
+    typeof role === 'string' ? roles.value.find((item) => item.code === role)?.roleId : role.roleId,
+  )
+  if (roleIds.some((id) => !activeRoles.value.some((role) => role.roleId === id))) {
+    ElMessage.warning('成员有无法识别或已停用的角色，暂不能完整替换角色')
+    return
+  }
   roleTarget.value = member
-  selectedRoleIds.value = member.roles.map((role) => role.roleId)
+  selectedRoleIds.value = roleIds.filter((id): id is string => Boolean(id))
   roleVisible.value = true
 }
 
 async function saveRoles(): Promise<void> {
-  if (!roleTarget.value) return
+  if (!canAssignRoles.value || !roleTarget.value || !selectedRoleIds.value.length || saving.value) return
+  const tenant = tenantId.value
   saving.value = true
   try {
-    await settingsApi.replaceMemberRoles(tenantId.value, roleTarget.value.membershipId, selectedRoleIds.value)
+    await settingsApi.replaceMemberRoles(tenant, roleTarget.value.membershipId, selectedRoleIds.value)
+    if (tenant !== tenantId.value) return
     ElMessage.success('角色已更新，策略版本递增；旧能力快照与未执行 AI Tool 会在下次授权时失效')
     roleVisible.value = false
     await load()
   } catch (caught) {
-    ElMessage.error(toApiError(caught).userMessage)
+    if (tenant === tenantId.value) ElMessage.error(toApiError(caught).userMessage)
   } finally {
-    saving.value = false
+    if (tenant === tenantId.value) saving.value = false
   }
 }
 
-onMounted(load)
+watch(tenantId, () => {
+  members.value = []
+  roles.value = []
+  nextCursor.value = null
+  invitation.value = null
+  inviteVisible.value = false
+  inviteForm.email = ''
+  roleVisible.value = false
+  roleTarget.value = null
+  saving.value = false
+  void load()
+}, { immediate: true })
 </script>
 
 <template>
   <div class="page">
     <PageHeader title="成员与授权" description="维护企业成员、邀请与角色；角色变更会递增策略版本。">
       <template #actions>
-        <el-button type="primary" @click="inviteVisible = true">邀请成员</el-button>
-        <el-button @click="load">刷新</el-button>
+        <el-button v-if="canInvite" type="primary" :disabled="loading || !inviteRoles.length" @click="openInvite">邀请成员</el-button>
+        <el-button :disabled="loading" @click="load">刷新</el-button>
       </template>
     </PageHeader>
 
     <ErrorNotice :error="error" :on-retry="load" />
 
-    <div class="card">
+    <el-alert
+      v-if="invitation"
+      title="邀请已创建"
+      type="success"
+      @close="invitation = null"
+    >
+      <p>请让受邀人打开邀请邮件中的加入链接，登录后验证受邀邮箱并接受邀请。链接仅供受邀人使用。</p>
+      <p>邀请编号：{{ invitation.invitationId }} · 有效期至：{{ formatDateTime(invitation.expiresAt) }}</p>
+    </el-alert>
+
+    <div v-if="canReadMembers" class="card">
       <div class="table-scroll">
         <el-table :data="members" v-loading="loading" size="small" row-key="membershipId">
           <el-table-column prop="displayName" label="成员" width="140" />
@@ -121,28 +201,29 @@ onMounted(load)
               />
             </template>
           </el-table-column>
-          <el-table-column label="手机号" min-width="140">
+          <el-table-column v-if="isMock" label="手机号" min-width="140">
             <template #default="{ row }"><SensitiveValue :field="row.phone" /></template>
           </el-table-column>
-          <el-table-column label="邮箱" min-width="180">
+          <el-table-column v-if="isMock" label="邮箱" min-width="180">
             <template #default="{ row }"><SensitiveValue :field="row.email" /></template>
           </el-table-column>
           <el-table-column label="角色" min-width="180">
             <template #default="{ row }">
-              <el-tag v-for="role in row.roles" :key="role.roleId" size="small" class="role-tag">{{ role.name }}</el-tag>
+              <el-tag v-for="role in row.roles" :key="typeof role === 'string' ? role : role.roleId" size="small" class="role-tag">{{ roleName(role) }}</el-tag>
             </template>
           </el-table-column>
           <el-table-column label="加入日期" width="120">
             <template #default="{ row }">{{ formatDate(row.joinedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="110" fixed="right">
+          <el-table-column v-if="canAssignRoles" label="操作" width="110" fixed="right">
             <template #default="{ row }">
-              <el-button text size="small" type="primary" @click="openRoleDialog(row)">分配角色</el-button>
+              <el-button text size="small" type="primary" :disabled="loading || !activeRoles.length" @click="openRoleDialog(row)">分配角色</el-button>
             </template>
           </el-table-column>
         </el-table>
       </div>
-      <el-empty v-if="!loading && members.length === 0" description="还没有成员" :image-size="72" />
+      <el-empty v-if="!loading && !error && members.length === 0" description="还没有成员" :image-size="72" />
+      <el-button v-if="nextCursor" :loading="loading" @click="loadMore">加载更多成员</el-button>
       <p class="muted small">
         账号维护与读取薪酬、证件或 HR 业务资料分别授权；有成员管理能力不代表能查看全部人事资料。
       </p>
@@ -153,26 +234,23 @@ onMounted(load)
         <el-form-item label="受邀邮箱">
           <el-input v-model="inviteForm.email" placeholder="name@company.com" />
         </el-form-item>
-        <el-form-item label="显示名称（可选）">
-          <el-input v-model="inviteForm.displayName" maxlength="20" />
-        </el-form-item>
         <el-form-item label="初始角色">
-          <el-select v-model="inviteForm.roleId" style="width: 100%">
-            <el-option v-for="role in roles" :key="role.roleId" :label="role.name" :value="role.roleId" />
+          <el-select v-model="inviteForm.roleId" placeholder="请选择初始角色" style="width: 100%">
+            <el-option v-for="role in inviteRoles" :key="role.roleId" :label="role.name" :value="role.roleId" />
           </el-select>
         </el-form-item>
       </el-form>
-      <p class="muted small">邀请令牌只存哈希并通过邮件发送；接受时校验邮箱身份与目标员工未被占用。</p>
+      <p class="muted small">一般成员可选普通员工；请按工作需要授予权限。</p>
       <template #footer>
         <el-button @click="inviteVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="invite">发送邀请</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!inviteForm.email.trim() || !inviteForm.roleId" @click="invite">发送邀请</el-button>
       </template>
     </el-dialog>
 
     <el-dialog v-model="roleVisible" title="分配角色" width="480px">
       <p v-if="roleTarget" class="muted small">{{ roleTarget.displayName }}</p>
       <el-checkbox-group v-model="selectedRoleIds" class="role-options">
-        <el-checkbox v-for="role in roles" :key="role.roleId" :value="role.roleId" :label="role.roleId">
+        <el-checkbox v-for="role in activeRoles" :key="role.roleId" :value="role.roleId">
           {{ role.name }}
           <span class="muted small">{{ role.description }}</span>
         </el-checkbox>
@@ -180,7 +258,7 @@ onMounted(load)
       <el-alert title="角色集合完整替换；提交后策略版本递增，旧授权快照失效。" type="info" :closable="false" show-icon />
       <template #footer>
         <el-button @click="roleVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveRoles">保存角色</el-button>
+        <el-button type="primary" :loading="saving" :disabled="!selectedRoleIds.length" @click="saveRoles">保存角色</el-button>
       </template>
     </el-dialog>
   </div>

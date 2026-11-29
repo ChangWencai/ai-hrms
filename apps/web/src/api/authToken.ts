@@ -1,12 +1,13 @@
 /**
- * 访问令牌的进程内生命周期管理。
- * 真实部署应使用 httpOnly refresh cookie；此处为 P0 前端演示，
- * 令牌只存于内存 + sessionStorage（关闭标签页即失效）。
+ * Go 网关通过 JSON 签发令牌。令牌只存于内存和当前标签页的
+ * sessionStorage，让页面重载后仍能恢复会话。
  */
 
 const STORAGE_KEY = 'aihr.web.accessToken'
+const REFRESH_STORAGE_KEY = 'aihr.web.refreshToken'
 
 let accessToken: string | null = null
+let refreshToken: string | null = null
 let epoch = 0
 let unauthorizedHandler: (() => void) | null = null
 const listeners = new Set<(token: string | null) => void>()
@@ -17,19 +18,33 @@ export function getAccessToken(): string | null {
 }
 
 export function readStoredToken(): string | null {
+  return readToken(STORAGE_KEY)
+}
+
+export function getRefreshToken(): string | null {
+  return refreshToken ?? readToken(REFRESH_STORAGE_KEY)
+}
+
+function readToken(key: string): string | null {
   try {
-    return globalThis.sessionStorage?.getItem(STORAGE_KEY) ?? null
+    return globalThis.sessionStorage?.getItem(key) ?? null
   } catch {
     return null
   }
 }
 
-export function setAccessToken(token: string | null, options: { persist?: boolean } = {}): void {
+function storeToken(key: string, value: string | null): void {
+  if (value) globalThis.sessionStorage?.setItem(key, value)
+  else globalThis.sessionStorage?.removeItem(key)
+}
+
+export function setAccessToken(token: string | null, options: { persist?: boolean; refreshToken?: string } = {}): void {
   accessToken = token
+  refreshToken = token ? options.refreshToken ?? null : null
   const persist = options.persist ?? true
   try {
-    if (token && persist) globalThis.sessionStorage?.setItem(STORAGE_KEY, token)
-    else globalThis.sessionStorage?.removeItem(STORAGE_KEY)
+    storeToken(STORAGE_KEY, persist ? accessToken : null)
+    storeToken(REFRESH_STORAGE_KEY, persist ? refreshToken : null)
   } catch {
     /* 隐私模式下忽略存储失败 */
   }
@@ -74,6 +89,7 @@ export function notifyUnauthorized(): void {
 /** 仅供测试：重置模块内状态 */
 export function resetAuthTokenForTests(): void {
   accessToken = null
+  refreshToken = null
   epoch = 0
   unauthorizedHandler = null
   listeners.clear()

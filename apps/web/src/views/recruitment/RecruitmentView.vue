@@ -6,12 +6,17 @@ import * as recruitmentApi from '@/api/recruitment'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import CandidateResumeDialog from '@/features/recruitment/CandidateResumeDialog.vue'
+import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import type { Candidate, JobOffer, RecruitmentApplication, RecruitmentInterview, Requisition } from '@/api/types'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
+const session = useSessionStore()
+const candidateForResume = ref<Candidate | null>(null)
+const canWriteCandidate = computed(() => session.can('recruitment.candidate.write'))
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
 const requisitions = ref<Requisition[]>([])
@@ -197,14 +202,24 @@ async function submitInterviewFeedback(): Promise<void> {
 
 function openApplication(item: RecruitmentApplication): void {
   activeApplication.value = item
+  offers.value = []
+  interviews.value = []
   void loadDetail()
 }
 
 async function loadDetail(): Promise<void> {
-  if (!activeApplication.value) return
+  const applicationId = activeApplication.value?.applicationId
+  const currentTenant = tenantId.value
+  if (!applicationId || !currentTenant) return
   try {
-    const result = await recruitmentApi.listInterviews(tenantId.value, activeApplication.value.applicationId)
-    interviews.value = result.items
+    const [interviewResult, offerResult] = await Promise.all([
+      recruitmentApi.listInterviews(currentTenant, applicationId),
+      recruitmentApi.listOffers(currentTenant, applicationId),
+    ])
+    if (tenantId.value === currentTenant && activeApplication.value?.applicationId === applicationId) {
+      interviews.value = interviewResult.items
+      offers.value = offerResult.items
+    }
   } catch (error) {
     ElMessage.error(toApiError(error).detail)
   }
@@ -231,17 +246,40 @@ async function scheduleInterview(): Promise<void> {
 }
 
 async function createOfferForApplication(): Promise<void> {
-  if (!activeApplication.value) return
+  const appId = activeApplication.value?.applicationId
+  const currentTenant = tenantId.value
+  if (!appId || !canWriteCandidate.value || saving.value) return
   saving.value = true
   try {
-    const offer = await recruitmentApi.createOffer(tenantId.value, activeApplication.value.applicationId, {
+    const offer = await recruitmentApi.createOffer(currentTenant, appId, {
       compensation: offerForm.value.compensation,
       currency: offerForm.value.currency,
       expiresAt: offerForm.value.expiresAt,
     })
-    offers.value = [...offers.value, offer]
+    if (tenantId.value === currentTenant && activeApplication.value?.applicationId === appId) {
+      offers.value = [...offers.value, offer]
+    }
     offerDialog.value = false
-    ElMessage.success('Offer 已创建，请记得发放')
+    ElMessage.success('Offer 草稿已创建，请先提交审批')
+  } catch (error) {
+    ElMessage.error(toApiError(error).detail)
+  } finally {
+    saving.value = false
+  }
+}
+
+const offerStatusLabels: Record<string, string> = {
+  draft: '草稿', pending_approval: '待审批', approved: '已批准', rejected: '审批驳回',
+  issued: '已发放', accepted: '已接受', declined: '已拒绝', cancelled: '已取消',
+}
+
+async function submitOfferForApproval(offer: JobOffer): Promise<void> {
+  if (saving.value) return
+  saving.value = true
+  try {
+    const updated = await recruitmentApi.submitOffer(tenantId.value, offer.offerId)
+    offers.value = offers.value.map((item) => (item.offerId === updated.offerId ? updated : item))
+    ElMessage.success('Offer 已提交审批，获批后才能发放')
   } catch (error) {
     ElMessage.error(toApiError(error).detail)
   } finally {
@@ -275,7 +313,7 @@ async function respondOffer(offer: JobOffer, accepted: boolean): Promise<void> {
   try {
     const updated = await recruitmentApi.respondOffer(tenantId.value, offer.offerId, accepted)
     offers.value = offers.value.map((item) => (item.offerId === updated.offerId ? updated : item))
-    ElMessage.success(accepted ? '候选人已接受 Offer，已生成入职单据' : '候选人已拒绝 Offer')
+    ElMessage.success(accepted ? '已登记候选人接受 Offer，入职单据将在后台生成' : '候选人已拒绝 Offer')
     await load()
   } catch (error) {
     ElMessage.error(toApiError(error).detail)
@@ -324,6 +362,11 @@ onMounted(load)
           <el-table-column prop="currentTitle" label="当前职位" width="140" />
           <el-table-column prop="sourceCode" label="来源" width="100" />
           <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="附件" width="100">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="candidateForResume = row">私有简历</el-button>
+            </template>
+          </el-table-column>
         </el-table>
       </el-card>
 
@@ -478,7 +521,7 @@ onMounted(load)
           </p>
           <div class="recruitment-view__actions">
             <el-button size="small" @click="interviewDialog = true">安排面试</el-button>
-            <el-button size="small" type="primary" @click="offerDialog = true">发起 Offer</el-button>
+            <el-button v-if="canWriteCandidate" size="small" type="primary" @click="offerDialog = true">创建 Offer 草稿</el-button>
             <el-button
               v-for="target in advanceTargets(activeApplication)"
               :key="target"
@@ -505,21 +548,27 @@ onMounted(load)
             </el-table-column>
           </el-table>
           <el-divider>Offer</el-divider>
-          <EmptyState v-if="offers.length === 0" title="暂无 Offer" description="创建并发放 Offer 后可记录候选人答复。" />
+          <el-button text @click="loadDetail">刷新审批状态</el-button>
+          <EmptyState v-if="offers.length === 0" title="暂无 Offer" description="创建草稿、提交审批并发放后，可记录候选人答复。" />
           <el-table v-else :data="offers" size="small">
             <el-table-column prop="offerNo" label="编号" width="140" />
-            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">{{ offerStatusLabels[row.status] ?? row.status }}</template>
+            </el-table-column>
             <el-table-column prop="compensation" label="薪资" width="110" />
-            <el-table-column label="操作" width="170">
+            <el-table-column label="操作" min-width="210">
               <template #default="{ row }">
-                <el-button v-if="row.allowedActions.includes('issue')" link type="primary" @click="issueOffer(row)">发放</el-button>
-                <el-button v-if="row.allowedActions.includes('respond')" link type="success" @click="respondOffer(row, true)">接受</el-button>
-                <el-button v-if="row.allowedActions.includes('respond')" link type="danger" @click="respondOffer(row, false)">拒绝</el-button>
+                <el-button v-if="canWriteCandidate && row.allowedActions.includes('submit')" link type="primary" :disabled="saving" @click="submitOfferForApproval(row)">提交审批</el-button>
+                <router-link v-if="row.workflowInstanceId && session.can('workflow.instance.read')" :to="{ name: 'workflow-instance', params: { tenantId, instanceId: row.workflowInstanceId } }">查看审批</router-link>
+                <el-button v-if="canWriteCandidate && row.allowedActions.includes('issue')" link type="primary" @click="issueOffer(row)">发放</el-button>
+                <el-button v-if="canWriteCandidate && row.allowedActions.includes('respond')" link type="success" @click="respondOffer(row, true)">接受</el-button>
+                <el-button v-if="canWriteCandidate && row.allowedActions.includes('respond')" link type="danger" @click="respondOffer(row, false)">拒绝</el-button>
               </template>
             </el-table-column>
           </el-table>
         </template>
       </el-drawer>
+      <CandidateResumeDialog v-if="candidateForResume" :key="`${tenantId}:${candidateForResume.candidateId}`" :tenant-id="tenantId" :candidate="candidateForResume" :can-write="canWriteCandidate" @close="candidateForResume = null" />
     </template>
   </div>
 </template>

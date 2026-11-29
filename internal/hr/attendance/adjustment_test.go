@@ -113,7 +113,7 @@ func TestAdjustmentApprovalCreatesPunch(t *testing.T) {
 	}
 	adjustmentID := mustDecodeID(t, ids.Adjustment, view.AdjustmentID)
 	envelope := workflowEnvelope(t, adjustmentID, SubjectAttendanceAdjustment, "completed")
-	if err := environment.service.applyWorkflowEvent(environment.ctx, envelope, "completed"); err != nil {
+	if err := environment.deliverWorkflowEvent(envelope); err != nil {
 		t.Fatalf("apply completed: %v", err)
 	}
 	approved, err := environment.service.GetAdjustment(environment.ctx, adjustmentID)
@@ -154,7 +154,7 @@ func TestAdjustmentRejectionDoesNotCreatePunch(t *testing.T) {
 	}
 	adjustmentID := mustDecodeID(t, ids.Adjustment, view.AdjustmentID)
 	envelope := workflowEnvelope(t, adjustmentID, SubjectAttendanceAdjustment, "rejected")
-	if err := environment.service.applyWorkflowEvent(environment.ctx, envelope, "rejected"); err != nil {
+	if err := environment.deliverWorkflowEvent(envelope); err != nil {
 		t.Fatalf("apply rejected: %v", err)
 	}
 	rejected, err := environment.service.GetAdjustment(environment.ctx, adjustmentID)

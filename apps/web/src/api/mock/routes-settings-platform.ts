@@ -1,4 +1,4 @@
-import type { AiTenantSettings, DataScopeRule, Member, PlatformUsage, Role } from '@/api/types'
+import type { AiTenantSettings, DataScopeRule, PlatformUsage, Role } from '@/api/types'
 import type { TenantDataset } from './db'
 import { MockProblem } from './types'
 import {
@@ -17,40 +17,14 @@ import {
   requirePlatformCapability,
   requireString,
   requireTenant,
-  maskEmail,
 } from './routes-core'
 
 /* ------------------------------ 设置与审计 ------------------------------ */
 
-define('GET', '/v1/tenants/:tenantId/members', (ctx) => {
+define('GET', '/v1/tenants/:tenantId/memberships', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'tenant.member.write')
-  return ok({ items: tenant.dataset.members })
-})
-
-define('POST', '/v1/tenants/:tenantId/invitations', (ctx) => {
-  const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'tenant.member.write')
-  requireIdempotency(ctx)
-  const body = bodyOf<{ email?: string; roleId?: string; employeeId?: string | null; displayName?: string }>(ctx)
-  const email = requireString(body.email, 'email')
-  const roleId = body.roleId ?? 'role_employee'
-  const role = tenant.dataset.roles.find((item) => item.roleId === roleId)
-  if (!role) throw new MockProblem(422, 'VALIDATION_FAILED', '角色不存在。')
-  const member: Member = {
-    membershipId: createEntityId('mem'),
-    displayName: body.displayName ?? email.split('@')[0] ?? '待接受邀请',
-    phone: { value: null, masked: false },
-    email: { value: maskEmail(email), masked: true },
-    roles: [{ roleId: role.roleId, name: role.name }],
-    status: 'invited',
-    employeeId: body.employeeId ?? null,
-    joinedAt: nowIso().slice(0, 10),
-    version: 1,
-  }
-  tenant.dataset.members.push(member)
-  role.memberCount += 1
-  return created(member)
+  return ok(paginate(tenant.dataset.members, readPage(ctx)))
 })
 
 define('GET', '/v1/tenants/:tenantId/permissions', (ctx) => {
@@ -755,6 +729,7 @@ define('POST', '/v1/platform/plans', (ctx) => {
     monthlyPriceCents?: number
     currency?: string
     seatQuota?: number
+    aiRunsPerMonth?: number
     aiTokenQuota?: number
   }
   const code = String(body.code ?? '').trim()
@@ -769,8 +744,9 @@ define('POST', '/v1/platform/plans', (ctx) => {
     description: body.description ?? '',
     monthlyPriceCents: Number(body.monthlyPriceCents ?? 0),
     currency: body.currency || 'CNY',
-    seatQuota: body.seatQuota,
-    aiTokenQuota: body.aiTokenQuota,
+    seatQuota: body.seatQuota ? body.seatQuota : undefined,
+    aiRunsPerMonth: body.aiRunsPerMonth ? body.aiRunsPerMonth : undefined,
+    aiTokenQuota: body.aiTokenQuota ? body.aiTokenQuota : undefined,
     status: 'active',
   }
   ctx.db.billingPlans = [...ctx.db.billingPlans, plan]
@@ -787,6 +763,7 @@ define('PATCH', '/v1/platform/plans/:planId', (ctx) => {
     description?: string
     monthlyPriceCents?: number
     seatQuota?: number
+    aiRunsPerMonth?: number
     aiTokenQuota?: number
     status?: string
   }
@@ -795,8 +772,9 @@ define('PATCH', '/v1/platform/plans/:planId', (ctx) => {
     name: body.name ?? plan.name,
     description: body.description ?? plan.description,
     monthlyPriceCents: body.monthlyPriceCents ?? plan.monthlyPriceCents,
-    seatQuota: body.seatQuota ?? plan.seatQuota,
-    aiTokenQuota: body.aiTokenQuota ?? plan.aiTokenQuota,
+    seatQuota: body.seatQuota === undefined ? plan.seatQuota : body.seatQuota || undefined,
+    aiRunsPerMonth: body.aiRunsPerMonth === undefined ? plan.aiRunsPerMonth : body.aiRunsPerMonth || undefined,
+    aiTokenQuota: body.aiTokenQuota === undefined ? plan.aiTokenQuota : body.aiTokenQuota || undefined,
     status: body.status ?? plan.status,
   }
   ctx.db.billingPlans = ctx.db.billingPlans.map((item) => (item.planId === updated.planId ? updated : item))
@@ -811,8 +789,6 @@ define('PUT', '/v1/platform/tenants/:tenantId/subscription', (ctx) => {
     planId?: string
     startsOn?: string
     endsOn?: string
-    seatCount?: number
-    aiTokenQuota?: number
     renewalMode?: string
   }
   const plan = ctx.db.billingPlans.find((item) => item.planId === body.planId)
@@ -825,11 +801,12 @@ define('PUT', '/v1/platform/tenants/:tenantId/subscription', (ctx) => {
     planId: plan.planId,
     planCode: plan.planCode,
     planName: plan.name,
+    seatQuota: plan.seatQuota,
+    aiRunsPerMonth: plan.aiRunsPerMonth,
+    aiTokenQuota: plan.aiTokenQuota,
     status: 'active',
     startsOn,
     endsOn,
-    seatCount: body.seatCount ?? tenant.dataset.members.length,
-    aiTokenQuota: body.aiTokenQuota,
     renewalMode: body.renewalMode ?? 'manual',
     version: (tenant.dataset.billingSubscription?.version ?? 0) + 1,
     allowedActions: ['renew'],
@@ -936,8 +913,11 @@ define('POST', '/v1/tenants/:tenantId/webhook-subscriptions', (ctx) => {
   const targetUrl = String(body.targetUrl ?? '').trim()
   const eventTypes = (body.eventTypes as string[]) ?? []
   if (!name) throw new MockProblem(422, 'VALIDATION_FAILED', '订阅名称不能为空。')
-  if (!/^https?:\/\//.test(targetUrl)) {
-    throw new MockProblem(422, 'VALIDATION_FAILED', '回调地址必须是完整的 http(s) URL。')
+  if (!/^https:\/\//.test(targetUrl)) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '回调地址必须是完整的 HTTPS URL。')
+  }
+  if (!String(body.secret ?? '').trim()) {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '必须提供 Webhook 签名密钥。')
   }
   if (eventTypes.length === 0) {
     throw new MockProblem(422, 'VALIDATION_FAILED', '至少订阅一个事件类型。')

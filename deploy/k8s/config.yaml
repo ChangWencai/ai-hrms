@@ -1,0 +1,41 @@
+# AI Native HR — 生产编排清单
+#
+# 前置要求:
+#   1. 先创建 Secret(见 secrets.example.yaml),不要把密钥写进镜像或清单
+#   2. 数据库迁移由 Job 单独执行(migrate-job.yaml),不要在应用启动时跑
+#   3. HR_SERVICE_MODE 必须为 pro,否则服务会因缺少真实邮件/短信通道而启动失败
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hrms-config
+data:
+  HR_SERVICE_MODE: "pro"
+  HR_DB_DRIVER: "mysql"
+  HR_MYSQL_DATABASE: "hrms"
+  HR_CACHE_DRIVER: "redis"
+  HR_BROKER_DRIVER: "nats"
+  HR_HTTP_ADDR: "0.0.0.0:18080"
+  HR_METRICS_ADDR: "0.0.0.0:16060"
+  HR_METRICS_ENABLED: "true"
+  HR_WORKER_HTTP_ADDR: "0.0.0.0:18080"
+  HR_CONSUMER_ROLE: "worker"
+  HR_STORAGE_DRIVER: "s3"
+  # API 通过此地址写入对象；API 与 worker 都必须能访问。
+  HR_S3_ENDPOINT: "https://s3.example.com"
+  HR_S3_BUCKET: "hrms-knowledge"
+  HR_PUBLIC_BASE_URL: "https://api.hr.example.com"
+  HR_CORS_ORIGINS: "https://hr.example.com"
+  # 仅启用由平台确认过的外部 HTTPS 回调来源。留空时保持禁用。
+  HR_WEBHOOK_ALLOWED_ORIGINS: ""
+  # 模型网关:填具体提供方后必须同时给出 base url 与模型名,否则启动失败
+  HR_MODEL_PROVIDER: "deepseek"
+  HR_MODEL_BASE_URL: "https://api.deepseek.com/v1"
+  HR_MODEL_NAME: "deepseek-chat"
+  # 对外提供 Web /join 页面的域名；上线前替换为实际 HTTPS 地址。
+  HR_WEB_PUBLIC_ORIGIN: "https://hr.example.com"
+  # 短信与邮件
+  HR_SMS_PROVIDER: "aliyun"
+  HR_SMS_REGION_ID: "cn-hangzhou"
+  HR_SMS_ENDPOINT: "https://dysmsapi.aliyuncs.com"
+  HR_SMTP_ADDR: "smtp.qq.com:465"
+  HR_SMTP_USE_TLS: "true"

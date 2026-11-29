@@ -33,6 +33,10 @@ func (stubEmployment) SelfEmploymentIDs(context.Context) ([]uint64, error) {
 	return []uint64{testEmploymentID}, nil
 }
 
+func (stubEmployment) ScopedEmployeeIDs(context.Context) (map[uint64]struct{}, error) {
+	return nil, nil
+}
+
 func newTestService(t *testing.T) (*Service, context.Context) {
 	t.Helper()
 	dsn := "file:performance_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"

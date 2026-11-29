@@ -17,7 +17,7 @@ type ToolSpec struct {
 
 // builtinTools is the P0 tool directory published for every tenant.
 func builtinTools() []ToolSpec {
-	return []ToolSpec{
+	specs := []ToolSpec{
 		{
 			Code: ToolKnowledgeSearch, DisplayName: "检索企业制度", Description: "在企业知识库中检索与问题相关的制度片段",
 			PermissionCode: "knowledge.document.read", RiskLevel: RiskL1,
@@ -31,10 +31,12 @@ func builtinTools() []ToolSpec {
 		{
 			Code: ToolAttendanceRecords, DisplayName: "查询本人考勤", Description: "读取本人近期的打卡记录与出勤情况",
 			PermissionCode: "attendance.leave.read_self", RiskLevel: RiskL1,
+			InputSchema: map[string]any{"from": "string", "to": "string"},
 		},
 		{
 			Code: ToolAttendanceExceptions, DisplayName: "分析考勤异常", Description: "汇总本人近期的迟到、早退与缺勤记录",
 			PermissionCode: "attendance.leave.read_self", RiskLevel: RiskL1,
+			InputSchema: map[string]any{"from": "string", "to": "string"},
 		},
 		{
 			Code: ToolLeavePreview, DisplayName: "请假预览", Description: "计算请假天数与余额，不创建申请",
@@ -57,9 +59,9 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{},
 		},
 		{
-			Code: ToolPayrollCost, DisplayName: "人力成本统计", Description: "汇总授权范围内工资单的应发、扣款与实发总额",
+			Code: ToolPayrollCost, DisplayName: "部门人力成本统计", Description: "按部门与币种统计授权范围内已发布工资单的应发金额；月份使用 YYYY-MM",
 			PermissionCode: "payroll.record.read", RiskLevel: RiskL2,
-			InputSchema: map[string]any{},
+			InputSchema: map[string]any{"fromMonth": "string", "toMonth": "string"},
 		},
 		{
 			Code: ToolPayrollExplain, DisplayName: "工资核算解释", Description: "解释最近一期工资单各构成项如何汇总为应发与实发",
@@ -137,6 +139,10 @@ func builtinTools() []ToolSpec {
 			InputSchema: map[string]any{"punchType": "string", "punchAt": "string", "reason": "string"},
 		},
 	}
+	for i := range specs {
+		specs[i].InputSchema = objectInputSchema(specs[i].InputSchema, requireToolFields(specs[i].Code)...)
+	}
+	return specs
 }
 
 // ToolCall is one planned tool invocation.
@@ -147,11 +153,12 @@ type ToolCall struct {
 
 // PlanRequest is the model input for one run step.
 type PlanRequest struct {
-	Query    string
-	Evidence []string
-	Memories []string
-	Tools    []ToolSpec
-	History  []string
+	Query         string
+	ReferenceDate string
+	Evidence      []string
+	Memories      []string
+	Tools         []ToolSpec
+	History       []string
 }
 
 // PlanResponse is the model plan for the run.
@@ -201,6 +208,11 @@ func (g *MockGateway) Plan(_ context.Context, request PlanRequest) (PlanResponse
 	if containsAny(query, "工资单", "薪资", "payslip", "到手") {
 		if _, ok := available[ToolPayslipSelf]; ok {
 			calls = append(calls, ToolCall{Code: ToolPayslipSelf, Arguments: map[string]any{"limit": 1}})
+		}
+	}
+	if _, ok := available[ToolPayrollCost]; ok && containsAny(query, "人力成本", "人工成本", "labor cost", "payroll cost") {
+		if arguments := mockDepartmentCostPeriod(query, request.ReferenceDate); arguments != nil {
+			calls = append(calls, ToolCall{Code: ToolPayrollCost, Arguments: arguments})
 		}
 	}
 	if containsAny(query, "绩效", "考核", "performance") {

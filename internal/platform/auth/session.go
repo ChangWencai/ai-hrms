@@ -16,6 +16,7 @@ var ErrSessionNotFound = errors.New("refresh session not found")
 // Session is the server-side record bound to a refresh token.
 type Session struct {
 	UserID        uint64    `json:"userId"`
+	Platform      bool      `json:"platform,omitempty"`
 	MembershipID  uint64    `json:"membershipId"`
 	TenantID      uint64    `json:"tenantId"`
 	PolicyVersion string    `json:"policyVersion"`

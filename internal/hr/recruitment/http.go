@@ -1,14 +1,19 @@
 package recruitment
 
 import (
+	"errors"
+	"io"
+	"mime"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/authz"
+	"example.com/aihr/hrms/internal/platform/documentparser"
 	"example.com/aihr/hrms/internal/platform/httpx"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/permission"
 )
 
 // Handlers exposes recruitment use cases over REST.
@@ -406,6 +411,23 @@ func (h *Handlers) SubmitInterviewFeedback(w http.ResponseWriter, r *http.Reques
 
 // ---------------------------------------------------------------- offers
 
+// ListOffers handles GET /v1/tenants/{tenantId}/applications/{applicationId}/offers.
+func (h *Handlers) ListOffers(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.read") {
+		return
+	}
+	applicationID, ok := pathID(w, r, "applicationId", ids.Application)
+	if !ok {
+		return
+	}
+	items, err := h.service.ListOffers(r.Context(), applicationID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
 type createOfferRequest struct {
 	Compensation string `json:"compensation"`
 	Currency     string `json:"currency"`
@@ -432,6 +454,23 @@ func (h *Handlers) CreateOffer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.WriteJSON(w, http.StatusCreated, view)
+}
+
+// SubmitOffer submits a draft through Workflow for approval.
+func (h *Handlers) SubmitOffer(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "recruitment.candidate.write") {
+		return
+	}
+	offerID, ok := pathID(w, r, "offerId", ids.Offer)
+	if !ok {
+		return
+	}
+	view, err := h.service.SubmitOffer(r.Context(), offerID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.WriteJSON(w, http.StatusOK, view)
 }
 
 // IssueOffer handles
@@ -493,6 +532,27 @@ func (h *Handlers) AttachCandidateDocument(w http.ResponseWriter, r *http.Reques
 	}
 	candidateID, ok := pathID(w, r, "candidateId", ids.Candidate)
 	if !ok {
+		return
+	}
+	mediaType, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	switch mediaType {
+	case documentparser.PDF, documentparser.DOCX, "text/plain":
+		content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 10<<20))
+		if err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				httpx.WriteError(w, r, apperr.PayloadTooLarge)
+			} else {
+				httpx.WriteError(w, r, apperr.BadRequest)
+			}
+			return
+		}
+		view, err := h.service.UploadPrivateResume(r.Context(), candidateID, mediaType, content)
+		if err != nil {
+			httpx.WriteError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusCreated, view)
 		return
 	}
 	body, ok := decodeBody[attachCandidateDocumentRequest](w, r)
@@ -636,10 +696,15 @@ func (h *Handlers) RecordResumeParse(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, apperr.BadRequest.WithDetail("candidateDocumentId 格式不正确。"))
 		return
 	}
-	view, err := h.service.RecordResumeParse(r.Context(), RecordResumeParseInput{
-		CandidateDocumentID: documentID, ParserVersion: body.ParserVersion, ModelCode: body.ModelCode,
-		ParsedData: body.ParsedData, Evidence: body.Evidence, Confidence: body.Confidence,
-	})
+	var view ResumeParseView
+	if body.ParserVersion == "" && body.ModelCode == "" && body.ParsedData == "" && body.Evidence == "" && body.Confidence == nil {
+		view, err = h.service.ExtractPrivateResume(r.Context(), documentID)
+	} else {
+		view, err = h.service.RecordResumeParse(r.Context(), RecordResumeParseInput{
+			CandidateDocumentID: documentID, ParserVersion: body.ParserVersion, ModelCode: body.ModelCode,
+			ParsedData: body.ParsedData, Evidence: body.Evidence, Confidence: body.Confidence,
+		})
+	}
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return
@@ -693,7 +758,7 @@ type renewEmploymentDocumentRequest struct {
 // RenewEmploymentDocument handles
 // POST /v1/tenants/{tenantId}/employment-documents/{documentId}/actions/renew.
 func (h *Handlers) RenewEmploymentDocument(w http.ResponseWriter, r *http.Request) {
-	if !h.require(w, r, "recruitment.candidate.write") {
+	if !h.require(w, r, string(permission.EmployeeContractWrite)) {
 		return
 	}
 	documentID, ok := pathID(w, r, "documentId", ids.EmploymentDocument)

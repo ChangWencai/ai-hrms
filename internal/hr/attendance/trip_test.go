@@ -114,7 +114,7 @@ func TestBusinessTripWorkflowApprovalUpdatesStatus(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 	envelope := workflowEnvelope(t, mustDecodeID(t, ids.BusinessTrip, view.ApplicationID), SubjectBusinessTripApplication, "completed")
-	if err := environment.service.applyWorkflowEvent(environment.ctx, envelope, "completed"); err != nil {
+	if err := environment.deliverWorkflowEvent(envelope); err != nil {
 		t.Fatalf("apply completed: %v", err)
 	}
 	approved, err := environment.service.GetBusinessTrip(environment.ctx, mustDecodeID(t, ids.BusinessTrip, view.ApplicationID))

@@ -268,7 +268,7 @@
         ],
         "summary": "创建外部集成订阅",
         "operationId": "createWebhookSubscription",
-        "description": "订阅指定事件类型，平台在事件发布后向回调地址投递，可用密钥对请求体做 HMAC-SHA256 签名。",
+        "description": "订阅指定事件类型，平台向已批准的 HTTPS 来源投递，对请求体做 HMAC-SHA256 签名。",
         "x-doc-source": "PRD P2 外部系统集成",
         "x-audited": true,
         "parameters": [
@@ -292,7 +292,8 @@
                 "required": [
                   "name",
                   "targetUrl",
-                  "eventTypes"
+                  "eventTypes",
+                  "secret"
                 ],
                 "properties": {
                   "name": {
@@ -300,11 +301,11 @@
                   },
                   "targetUrl": {
                     "type": "string",
-                    "description": "必须是 http(s) 完整地址"
+                    "description": "必须是已批准 HTTPS 来源的完整地址"
                   },
                   "secret": {
                     "type": "string",
-                    "description": "选填，用于生成 X-Webhook-Signature"
+                    "description": "用于生成 X-Webhook-Signature"
                   },
                   "eventTypes": {
                     "type": "array",
@@ -731,6 +732,10 @@
                   "seatQuota": {
                     "type": "integer"
                   },
+                  "aiRunsPerMonth": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
                   "aiTokenQuota": {
                     "type": "integer",
                     "format": "int64"
@@ -827,6 +832,10 @@
                   "seatQuota": {
                     "type": "integer"
                   },
+                  "aiRunsPerMonth": {
+                    "type": "integer",
+                    "format": "int64"
+                  },
                   "aiTokenQuota": {
                     "type": "integer",
                     "format": "int64"
@@ -916,13 +925,6 @@
                   },
                   "endsOn": {
                     "type": "string"
-                  },
-                  "seatCount": {
-                    "type": "integer"
-                  },
-                  "aiTokenQuota": {
-                    "type": "integer",
-                    "format": "int64"
                   },
                   "renewalMode": {
                     "type": "string",
@@ -3678,6 +3680,83 @@
       }
     },
     "/v1/tenants/{tenantId}/applications/{applicationId}/offers": {
+      "get": {
+        "tags": [
+          "recruitment"
+        ],
+        "summary": "查询申请的 Offer",
+        "description": "需要 recruitment.candidate.read。返回最多 50 条 Offer，先返回最新记录；不包含薪资或附件引用。",
+        "operationId": "listApplicationOffers",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由表与 §3.4 正文",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "applicationId",
+            "in": "path",
+            "required": true,
+            "description": "申请标识",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Offer 列表；存在申请但没有 Offer 时 items 为空数组。",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "items"
+                  ],
+                  "properties": {
+                    "items": {
+                      "type": "array",
+                      "maxItems": 50,
+                      "items": {
+                        "$ref": "#/components/schemas/RecruitmentOffer"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      },
       "post": {
         "tags": [
           "recruitment"
@@ -3724,6 +3803,13 @@
         "responses": {
           "201": {
             "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentOffer"
+                }
+              }
+            },
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/XRequestId"
@@ -4162,6 +4248,48 @@
             "$ref": "#/components/parameters/Traceparent"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "fileObjectId"
+                ],
+                "properties": {
+                  "fileObjectId": {
+                    "type": "string"
+                  },
+                  "documentType": {
+                    "type": "string"
+                  },
+                  "pageCount": {
+                    "type": "integer"
+                  }
+                }
+              }
+            },
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "text/plain": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "已创建"
@@ -4180,6 +4308,9 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "413": {
+            "description": "上传内容超过 10 MiB"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4486,6 +4617,40 @@
             "$ref": "#/components/parameters/Traceparent"
           }
         ],
+        "description": "只传 candidateDocumentId 时由系统解析私有简历原件；保留旧版显式人工导入方式。成功结果包含字段与来源证据，不会更新候选人档案。",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "candidateDocumentId"
+                ],
+                "properties": {
+                  "candidateDocumentId": {
+                    "type": "string"
+                  },
+                  "parserVersion": {
+                    "type": "string"
+                  },
+                  "modelCode": {
+                    "type": "string"
+                  },
+                  "parsedData": {
+                    "type": "string"
+                  },
+                  "evidence": {
+                    "type": "string"
+                  },
+                  "confidence": {
+                    "type": "number"
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "201": {
             "description": "已创建"
@@ -4498,6 +4663,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -9729,6 +9897,98 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/offboarding-cases/{caseId}/checklist": {
+      "patch": {
+        "tags": [
+          "offboarding"
+        ],
+        "summary": "更新审批通过的离职交接清单",
+        "operationId": "updateOffboardingChecklist",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "caseId",
+            "in": "path",
+            "required": true,
+            "description": "办理标识",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OffboardingChecklistPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "清单已更新",
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              },
+              "ETag": {
+                "$ref": "#/components/headers/ETag"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OffboardingCase"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/offboarding-cases/{caseId}/actions/submit": {
       "post": {
         "tags": [
@@ -9801,13 +10061,14 @@
         }
       }
     },
-    "/v1/tenants/{tenantId}/offers/{offerId}/actions/issue": {
+    "/v1/tenants/{tenantId}/offers/{offerId}/actions/submit": {
       "post": {
         "tags": [
           "recruitment"
         ],
-        "summary": "发放发放",
-        "operationId": "postOffersActionsIssue",
+        "summary": "提交 Offer 审批",
+        "operationId": "postOffersActionsSubmit",
+        "description": "提交草稿并关联 Workflow；重复提交返回当前 Offer，不创建新的审批实例。需要 recruitment.candidate.write。",
         "x-doc-source": "API_DESIGN.md §3.1 资源路由表与 §3.3/§3.4 正文",
         "x-audited": true,
         "parameters": [
@@ -9837,6 +10098,13 @@
         "responses": {
           "200": {
             "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentOffer"
+                }
+              }
+            },
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/XRequestId"
@@ -9857,6 +10125,86 @@
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "$ref": "#/components/responses/ServiceUnavailable"
+          }
+        }
+      }
+    },
+    "/v1/tenants/{tenantId}/offers/{offerId}/actions/issue": {
+      "post": {
+        "tags": [
+          "recruitment"
+        ],
+        "summary": "发放审批通过的 Offer",
+        "operationId": "postOffersActionsIssue",
+        "description": "仅已审批通过的 Offer 可以首次发放；重复发放已发放的 Offer 返回当前记录。",
+        "x-doc-source": "API_DESIGN.md §3.1 资源路由表与 §3.3/§3.4 正文",
+        "x-audited": true,
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantId"
+          },
+          {
+            "name": "offerId",
+            "in": "path",
+            "required": true,
+            "description": "Offer标识",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          {
+            "$ref": "#/components/parameters/XRequestId"
+          },
+          {
+            "$ref": "#/components/parameters/Traceparent"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentOffer"
+                }
+              }
+            },
+            "headers": {
+              "X-Request-ID": {
+                "$ref": "#/components/headers/XRequestId"
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
@@ -9903,6 +10251,13 @@
         "responses": {
           "200": {
             "description": "成功",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecruitmentOffer"
+                }
+              }
+            },
             "headers": {
               "X-Request-ID": {
                 "$ref": "#/components/headers/XRequestId"
@@ -10464,6 +10819,9 @@
           "403": {
             "$ref": "#/components/responses/Forbidden"
           },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
           },
@@ -10522,6 +10880,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -11016,7 +11377,7 @@
         }
       }
     },
-    "/v1/tenants/{tenantId}/payroll/payslips/{id}": {
+    "/v1/tenants/{tenantId}/payroll/payslips/{payslipId}": {
       "get": {
         "tags": [
           "payroll"
@@ -11024,66 +11385,6 @@
         "summary": "查询本人工资单",
         "operationId": "getPayslip",
         "x-doc-source": "API_DESIGN.md §3.1 资源路由总表",
-        "x-audited": true,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/TenantId"
-          },
-          {
-            "name": "id",
-            "in": "path",
-            "required": true,
-            "description": "资源标识",
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          {
-            "$ref": "#/components/parameters/XRequestId"
-          },
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/XRequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
-          }
-        }
-      }
-    },
-    "/v1/tenants/{tenantId}/payroll/payslips/{payslipId}": {
-      "get": {
-        "tags": [
-          "payroll"
-        ],
-        "summary": "查询工资单",
-        "operationId": "getPayrollPayslips2",
-        "x-doc-source": "API_DESIGN.md §3.1 资源路由表",
         "x-audited": true,
         "parameters": [
           {
@@ -15155,7 +15456,7 @@
         }
       }
     },
-    "/v1/tenants/{tenantId}/workflows/tasks/{id}/actions/act": {
+    "/v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act": {
       "post": {
         "tags": [
           "workflow"
@@ -15169,10 +15470,10 @@
             "$ref": "#/components/parameters/TenantId"
           },
           {
-            "name": "id",
+            "name": "taskId",
             "in": "path",
             "required": true,
-            "description": "资源标识",
+            "description": "审批任务标识",
             "schema": {
               "type": "string",
               "minLength": 1
@@ -15230,72 +15531,6 @@
                 "$ref": "#/components/schemas/WorkflowTaskActionRequest"
               }
             }
-          }
-        }
-      }
-    },
-    "/v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act": {
-      "post": {
-        "tags": [
-          "workflow"
-        ],
-        "summary": "处理处理审批",
-        "operationId": "postWorkflowsTasksActionsAct",
-        "x-doc-source": "API_DESIGN.md §3.1 资源路由表与 §3.3/§3.4 正文",
-        "x-audited": true,
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/TenantId"
-          },
-          {
-            "name": "taskId",
-            "in": "path",
-            "required": true,
-            "description": "taskId标识",
-            "schema": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          {
-            "$ref": "#/components/parameters/XRequestId"
-          },
-          {
-            "$ref": "#/components/parameters/Traceparent"
-          },
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "成功",
-            "headers": {
-              "X-Request-ID": {
-                "$ref": "#/components/headers/XRequestId"
-              }
-            }
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
-          },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "503": {
-            "$ref": "#/components/responses/ServiceUnavailable"
           }
         }
       }
@@ -16053,6 +16288,78 @@
       }
     },
     "schemas": {
+      "RecruitmentOffer": {
+        "type": "object",
+        "required": [
+          "offerId",
+          "offerNo",
+          "applicationId",
+          "status",
+          "currency",
+          "allowedActions",
+          "createdAt"
+        ],
+        "properties": {
+          "offerId": {
+            "type": "string",
+            "pattern": "^offer_[0-9a-z]+$"
+          },
+          "offerNo": {
+            "type": "string"
+          },
+          "workflowInstanceId": {
+            "type": "string",
+            "pattern": "^wf_[0-9a-z]+$"
+          },
+          "applicationId": {
+            "type": "string",
+            "pattern": "^app_[0-9a-z]+$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "pending_approval",
+              "approved",
+              "rejected",
+              "cancelled",
+              "issued",
+              "accepted",
+              "declined"
+            ]
+          },
+          "currency": {
+            "type": "string"
+          },
+          "issuedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "respondedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "allowedActions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "submit",
+                "issue",
+                "respond"
+              ]
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "ProblemDetail": {
         "type": "object",
         "additionalProperties": false,
@@ -18603,6 +18910,29 @@
             "description": "受限原因说明"
           }
         }
+      },
+      "OffboardingChecklistPatchRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "handover",
+              "assets_return",
+              "account_disable"
+            ],
+            "description": "离职清单项目代码"
+          },
+          "done": {
+            "type": "boolean",
+            "description": "是否已完成"
+          }
+        },
+        "required": [
+          "code",
+          "done"
+        ]
       },
       "OffboardingCase": {
         "type": "object",

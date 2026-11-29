@@ -13,6 +13,16 @@ import type {
   SessionUser,
   SwitchTenantResponse,
 } from '@/api/types'
+import {
+  exceedsRegistrationPasswordLimit,
+  isRegistrationOwnerName,
+  isRegistrationPhone,
+  isRegistrationTenantName,
+  meetsRegistrationPasswordPolicy,
+  MOCK_PHONE_VERIFICATION_CODE,
+  normalizeRegistrationPhone,
+  registrationMessages,
+} from '@/api/registrationValidation'
 import { createEntityId } from '@/utils/id'
 import { getMockDb, LEAVE_TYPES } from './db'
 import type { MockDb, MockMembership, MockSession, MockUser, TenantDataset } from './db'
@@ -246,7 +256,7 @@ function authPayload(db: MockDb, session: MockSession): AuthSession {
   }
 }
 
-function createSession(db: MockDb, user: MockUser, activeTenantId: string | null, platform: boolean): MockSession {
+export function createSession(db: MockDb, user: MockUser, activeTenantId: string | null, platform: boolean): MockSession {
   const session: MockSession = {
     token: 'tok_' + createEntityId('sess'),
     refreshToken: 'ref_' + createEntityId('ref'),
@@ -259,9 +269,64 @@ function createSession(db: MockDb, user: MockUser, activeTenantId: string | null
   return session
 }
 
+const verificationTtlMs = 10 * 60 * 1000
+const maxVerificationAttempts = 5
+const verificationByDb = new WeakMap<MockDb, Map<string, { expiresAt: number; attempts: number }>>()
+const verificationSendWindow = new WeakMap<MockDb, { expiresAt: number; sends: number }>()
+
+function registrationFieldError(field: string, code: string, message: string): never {
+  throw new MockProblem(422, 'VALIDATION_FAILED', '请检查标记的字段后重试。', {
+    errors: [{ field, code, message }],
+  })
+}
+
+function registrationPhone(value: unknown): string {
+  if (typeof value !== 'string' || !isRegistrationPhone(value)) {
+    registrationFieldError('phone', 'INVALID_PHONE', registrationMessages.phone)
+  }
+  return normalizeRegistrationPhone(value)
+}
+
+define('POST', '/v1/session/phone-verifications', (ctx) => {
+  // Go limits anonymous requests by source IP. The in-process mock has one source.
+  const now = Date.now()
+  let window = verificationSendWindow.get(ctx.db)
+  if (!window || now >= window.expiresAt) {
+    window = { expiresAt: now + 60_000, sends: 0 }
+    verificationSendWindow.set(ctx.db, window)
+  }
+  if (++window.sends > 5) {
+    throw new MockProblem(429, 'RATE_LIMITED', '请求过于频繁，请稍后重试。')
+  }
+  const body = bodyOf<{ phone?: string; purpose?: string }>(ctx)
+  const phone = registrationPhone(body.phone)
+  const purpose = body.purpose || 'tenant_registration'
+  const codes = verificationByDb.get(ctx.db) ?? new Map()
+  codes.set(`${purpose}:${phone}`, { expiresAt: Date.now() + verificationTtlMs, attempts: 0 })
+  verificationByDb.set(ctx.db, codes)
+  return ok({ status: 'queued' }, 202)
+})
+
+export function consumePhoneVerification(db: MockDb, phone: string, value: string | undefined, purpose: 'tenant_registration' | 'user_registration'): void {
+  const code = value?.trim()
+  if (!code) registrationFieldError('verificationCode', 'REQUIRED', '请输入验证码。')
+  const codes = verificationByDb.get(db)
+  const key = `${purpose}:${phone}`
+  const issued = codes?.get(key)
+  if (issued && codes) {
+    const expired = Date.now() >= issued.expiresAt
+    if (!expired && code === MOCK_PHONE_VERIFICATION_CODE) {
+      codes.delete(key)
+      return
+    }
+    if (expired || ++issued.attempts >= maxVerificationAttempts) codes.delete(key)
+  }
+  registrationFieldError('verificationCode', 'INVALID_CODE', '验证码不正确或已过期。')
+}
+
 define('POST', '/v1/session/login', (ctx) => {
   const body = bodyOf<{ phone?: string; password?: string }>(ctx)
-  const phone = requireString(body.phone, 'phone')
+  const phone = normalizeRegistrationPhone(requireString(body.phone, 'phone'))
   const password = requireString(body.password, 'password')
   const user = ctx.db.users.find((item) => item.phone === phone)
   if (!user || user.password !== password) {
@@ -271,10 +336,7 @@ define('POST', '/v1/session/login', (ctx) => {
     return ok(authPayload(ctx.db, createSession(ctx.db, user, null, true)))
   }
   const first = user.memberships.find((item) => item.status === 'active') ?? null
-  if (!first) {
-    throw new MockProblem(403, 'PERMISSION_DENIED', '当前账号没有有效企业成员关系，请先接受邀请。')
-  }
-  return ok(authPayload(ctx.db, createSession(ctx.db, user, first.tenantId, false)))
+  return ok(authPayload(ctx.db, createSession(ctx.db, user, first?.tenantId ?? null, false)))
 })
 
 define('GET', '/v1/session', (ctx) => {
@@ -326,11 +388,26 @@ define('POST', '/v1/tenant-registrations', (ctx) => {
     password?: string
     verificationCode?: string
   }>(ctx)
-  const tenantName = requireString(body.tenantName, 'tenantName')
-  const ownerName = requireString(body.ownerName, 'ownerName')
-  const phone = requireString(body.phone, 'phone')
-  const password = requireString(body.password, 'password')
-  requireString(body.verificationCode, 'verificationCode')
+  const tenantName = body.tenantName?.trim() ?? ''
+  const ownerName = body.ownerName?.trim() ?? ''
+  const password = body.password ?? ''
+  if (!isRegistrationTenantName(tenantName)) {
+    registrationFieldError('tenantName', 'LENGTH', registrationMessages.tenantName)
+  }
+  if (!isRegistrationOwnerName(ownerName)) {
+    registrationFieldError('ownerName', 'LENGTH', registrationMessages.ownerName)
+  }
+  const phone = registrationPhone(body.phone)
+  if (!meetsRegistrationPasswordPolicy(password)) {
+    registrationFieldError('password', 'WEAK_PASSWORD', registrationMessages.password)
+  }
+  consumePhoneVerification(ctx.db, phone, body.verificationCode, 'tenant_registration')
+  if (ctx.db.users.some((item) => item.phone === phone)) {
+    throw new MockProblem(409, 'PHONE_ALREADY_REGISTERED', '该手机号已注册，请直接登录。')
+  }
+  if (exceedsRegistrationPasswordLimit(password)) {
+    throw new MockProblem(503, 'DEPENDENCY_UNAVAILABLE', '依赖服务暂时不可用，请稍后重试。')
+  }
 
   const template = ctx.db.users.find((item) => item.userId === 'user_hr')
   const capsTemplate = template?.memberships[0]
@@ -350,22 +427,17 @@ define('POST', '/v1/tenant-registrations', (ctx) => {
   }
   ctx.db.datasets.set(tenantId, createEmptyDataset(tenantId, tenantName, ownerName, membershipId))
 
-  let user = ctx.db.users.find((item) => item.phone === phone)
-  if (user) {
-    user.memberships.push(ownerMembership)
-  } else {
-    user = {
-      userId: 'user_' + createEntityId('u').slice(-8),
-      phone,
-      password,
-      displayName: ownerName,
-      email: phone + '@example.com',
-      isPlatformAdmin: false,
-      platformCapabilities: [],
-      memberships: [ownerMembership],
-    }
-    ctx.db.users.push(user)
+  const user: MockUser = {
+    userId: 'user_' + createEntityId('u').slice(-8),
+    phone,
+    password,
+    displayName: ownerName,
+    email: phone + '@example.com',
+    isPlatformAdmin: false,
+    platformCapabilities: [],
+    memberships: [ownerMembership],
   }
+  ctx.db.users.push(user)
   return created(authPayload(ctx.db, createSession(ctx.db, user, tenantId, false)))
 })
 

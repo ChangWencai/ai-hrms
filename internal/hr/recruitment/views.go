@@ -10,14 +10,23 @@ import (
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/idempotency"
+	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
+	"example.com/aihr/hrms/internal/workflow"
 	"gorm.io/gorm"
 )
 
-// HireSink creates onboarding records for an accepted offer.
+// HireSink is the employee service also used to check employment document references.
 type HireSink interface {
 	CreateOnboardingFromHire(ctx context.Context, input employee.HireOnboardingInput) (employee.HireOnboardingResult, error)
+}
+
+// HireProvisioner owns the employee-side transaction. It must persist the
+// SourceRef with the draft records and return the original result on replay.
+// The source reference is a candidate ID scoped to the explicit tenant.
+type HireProvisioner interface {
+	ProvisionOnboardingFromHire(ctx context.Context, tenantID, recordedByMembershipID uint64, input employee.HireOnboardingInput) (employee.HireOnboardingResult, error)
 }
 
 // Identity validates membership references used by requisitions.
@@ -40,6 +49,7 @@ type Options struct {
 	Identity    Identity
 	Org         OrgDirectory
 	Hire        HireSink
+	Workflow    *workflow.Service
 	Idempotency *idempotency.Store
 	Files       FileObjectDirectory
 	Log         *slog.Logger
@@ -53,6 +63,9 @@ type Service struct {
 	identity    Identity
 	org         OrgDirectory
 	hire        HireSink
+	provisioner HireProvisioner
+	workflow    *workflow.Service
+	outbox      *outbox.Writer
 	idempotency *idempotency.Store
 	files       FileObjectDirectory
 	log         *slog.Logger
@@ -71,7 +84,12 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, identity: options.Identity, org: options.Org, hire: options.Hire, idempotency: options.Idempotency, log: logger, now: time.Now}, nil
+	writer, err := outbox.NewWriter(options.Store.NewID)
+	if err != nil {
+		return nil, err
+	}
+	provisioner, _ := options.Hire.(HireProvisioner)
+	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, identity: options.Identity, org: options.Org, hire: options.Hire, provisioner: provisioner, workflow: options.Workflow, outbox: writer, idempotency: options.Idempotency, files: options.Files, log: logger, now: time.Now}, nil
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {
@@ -167,15 +185,16 @@ type FeedbackView struct {
 
 // OfferView is the API projection of an offer.
 type OfferView struct {
-	OfferID        string     `json:"offerId"`
-	OfferNo        string     `json:"offerNo"`
-	ApplicationID  string     `json:"applicationId"`
-	Status         string     `json:"status"`
-	Compensation   *string    `json:"compensation,omitempty"`
-	Currency       string     `json:"currency"`
-	IssuedAt       *time.Time `json:"issuedAt,omitempty"`
-	ExpiresAt      *time.Time `json:"expiresAt,omitempty"`
-	RespondedAt    *time.Time `json:"respondedAt,omitempty"`
-	AllowedActions []string   `json:"allowedActions"`
-	CreatedAt      time.Time  `json:"createdAt"`
+	OfferID            string     `json:"offerId"`
+	OfferNo            string     `json:"offerNo"`
+	WorkflowInstanceID string     `json:"workflowInstanceId,omitempty"`
+	ApplicationID      string     `json:"applicationId"`
+	Status             string     `json:"status"`
+	Compensation       *string    `json:"compensation,omitempty"`
+	Currency           string     `json:"currency"`
+	IssuedAt           *time.Time `json:"issuedAt,omitempty"`
+	ExpiresAt          *time.Time `json:"expiresAt,omitempty"`
+	RespondedAt        *time.Time `json:"respondedAt,omitempty"`
+	AllowedActions     []string   `json:"allowedActions"`
+	CreatedAt          time.Time  `json:"createdAt"`
 }

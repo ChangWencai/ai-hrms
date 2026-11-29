@@ -8,7 +8,7 @@ Prerequisites: 网关运行中,且日志可读(HR_SMOKE_LOG 指向输出开发�
     set -a; . ./.env; set +a; HR_SMOKE_LOG=/tmp/api.log python3 scripts/smoke/ess_flow.py
 """
 import json, os, re, sys, time, urllib.request, urllib.error
-BASE='http://127.0.0.1:18080'; DEV=os.environ['HR_DEV_VERIFICATION_CODE']; LOG=os.environ.get('HR_SMOKE_LOG','/tmp/api-dedup2.log')
+BASE=os.environ.get('HR_SMOKE_BASE_URL','http://127.0.0.1:18080'); DEV=os.environ['HR_DEV_VERIFICATION_CODE']; LOG=os.environ.get('HR_SMOKE_LOG','/tmp/api-dedup2.log')
 def call(m,p,b=None,t=None):
     d=json.dumps(b).encode() if b is not None else None
     r=urllib.request.Request(BASE+p,data=d,method=m)

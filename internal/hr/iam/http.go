@@ -3,6 +3,7 @@ package iam
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/guard"
 	"example.com/aihr/hrms/internal/platform/httpx"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/permission"
 	"example.com/aihr/hrms/internal/platform/tenant"
 	"example.com/aihr/hrms/internal/platform/types"
 )
@@ -154,13 +156,20 @@ func (h *Handlers) Logout(w http.ResponseWriter, r *http.Request) {
 
 // ---------------------------------------------------------------- authenticated
 
-// Session handles GET /v1/session for both tenant and user-scoped tokens. The
-// route only authenticates the token, so a tenant-bound token is verified again
-// against the live membership before the tenant view is returned.
+// Session handles GET /v1/session and rechecks the token's live membership or platform role.
 func (h *Handlers) Session(w http.ResponseWriter, r *http.Request) {
 	principal, ok := guard.PrincipalFrom(r.Context())
-	if !ok || principal.UserID == 0 || principal.Platform {
+	if !ok || principal.UserID == 0 {
 		httpx.WriteError(w, r, apperr.AuthenticationRequired)
+		return
+	}
+	if principal.Platform {
+		response, err := h.service.SessionForPlatform(r.Context(), principal.UserID)
+		if err != nil {
+			httpx.WriteError(w, r, err)
+			return
+		}
+		httpx.WriteJSON(w, http.StatusOK, response)
 		return
 	}
 	if principal.MembershipID != 0 && principal.TenantID != 0 {
@@ -708,6 +717,9 @@ func (h *Handlers) ListAuditEvents(w http.ResponseWriter, r *http.Request) {
 
 // ListPlatformTenants handles GET /v1/platform/tenants.
 func (h *Handlers) ListPlatformTenants(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePlatformCapability(w, r, permission.PlatformTenantRead) {
+		return
+	}
 	pageSize, cursor, err := httpx.PageParams(r)
 	if err != nil {
 		httpx.WriteError(w, r, err)
@@ -727,6 +739,9 @@ func (h *Handlers) ListPlatformTenants(w http.ResponseWriter, r *http.Request) {
 
 // GetPlatformTenant handles GET /v1/platform/tenants/{tenantId}.
 func (h *Handlers) GetPlatformTenant(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePlatformCapability(w, r, permission.PlatformTenantRead) {
+		return
+	}
 	tenantID, ok := pathID(w, r, "tenantId", ids.Tenant)
 	if !ok {
 		return
@@ -741,6 +756,9 @@ func (h *Handlers) GetPlatformTenant(w http.ResponseWriter, r *http.Request) {
 
 // GetPlatformTenantUsage handles GET /v1/platform/tenants/{tenantId}/usage.
 func (h *Handlers) GetPlatformTenantUsage(w http.ResponseWriter, r *http.Request) {
+	if !h.requirePlatformCapability(w, r, permission.PlatformUsageRead) {
+		return
+	}
 	tenantID, ok := pathID(w, r, "tenantId", ids.Tenant)
 	if !ok {
 		return
@@ -751,6 +769,24 @@ func (h *Handlers) GetPlatformTenantUsage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+func (h *Handlers) requirePlatformCapability(w http.ResponseWriter, r *http.Request, code permission.Code) bool {
+	principal, ok := guard.PrincipalFrom(r.Context())
+	if !ok || !principal.Platform {
+		httpx.WriteError(w, r, apperr.PermissionDenied)
+		return false
+	}
+	codes, _, err := h.service.store.PlatformCapabilities(r.Context(), principal.UserID)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return false
+	}
+	if !slices.Contains(codes, string(code)) {
+		httpx.WriteError(w, r, apperr.PermissionDenied)
+		return false
+	}
+	return true
 }
 
 func jsonMarshal(value any) (types.JSON, error) {

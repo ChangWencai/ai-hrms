@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, shallowRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as knowledgeApi from '@/api/knowledge'
@@ -25,12 +25,10 @@ const uploadVisible = ref(false)
 const aclVisible = ref(false)
 const aclTarget = ref<KnowledgeDocument | null>(null)
 const saving = ref(false)
+const selectedFile = shallowRef<File | null>(null)
 const uploadForm = ref({
   title: '',
-  fileName: '',
-  fileSize: 0,
-  mimeType: 'application/pdf',
-  visibility: 'all_members' as 'all_members' | 'department' | 'roles',
+  visibility: 'tenant' as 'tenant' | 'restricted',
   effectiveFrom: new Date().toISOString().slice(0, 10),
 })
 const aclForm = ref({ subjectType: 'members' as 'members' | 'roles' | 'departments', subjectIdsText: '' })
@@ -71,38 +69,31 @@ function pickFile(event: Event): void {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  uploadForm.value.fileName = file.name
-  uploadForm.value.fileSize = file.size
-  uploadForm.value.mimeType = file.type || 'application/octet-stream'
+  selectedFile.value = file
   if (!uploadForm.value.title) uploadForm.value.title = file.name.replace(/\.[^.]+$/, '')
   input.value = ''
 }
 
 async function submitUpload(): Promise<void> {
-  if (!uploadForm.value.title || !uploadForm.value.fileName) {
-    ElMessage.warning('请选择文件并填写标题')
+  if (saving.value) return
+  const file = selectedFile.value
+  if (!uploadForm.value.title.trim() || !file || !selectedBaseId.value) {
+    ElMessage.warning('请选择知识库和文件，并填写标题')
     return
   }
   saving.value = true
+  localError.value = null
   try {
-    const receipt = await knowledgeApi.uploadDocument(tenantId.value, {
+    const document = await knowledgeApi.uploadKnowledgeFile(tenantId.value, {
       knowledgeBaseId: selectedBaseId.value,
-      title: uploadForm.value.title,
-      fileName: uploadForm.value.fileName,
-      fileSize: uploadForm.value.fileSize,
-      mimeType: uploadForm.value.mimeType,
+      title: uploadForm.value.title.trim(),
       visibility: uploadForm.value.visibility,
-      effectiveFrom: uploadForm.value.effectiveFrom,
-    })
-    // 同一回执中的 documentId 与 fileObjectId 完成直传闭环
-    await knowledgeApi.finalizeDocument(tenantId.value, receipt.documentId, {
-      contentSha256: 'mock-sha256-' + uploadForm.value.fileSize,
-      mimeType: uploadForm.value.mimeType,
-      size: uploadForm.value.fileSize,
-    })
-    ElMessage.success('已上传并进入解析队列')
+      effectiveFrom: uploadForm.value.effectiveFrom || '',
+    }, file)
+    ElMessage.success(document.status === 'ready' ? '已上传并完成索引' : '已上传并进入解析队列')
     uploadVisible.value = false
-    uploadForm.value = { ...uploadForm.value, title: '', fileName: '', fileSize: 0 }
+    selectedFile.value = null
+    uploadForm.value.title = ''
     await load()
   } catch (caught) {
     localError.value = toApiError(caught)
@@ -126,6 +117,12 @@ function openAcl(document: KnowledgeDocument): void {
   aclTarget.value = document
   aclForm.value = { subjectType: 'members', subjectIdsText: '' }
   aclVisible.value = true
+}
+
+function canEditAcl(document: KnowledgeDocument): boolean {
+  return canManage.value && (document.visibility
+    ? document.visibility === 'restricted'
+    : document.aclSummary !== '全员可见')
 }
 
 async function saveAcl(): Promise<void> {
@@ -209,7 +206,7 @@ onMounted(async () => {
             <template #default="{ row }">
               <el-button text size="small" type="primary" @click="router.push({ name: 'knowledge-document', params: { tenantId, documentId: row.documentId } })">详情</el-button>
               <el-button v-if="canManage && row.status === 'failed'" text size="small" @click="retry(row)">重试</el-button>
-              <el-button v-if="canManage" text size="small" @click="openAcl(row)">权限</el-button>
+              <el-button v-if="canEditAcl(row)" text size="small" @click="openAcl(row)">权限</el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -218,39 +215,40 @@ onMounted(async () => {
       <CursorPager :has-more="list.hasMore.value" :loading="list.loading.value" :loaded="list.loaded.value" @more="list.loadMore" />
     </div>
 
-    <el-dialog v-model="uploadVisible" title="上传文档" width="560px">
-      <el-form label-position="top">
+    <el-dialog v-model="uploadVisible" title="上传文档" width="560px" :show-close="!saving"
+      :close-on-click-modal="!saving" :close-on-press-escape="!saving">
+      <el-form label-position="top" :disabled="saving">
         <el-form-item label="知识库">
           <el-select v-model="selectedBaseId" style="width: 100%">
             <el-option v-for="base in bases" :key="base.knowledgeBaseId" :label="base.name" :value="base.knowledgeBaseId" />
           </el-select>
         </el-form-item>
         <el-form-item label="文件">
-          <input type="file" accept=".pdf,.docx,.xlsx,.txt,.md" @change="pickFile" />
-          <p v-if="uploadForm.fileName" class="muted small">
-            {{ uploadForm.fileName }} · {{ formatFileSize(uploadForm.fileSize) }}
+          <input type="file" accept=".txt,.md,.markdown,.csv" :disabled="saving" @change="pickFile" />
+          <p v-if="selectedFile" class="muted small">
+            {{ selectedFile.name }} · {{ formatFileSize(selectedFile.size) }}
           </p>
         </el-form-item>
         <el-form-item label="文档标题"><el-input v-model="uploadForm.title" maxlength="60" /></el-form-item>
         <el-form-item label="可见范围">
           <el-select v-model="uploadForm.visibility" style="width: 100%">
-            <el-option label="全员可见" value="all_members" />
-            <el-option label="指定部门" value="department" />
-            <el-option label="指定角色" value="roles" />
+            <el-option label="全员可见" value="tenant" />
+            <el-option label="仅授权主体可见" value="restricted" />
           </el-select>
+          <p v-if="uploadForm.visibility === 'restricted'" class="muted small">上传后通过文档的「权限」操作添加授权。</p>
         </el-form-item>
         <el-form-item label="生效日期">
           <el-date-picker v-model="uploadForm.effectiveFrom" type="date" value-format="YYYY-MM-DD" style="width: 100%" />
         </el-form-item>
       </el-form>
-      <p class="muted small">上传使用短时直传地址，finalize 后进入隔离解析与索引；处理中就绪前不会被检索。</p>
+      <p class="muted small">支持 UTF-8 文本（TXT、Markdown、CSV）。索引完成后，文档才可被检索。</p>
       <template #footer>
-        <el-button @click="uploadVisible = false">取消</el-button>
+        <el-button :disabled="saving" @click="uploadVisible = false">取消</el-button>
         <el-button type="primary" :loading="saving" @click="submitUpload">上传并提交解析</el-button>
       </template>
     </el-dialog>
 
-    <el-dialog v-model="aclVisible" title="替换文档可见范围" width="520px">
+    <el-dialog v-model="aclVisible" title="替换文档授权" width="520px">
       <p v-if="aclTarget" class="muted small">{{ aclTarget.title }}</p>
       <el-form label-position="top">
         <el-form-item label="主体类型">
@@ -267,7 +265,7 @@ onMounted(async () => {
       <el-alert title="ACL 完整替换会立即提升权限版本，旧引用失效。" type="warning" :closable="false" show-icon />
       <template #footer>
         <el-button @click="aclVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveAcl">替换可见范围</el-button>
+        <el-button type="primary" :loading="saving" @click="saveAcl">替换授权</el-button>
       </template>
     </el-dialog>
   </div>

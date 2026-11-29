@@ -2,13 +2,13 @@ import type {
   Candidate,
   PayrollPeriod,
   PayrollRun,
-  PerformanceCycle,
   JobOffer,
   RecruitmentApplication,
   RecruitmentInterview,
   Requisition,
   TrainingCourse,
 } from '@/api/types'
+import './routes-performance'
 import { MockProblem } from './types'
 import type { MockContext } from './types'
 import type { TenantDataset } from './db'
@@ -229,48 +229,6 @@ define('GET', '/v1/tenants/:tenantId/payroll/payslips', (ctx) => {
 })
 
 /* ------------------------------ 绩效 ------------------------------ */
-
-define('GET', '/v1/tenants/:tenantId/performance/cycles', (ctx) => {
-  const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'performance.review.read')
-  return ok({ items: tenant.dataset.performanceCycles ?? [] })
-})
-
-define('POST', '/v1/tenants/:tenantId/performance/cycles', (ctx) => {
-  const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'performance.review.write')
-  const body = bodyOf<{ code?: string; name?: string; cycleType?: string; startsOn?: string; endsOn?: string }>(ctx)
-  const cycle: PerformanceCycle = {
-    cycleId: createEntityId('pcy'),
-    code: requireString(body.code, 'code'),
-    name: requireString(body.name, 'name'),
-    cycleType: body.cycleType ?? 'quarterly',
-    startsOn: requireString(body.startsOn, 'startsOn'),
-    endsOn: requireString(body.endsOn, 'endsOn'),
-    status: 'draft',
-    reviewCount: 0,
-    allowedActions: ['open'],
-    createdAt: nowIso(),
-  }
-  tenant.dataset.performanceCycles = [...(tenant.dataset.performanceCycles ?? []), cycle]
-  return created(cycle)
-})
-
-define('POST', '/v1/tenants/:tenantId/performance/cycles/:cycleId/actions/open', (ctx) => {
-  const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'performance.review.write')
-  const cycle = (tenant.dataset.performanceCycles ?? []).find((item) => item.cycleId === ctx.params.cycleId)
-  if (!cycle) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '绩效周期不存在。')
-  cycle.status = 'open'
-  cycle.allowedActions = []
-  return ok(cycle)
-})
-
-define('GET', '/v1/tenants/:tenantId/performance/reviews', (ctx) => {
-  const tenant = requireTenant(ctx)
-  requireCapability(tenant, 'performance.review.read')
-  return ok({ items: tenant.dataset.performanceReviews ?? [] })
-})
 
 /* ------------------------------ 培训 ------------------------------ */
 
@@ -544,11 +502,31 @@ define('POST', '/v1/tenants/:tenantId/applications/:applicationId/offers', (ctx)
     compensation: body.compensation,
     currency: body.currency ?? 'CNY',
     expiresAt: body.expiresAt,
-    allowedActions: ['issue'],
+    allowedActions: ['submit'],
     createdAt: nowIso(),
   }
   tenant.dataset.recruitmentOffers = [...(tenant.dataset.recruitmentOffers ?? []), offer]
   return created(offer)
+})
+
+define('GET', '/v1/tenants/:tenantId/applications/:applicationId/offers', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.read')
+  const offers = (tenant.dataset.recruitmentOffers ?? []).filter((item) => item.applicationId === ctx.params.applicationId)
+  return ok({ items: offers.map(({ compensation: _compensation, ...offer }) => offer) })
+})
+
+define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/submit', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'recruitment.candidate.write')
+  const offer = (tenant.dataset.recruitmentOffers ?? []).find((item) => item.offerId === ctx.params.offerId)
+  if (!offer) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', 'Offer 不存在。')
+  if (offer.workflowInstanceId) return ok(offer)
+  if (offer.status !== 'draft') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '只有草稿可以提交审批。')
+  offer.workflowInstanceId = createEntityId('wfi')
+  offer.status = 'pending_approval'
+  offer.allowedActions = []
+  return ok(offer)
 })
 
 define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/issue', (ctx) => {
@@ -556,6 +534,7 @@ define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/issue', (ctx) => {
   requireCapability(tenant, 'recruitment.candidate.write')
   const offer = (tenant.dataset.recruitmentOffers ?? []).find((item) => item.offerId === ctx.params.offerId)
   if (!offer) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', 'Offer 不存在。')
+  if (offer.status !== 'approved' && offer.status !== 'issued') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '只有审批通过的 Offer 可以发放。')
   offer.status = 'issued'
   offer.issuedAt = nowIso()
   offer.allowedActions = ['respond']
@@ -568,6 +547,7 @@ define('POST', '/v1/tenants/:tenantId/offers/:offerId/actions/respond', (ctx) =>
   const body = bodyOf<{ accepted?: boolean }>(ctx)
   const offer = (tenant.dataset.recruitmentOffers ?? []).find((item) => item.offerId === ctx.params.offerId)
   if (!offer) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', 'Offer 不存在。')
+  if (offer.status !== 'issued') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', 'Offer 尚未发放或已收到答复。')
   const accepted = body.accepted === true
   offer.status = accepted ? 'accepted' : 'declined'
   offer.respondedAt = nowIso()

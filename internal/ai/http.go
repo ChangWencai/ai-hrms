@@ -228,7 +228,7 @@ func (h *Handlers) DecideConfirmation(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view, err := h.service.DecideConfirmation(r.Context(), runID, requestID, body.Decision, body.ConfirmationToken)
+	view, err := h.service.decideConfirmation(r.Context(), runID, requestID, body.Decision, body.ConfirmationToken, body.ExpectedActionHash)
 	if err != nil {
 		httpx.WriteError(w, r, err)
 		return

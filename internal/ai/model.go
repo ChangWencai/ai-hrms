@@ -15,6 +15,7 @@ const (
 	RunQueued               = "queued"
 	RunRunning              = "running"
 	RunAwaitingConfirmation = "awaiting_confirmation"
+	RunAwaitingApproval     = "awaiting_approval"
 	RunSucceeded            = "succeeded"
 	RunRejected             = "rejected"
 	RunFailed               = "failed"
@@ -140,25 +141,27 @@ func (Message) TableName() string { return "ai_messages" }
 
 // Run is one asynchronous agent execution.
 type Run struct {
-	TenantID                uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_ai_agent_run_idempotency,priority:1"`
-	ID                      uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
-	ConversationID          uint64     `gorm:"column:conversation_id;not null"`
-	AgentVersionID          uint64     `gorm:"column:agent_version_id;not null"`
-	InitiatingMembershipID  uint64     `gorm:"column:initiating_membership_id;not null"`
-	TaskType                string     `gorm:"column:task_type;size:64;not null"`
-	IdempotencyKey          string     `gorm:"column:idempotency_key;size:128;not null;uniqueIndex:uq_ai_agent_run_idempotency,priority:2"`
-	ConfigurationHash       []byte     `gorm:"column:configuration_hash;type:binary(32);not null"`
-	Status                  string     `gorm:"column:status;size:24;not null;default:queued"`
-	InputSnapshotCiphertext []byte     `gorm:"column:input_snapshot_ciphertext;type:mediumblob"`
-	ResultSummaryCiphertext []byte     `gorm:"column:result_summary_ciphertext;type:mediumblob"`
-	RetryCount              uint16     `gorm:"column:retry_count;not null;default:0"`
-	MaxRetries              uint16     `gorm:"column:max_retries;not null;default:3"`
-	DeadlineAt              *time.Time `gorm:"column:deadline_at"`
-	StartedAt               *time.Time `gorm:"column:started_at"`
-	CompletedAt             *time.Time `gorm:"column:completed_at"`
-	ErrorCode               *string    `gorm:"column:error_code;size:64"`
-	CreatedAt               time.Time  `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt               time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+	TenantID                  uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_ai_agent_run_idempotency,priority:1"`
+	ID                        uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	ConversationID            uint64     `gorm:"column:conversation_id;not null"`
+	AgentVersionID            uint64     `gorm:"column:agent_version_id;not null"`
+	InitiatingMembershipID    uint64     `gorm:"column:initiating_membership_id;not null"`
+	TaskType                  string     `gorm:"column:task_type;size:64;not null"`
+	IdempotencyKey            string     `gorm:"column:idempotency_key;size:128;not null;uniqueIndex:uq_ai_agent_run_idempotency,priority:2"`
+	ConfigurationHash         []byte     `gorm:"column:configuration_hash;type:binary(32);not null"`
+	Status                    string     `gorm:"column:status;size:24;not null;default:queued"`
+	InputSnapshotCiphertext   []byte     `gorm:"column:input_snapshot_ciphertext;type:mediumblob"`
+	ContextManifestCiphertext []byte     `gorm:"column:context_manifest_ciphertext;type:mediumblob"`
+	ContextManifestHash       []byte     `gorm:"column:context_manifest_hash;type:binary(32)"`
+	ResultSummaryCiphertext   []byte     `gorm:"column:result_summary_ciphertext;type:mediumblob"`
+	RetryCount                uint16     `gorm:"column:retry_count;not null;default:0"`
+	MaxRetries                uint16     `gorm:"column:max_retries;not null;default:3"`
+	DeadlineAt                *time.Time `gorm:"column:deadline_at"`
+	StartedAt                 *time.Time `gorm:"column:started_at"`
+	CompletedAt               *time.Time `gorm:"column:completed_at"`
+	ErrorCode                 *string    `gorm:"column:error_code;size:64"`
+	CreatedAt                 time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt                 time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName binds the model to the baseline table.
@@ -226,7 +229,7 @@ type ToolInvocation struct {
 // TableName binds the model to the baseline table.
 func (ToolInvocation) TableName() string { return "ai_tool_invocations" }
 
-// ApprovalRequest is one pending user confirmation.
+// ApprovalRequest tracks a user confirmation or an independent Workflow gate.
 type ApprovalRequest struct {
 	TenantID                uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
 	ID                      uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`

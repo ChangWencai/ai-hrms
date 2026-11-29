@@ -99,7 +99,12 @@ func (s *Service) ListLegalEntities(ctx context.Context) ([]LegalEntityView, err
 	if err != nil {
 		return nil, err
 	}
-	entities, err := s.store.ListLegalEntities(ctx, actor.TenantID)
+	return s.ListLegalEntitiesForTenant(ctx, actor.TenantID)
+}
+
+// ListLegalEntitiesForTenant resolves legal entities for an internal tenant operation.
+func (s *Service) ListLegalEntitiesForTenant(ctx context.Context, tenantID uint64) ([]LegalEntityView, error) {
+	entities, err := s.store.ListLegalEntities(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}

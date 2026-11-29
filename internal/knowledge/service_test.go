@@ -63,8 +63,6 @@ func (stubOrg) DepartmentExists(_ context.Context, _ uint64, departmentID uint64
 	return departmentID == testDepartmentID, nil
 }
 
-var lastVectorIndex vectorstore.Index
-
 func newTestService(t *testing.T) (*Service, *Store, context.Context, *gorm.DB) {
 	t.Helper()
 	dsn := "file:knowledge_" + strings.ReplaceAll(t.Name(), "/", "_") + "?mode=memory&cache=shared"
@@ -109,7 +107,6 @@ func newTestService(t *testing.T) (*Service, *Store, context.Context, *gorm.DB) 
 		roleSet:     map[uint64]struct{}{testRoleID: {}},
 	}
 	vectorIndex := vectorstore.NewMemory()
-	lastVectorIndex = vectorIndex
 	embeddingProvider, err := embedding.NewHashProvider(64, "local-hash")
 	if err != nil {
 		t.Fatalf("embedding: %v", err)
@@ -348,7 +345,7 @@ var (
 
 func TestSyncDocumentVectorsFeedsExternalIndex(t *testing.T) {
 	service, _, ctx, _ := newTestService(t)
-	vectorIndex := lastVectorIndex
+	vectorIndex := service.vectors
 	base, err := service.CreateBase(ctx, CreateBaseInput{Code: "policies", Name: "公司制度"})
 	if err != nil {
 		t.Fatalf("create base: %v", err)
@@ -365,39 +362,41 @@ func TestSyncDocumentVectorsFeedsExternalIndex(t *testing.T) {
 	if err := service.SyncDocumentVectors(ctx, testTenantID, documentID); err != nil {
 		t.Fatalf("sync: %v", err)
 	}
-	hits, err := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 5)
+	scope := vectorstore.SearchScope{TenantID: testTenantID, DocumentVersions: []string{documentVersionKey(Document{ID: documentID, VersionNo: 1})}, EmbeddingModel: service.embedding.ModelCode()}
+	hits, err := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 5, scope)
 	if err != nil || len(hits) == 0 {
 		t.Fatalf("external index = %+v, %v", hits, err)
 	}
 	if err := service.SyncDocumentVectors(ctx, testTenantID, documentID); err != nil {
 		t.Fatalf("re-sync: %v", err)
 	}
-	again, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 100)
+	again, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 100, scope)
 	if len(again) != len(hits) {
 		t.Fatalf("idempotency broken: %d vs %d", len(again), len(hits))
 	}
 }
 func TestReconcileVectorsSyncsFinalizedDocuments(t *testing.T) {
 	service, _, ctx, _ := newTestService(t)
-	vectorIndex := lastVectorIndex
+	vectorIndex := service.vectors
 	base, err := service.CreateBase(ctx, CreateBaseInput{Code: "policies", Name: "公司制度"})
 	if err != nil {
 		t.Fatalf("create base: %v", err)
 	}
 	baseID, _ := ids.Decode(ids.KnowledgeBase, base.KnowledgeBaseID)
-	uploadAndIndex(t, service, ctx, baseID, "年假制度", "员工每年享有带薪年假。")
+	documentID := mustDecode(t, ids.Document, uploadAndIndex(t, service, ctx, baseID, "年假制度", "员工每年享有带薪年假。"))
+	scope := vectorstore.SearchScope{TenantID: testTenantID, DocumentVersions: []string{documentVersionKey(Document{ID: documentID, VersionNo: 1})}, EmbeddingModel: service.embedding.ModelCode()}
 	synced, err := service.ReconcileVectors(ctx, 10)
 	if err != nil || synced != 1 {
 		t.Fatalf("reconcile = %d, %v", synced, err)
 	}
-	hits, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 5)
+	hits, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 5, scope)
 	if len(hits) == 0 {
 		t.Fatal("reconcile did not populate the external index")
 	}
 	if _, err := service.ReconcileVectors(ctx, 10); err != nil {
 		t.Fatalf("second reconcile: %v", err)
 	}
-	again, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 100)
+	again, _ := vectorIndex.Search(ctx, "kb_chunks", make([]float32, 64), 100, scope)
 	if len(again) != len(hits) {
 		t.Fatalf("idempotency broken: %d vs %d", len(again), len(hits))
 	}

@@ -185,19 +185,34 @@ func (s *Store) Documents(ctx context.Context, tenantID uint64, baseIDs []uint64
 	return records, nil
 }
 
-// IndexedDocuments lists the indexable documents of a tenant.
-func (s *Store) IndexedDocuments(ctx context.Context, tenantID uint64, baseIDs []uint64, limit int) ([]Document, error) {
+func (s *Store) indexedDocuments(ctx context.Context, tenantID uint64, baseIDs, documentIDs []uint64, limit int) ([]Document, error) {
 	query := s.db.WithContext(ctx).
 		Where("tenant_id = ? AND processing_status = ? AND archived_at IS NULL", tenantID, DocumentIndexed)
 	if len(baseIDs) > 0 {
 		query = query.Where("knowledge_base_id IN ?", baseIDs)
 	}
+	if len(documentIDs) > 0 {
+		query = query.Where("id IN ?", documentIDs)
+	}
 	if limit <= 0 || limit > 500 {
 		limit = 500
 	}
 	var records []Document
-	if err := query.Order("created_at DESC").Limit(limit).Find(&records).Error; err != nil {
+	if err := query.Order("created_at DESC, id DESC").Limit(limit).Find(&records).Error; err != nil {
 		return nil, errors.New("could not list indexed documents")
+	}
+	return records, nil
+}
+
+func (s *Store) activeChunksByIDs(ctx context.Context, tenantID uint64, documentIDs, chunkIDs []uint64) ([]Chunk, error) {
+	if len(documentIDs) == 0 || len(chunkIDs) == 0 {
+		return nil, nil
+	}
+	var records []Chunk
+	if err := s.db.WithContext(ctx).
+		Where("tenant_id = ? AND document_id IN ? AND id IN ? AND status = ?", tenantID, documentIDs, chunkIDs, "active").
+		Find(&records).Error; err != nil {
+		return nil, errors.New("could not rehydrate knowledge chunks")
 	}
 	return records, nil
 }
@@ -315,16 +330,18 @@ func (s *Store) ChunksByDocument(ctx context.Context, tenantID, documentID uint6
 
 var _ = time.Now
 
-// FinalizedDocuments lists finalized documents for index reconciliation. The
+type documentCursor struct{ tenantID, documentID uint64 }
+
+// finalizedDocuments lists finalized documents for index reconciliation. The
 // background job runs without a tenant scope, so callers must iterate rows and
 // pass each row's tenant to scoped operations.
-func (s *Store) FinalizedDocuments(ctx context.Context, limit int) ([]Document, error) {
-	if limit <= 0 || limit > 500 {
-		limit = 100
+func (s *Store) finalizedDocuments(ctx context.Context, after documentCursor, limit int) ([]Document, error) {
+	query := s.db.WithContext(ctx).Where("processing_status = ? AND archived_at IS NULL", DocumentIndexed)
+	if after.tenantID != 0 {
+		query = query.Where("(tenant_id > ? OR (tenant_id = ? AND id > ?))", after.tenantID, after.tenantID, after.documentID)
 	}
 	var records []Document
-	if err := s.db.WithContext(ctx).Where("processing_status = ?", DocumentIndexed).
-		Order("updated_at ASC").Limit(limit).Find(&records).Error; err != nil {
+	if err := query.Order("tenant_id ASC, id ASC").Limit(limit).Find(&records).Error; err != nil {
 		return nil, errors.New("could not list finalized documents")
 	}
 	return records, nil

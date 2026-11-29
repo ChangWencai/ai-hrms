@@ -48,6 +48,7 @@ type createPlanRequest struct {
 	MonthlyPriceCents uint64 `json:"monthlyPriceCents"`
 	Currency          string `json:"currency"`
 	SeatQuota         uint32 `json:"seatQuota"`
+	AIRunsPerMonth    uint64 `json:"aiRunsPerMonth"`
 	AITokenQuota      uint64 `json:"aiTokenQuota"`
 }
 
@@ -80,6 +81,7 @@ type updatePlanRequest struct {
 	Description       string  `json:"description"`
 	MonthlyPriceCents *uint64 `json:"monthlyPriceCents"`
 	SeatQuota         *uint32 `json:"seatQuota"`
+	AIRunsPerMonth    *uint64 `json:"aiRunsPerMonth"`
 	AITokenQuota      *uint64 `json:"aiTokenQuota"`
 	Status            string  `json:"status"`
 }

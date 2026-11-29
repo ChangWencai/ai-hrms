@@ -28,7 +28,7 @@ describe('Mock 适配层与 API 契约', () => {
 
   it('员工访问设置接口被拒绝，返回 403 且保留能力快照', async () => {
     await loginAs('13900000000')
-    await expect(apiGet('/v1/tenants/t_01/members')).rejects.toMatchObject({
+    await expect(apiGet('/v1/tenants/t_01/memberships')).rejects.toMatchObject({
       kind: 'forbidden',
       status: 403,
     })

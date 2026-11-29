@@ -1,17 +1,32 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
+import { enterpriseLanding } from '@/router/landing'
+import { ElMessage } from 'element-plus'
 
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
 
 const active = computed(() => route.path)
-const links = [
+const links = computed(() => [
   { to: '/platform/tenants', label: '租户' },
-  { to: '/platform/usage', label: '资源用量' },
-]
+  ...(session.canPlatform('platform.usage.read') ? [{ to: '/platform/usage', label: '资源用量' }] : []),
+])
+const memberships = computed(() => session.memberships.filter(({ status }) => status === 'active'))
+const switching = ref(false)
+
+async function enterTenant(tenantId: string): Promise<void> {
+  if (switching.value) return
+  switching.value = true
+  try {
+    if (await session.switchTenant(tenantId)) await router.replace(enterpriseLanding(session, tenantId))
+    else ElMessage.error(session.error?.userMessage ?? '无法切换到该企业。')
+  } finally {
+    switching.value = false
+  }
+}
 
 async function logout(): Promise<void> {
   await session.logout()
@@ -31,6 +46,16 @@ async function logout(): Promise<void> {
           {{ link.label }}
         </router-link>
       </nav>
+      <el-dropdown v-if="memberships.length" :disabled="switching" @command="enterTenant">
+        <el-button text>进入企业</el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item v-for="member in memberships" :key="member.membershipId" :command="member.tenantId">
+              {{ member.tenantName }}
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <el-button text @click="logout">退出</el-button>
     </header>
     <main class="platform-main">

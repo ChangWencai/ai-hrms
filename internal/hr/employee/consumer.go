@@ -47,22 +47,15 @@ func (s *Service) HandleWorkflowEvent(ctx context.Context, boxes *inbox.Store, m
 		return errors.New("employee consumer requires an inbox store")
 	}
 	envelope := message.Envelope
-	recordID, already, err := boxes.Begin(ctx, WorkflowConsumerCode, envelope)
-	if err != nil {
+	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, err := boxes.Process(ctx, tx, WorkflowConsumerCode, envelope, func(tx *gorm.DB) error {
+			return s.applyWorkflowEvent(tx, envelope, eventKind)
+		})
 		return err
-	}
-	if already {
-		return nil
-	}
-	applyErr := s.applyWorkflowEvent(ctx, envelope, eventKind)
-	if applyErr != nil {
-		_ = boxes.Discard(ctx, envelope.TenantID, recordID)
-		return applyErr
-	}
-	return boxes.Complete(ctx, envelope.TenantID, recordID)
+	})
 }
 
-func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Envelope, eventKind string) error {
+func (s *Service) applyWorkflowEvent(tx *gorm.DB, envelope messaging.Envelope, eventKind string) error {
 	var payload workflowEventPayload
 	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
 		return errors.New("workflow event payload is malformed")
@@ -105,18 +98,16 @@ func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Env
 	if len(updates) == 0 {
 		return nil
 	}
-	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		switch caseKind {
-		case "onboarding":
-			return s.store.UpdateOnboardingCase(tx, envelope.TenantID, subjectID, updates)
-		case "probation":
-			return s.store.UpdateProbationReview(tx, envelope.TenantID, subjectID, updates)
-		case "offboarding":
-			return s.store.UpdateOffboardingCase(tx, envelope.TenantID, subjectID, updates)
-		default:
-			return nil
-		}
-	})
+	switch caseKind {
+	case "onboarding":
+		return s.store.UpdateOnboardingCase(tx, envelope.TenantID, subjectID, updates)
+	case "probation":
+		return s.store.UpdateProbationReview(tx, envelope.TenantID, subjectID, updates)
+	case "offboarding":
+		return s.store.UpdateOffboardingCase(tx, envelope.TenantID, subjectID, updates)
+	default:
+		return nil
+	}
 }
 
 // SubscribeWorkflowEvents registers the lifecycle consumer on the broker.

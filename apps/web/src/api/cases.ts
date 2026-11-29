@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost, getCursorPage, tenantPath } from './client'
+import { apiGet, apiPatch, apiPost, tenantPath, toPageParams } from './client'
 import { createIdempotencyKey } from '@/utils/id'
 import type { CaseType, CursorPage, EmploymentDocument, LifecycleCase } from './types'
 
@@ -8,16 +8,51 @@ const CASE_PATH: Record<CaseType, string> = {
   offboarding: 'offboarding-cases',
 }
 
-export function listCases(
+export async function listCases(
   tenantId: string,
   caseType: CaseType,
   query: { cursor?: string | null; pageSize?: number; status?: string | null } = {},
 ): Promise<CursorPage<LifecycleCase>> {
-  return getCursorPage<LifecycleCase>(tenantPath(tenantId, '/' + CASE_PATH[caseType]), {
-    cursor: query.cursor ?? null,
-    pageSize: query.pageSize ?? 20,
-    status: query.status,
-  })
+  const result = await apiGet<{ items: LifecycleCase[]; page?: CursorPage<LifecycleCase>['page'] }>(
+    tenantPath(tenantId, '/' + CASE_PATH[caseType]),
+    { params: toPageParams(query) },
+  )
+  return { items: result.items, page: result.page ?? { pageSize: result.items.length, nextCursor: null } }
+}
+
+type OnboardingBody = ({ employeeId: string } | { newEmployee: { displayName: string; workEmail?: string; phone?: string } }) & {
+  legalEntityId: string
+  departmentId: string
+  positionId: string
+  jobLevelId?: string
+  managerEmploymentId?: string
+  employmentNo?: string
+  employmentType: string
+  targetStartOn: string
+  probationEndsOn?: string
+}
+
+export interface CaseCreateBodies {
+  onboarding: OnboardingBody
+  probation: { employmentId: string; reviewerMembershipId?: string; dueOn?: string; evaluation?: string }
+  offboarding: { employmentId: string; requestedLastDay: string; reasonCode?: string; reason?: string }
+}
+
+export function createCase<K extends CaseType>(
+  tenantId: string,
+  caseType: K,
+  body: CaseCreateBodies[NoInfer<K>],
+  idempotencyKey = createIdempotencyKey(),
+): Promise<LifecycleCase> {
+  return apiPost(tenantPath(tenantId, '/' + CASE_PATH[caseType]), body, { idempotencyKey })
+}
+
+export async function listCasePositions(tenantId: string): Promise<{ id: string; name: string }[]> {
+  type PositionOption = ({ id: string; title: string } | { positionId: string; name: string }) & { status: string }
+  const { items } = await apiGet<{ items: PositionOption[] }>(tenantPath(tenantId, '/positions'))
+  return items
+    .filter((item) => item.status === 'active')
+    .map((item) => 'id' in item ? { id: item.id, name: item.title } : { id: item.positionId, name: item.name })
 }
 
 export function getCase(tenantId: string, caseType: CaseType, caseId: string): Promise<LifecycleCase> {
@@ -65,6 +100,20 @@ export function completeCase(tenantId: string, caseType: CaseType, caseId: strin
     tenantPath(tenantId, '/' + CASE_PATH[caseType] + '/' + encodeURIComponent(caseId) + '/actions/complete'),
     {},
     { idempotencyKey: createIdempotencyKey() },
+  )
+}
+
+export function updateOffboardingChecklist(
+  tenantId: string,
+  caseId: string,
+  code: string,
+  done: boolean,
+  version: number,
+): Promise<LifecycleCase> {
+  return apiPatch<LifecycleCase>(
+    tenantPath(tenantId, '/offboarding-cases/' + encodeURIComponent(caseId) + '/checklist'),
+    { code, done },
+    { ifMatch: version },
   )
 }
 

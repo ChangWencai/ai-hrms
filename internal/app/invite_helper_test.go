@@ -13,6 +13,11 @@ import (
 // returns the employee-bound access token.
 func inviteEmployeeAsMember(t *testing.T, client *httpClient, application *app.App, base, ownerToken, tenantID, email, phone, employeeID string) string {
 	t.Helper()
+	return inviteMemberWithRole(t, client, application, base, ownerToken, tenantID, email, phone, employeeID, "employee")
+}
+
+func inviteMemberWithRole(t *testing.T, client *httpClient, application *app.App, base, ownerToken, tenantID, email, phone, employeeID, roleCode string) string {
+	t.Helper()
 	status, roles := client.request(http.MethodGet, base+"/roles", nil, ownerToken)
 	if status != http.StatusOK {
 		t.Fatalf("list roles status = %d", status)
@@ -20,16 +25,18 @@ func inviteEmployeeAsMember(t *testing.T, client *httpClient, application *app.A
 	roleID := ""
 	for _, item := range roles["items"].([]any) {
 		role := item.(map[string]any)
-		if role["code"] == "employee" {
+		if role["code"] == roleCode {
 			roleID = stringField(t, role, "id")
 		}
 	}
 	if roleID == "" {
-		t.Fatalf("employee role not provisioned")
+		t.Fatalf("role %s not provisioned", roleCode)
 	}
-	status, invitation := client.request(http.MethodPost, base+"/invitations", map[string]any{
-		"email": email, "roleId": roleID, "employeeId": employeeID,
-	}, ownerToken)
+	payload := map[string]any{"email": email, "roleId": roleID}
+	if employeeID != "" {
+		payload["employeeId"] = employeeID
+	}
+	status, invitation := client.request(http.MethodPost, base+"/invitations", payload, ownerToken)
 	if status != http.StatusCreated {
 		t.Fatalf("create invitation status = %d body = %v", status, invitation)
 	}

@@ -56,10 +56,14 @@ const (
 
 // Offer status values.
 const (
-	OfferDraft    = "draft"
-	OfferIssued   = "issued"
-	OfferAccepted = "accepted"
-	OfferDeclined = "declined"
+	OfferDraft           = "draft"
+	OfferPendingApproval = "pending_approval"
+	OfferApproved        = "approved"
+	OfferRejected        = "rejected"
+	OfferCancelled       = "cancelled"
+	OfferIssued          = "issued"
+	OfferAccepted        = "accepted"
+	OfferDeclined        = "declined"
 )
 
 // Requisition is one approved hiring request.

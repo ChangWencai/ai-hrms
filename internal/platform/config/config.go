@@ -27,6 +27,7 @@ const (
 type Config struct {
 	HTTPAddress    string
 	GRPCAddress    string
+	WebhookOrigins []string
 	DBDriver       string
 	MySQLAddress   string
 	MySQLUser      string
@@ -52,6 +53,7 @@ type Config struct {
 	AIConversationRetentionDays int
 	NodeID                      uint16
 	PublicBaseURL               string
+	WebPublicOrigin             string
 	CORSOrigins                 []string
 	Security                    Security
 	ObjectStore                 ObjectStore
@@ -191,26 +193,21 @@ func FromEnvironment(worker bool) (Config, error) {
 		PublicBaseURL: value("HR_PUBLIC_BASE_URL", "http://127.0.0.1:18080"),
 		CORSOrigins:   splitList(value("HR_CORS_ORIGINS", "http://127.0.0.1:5173,http://localhost:5173")),
 	}
+	cfg.WebPublicOrigin = value("HR_WEB_PUBLIC_ORIGIN", "")
+	cfg.WebhookOrigins = splitList(os.Getenv("HR_WEBHOOK_ALLOWED_ORIGINS"))
 	cfg.GRPCAddress = value("HR_GRPC_ADDR", "")
-	cfg.MySQLPassword = os.Getenv("HR_API_PASSWORD")
-	if user == "hr_worker" {
-		cfg.MySQLPassword = os.Getenv("HR_WORKER_PASSWORD")
+	passwordKey := "HR_API_PASSWORD"
+	if worker {
+		passwordKey = "HR_WORKER_PASSWORD"
 	}
+	cfg.MySQLPassword = value("HR_MYSQL_PASSWORD", os.Getenv(passwordKey))
 	cfg.RedisPassword = os.Getenv("REDIS_PASSWORD")
 	cfg.NATSToken = os.Getenv("NATS_TOKEN")
 
 	// Each process must use a distinct Snowflake node id: the API and the worker
 	// otherwise share the same 10-bit node field and can mint identical primary
 	// keys in the same millisecond.
-	defaultNodeID := "1"
-	if worker {
-		defaultNodeID = "2"
-	}
-	nodeKey := "HR_NODE_ID"
-	if worker {
-		nodeKey = "HR_WORKER_NODE_ID"
-	}
-	nodeID, err := parseNodeID(value(nodeKey, defaultNodeID))
+	nodeID, err := nodeIDFromEnvironment(worker)
 	if err != nil {
 		return Config{}, err
 	}
@@ -541,6 +538,25 @@ func parseNodeID(raw string) (uint16, error) {
 		return 0, errors.New("HR_NODE_ID must be between 0 and 1023")
 	}
 	return uint16(parsed), nil
+}
+
+func nodeIDFromEnvironment(worker bool) (uint16, error) {
+	if raw := os.Getenv("HR_POD_ORDINAL"); raw != "" {
+		// StatefulSet ordinals are unique within one role. Reserve disjoint
+		// ranges for API and worker replicas that write to the same database.
+		ordinal, err := strconv.ParseUint(raw, 10, 9)
+		if err != nil {
+			return 0, errors.New("HR_POD_ORDINAL must be between 0 and 511")
+		}
+		if worker {
+			ordinal += 512
+		}
+		return uint16(ordinal), nil
+	}
+	if worker {
+		return parseNodeID(value("HR_WORKER_NODE_ID", "2"))
+	}
+	return parseNodeID(value("HR_NODE_ID", "1"))
 }
 
 // ParsePort validates an address port.

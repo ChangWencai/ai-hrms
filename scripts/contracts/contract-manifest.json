@@ -14,10 +14,10 @@
     ]
   },
   "counts": {
-    "routesTotal": 239,
-    "routesFromTable": 144,
+    "routesTotal": 240,
+    "routesFromTable": 145,
     "routesFromProse": 95,
-    "events": 23,
+    "events": 24,
     "protoServices": 4,
     "protoMethods": 11,
     "protoMessages": 23
@@ -777,6 +777,20 @@
       "ifMatch": false,
       "successStatuses": [
         201
+      ]
+    },
+    {
+      "method": "GET",
+      "path": "/v1/tenants/{tenantId}/applications/{applicationId}/offers",
+      "operationId": "listApplicationOffers",
+      "tag": "recruitment",
+      "summary": "查询申请的 Offer",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": false,
+      "ifMatch": false,
+      "successStatuses": [
+        200
       ]
     },
     {
@@ -1620,6 +1634,20 @@
       ]
     },
     {
+      "method": "PATCH",
+      "path": "/v1/tenants/{tenantId}/offboarding-cases/{caseId}/checklist",
+      "operationId": "updateOffboardingChecklist",
+      "tag": "offboarding",
+      "summary": "更新审批通过的离职交接清单",
+      "source": "table",
+      "domain": "离职",
+      "idempotency": false,
+      "ifMatch": true,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
       "method": "POST",
       "path": "/v1/tenants/{tenantId}/offboarding-cases/{caseId}/actions/complete",
       "operationId": "completeOffboardingCase",
@@ -1649,10 +1677,24 @@
     },
     {
       "method": "POST",
+      "path": "/v1/tenants/{tenantId}/offers/{offerId}/actions/submit",
+      "operationId": "postOffersActionsSubmit",
+      "tag": "recruitment",
+      "summary": "提交 Offer 审批",
+      "source": "prose",
+      "domain": "其他",
+      "idempotency": true,
+      "ifMatch": false,
+      "successStatuses": [
+        200
+      ]
+    },
+    {
+      "method": "POST",
       "path": "/v1/tenants/{tenantId}/offers/{offerId}/actions/issue",
       "operationId": "postOffersActionsIssue",
       "tag": "recruitment",
-      "summary": "发放发放",
+      "summary": "发放审批通过的 Offer",
       "source": "prose",
       "domain": "其他",
       "idempotency": true,
@@ -1859,26 +1901,12 @@
     },
     {
       "method": "GET",
-      "path": "/v1/tenants/{tenantId}/payroll/payslips/{id}",
+      "path": "/v1/tenants/{tenantId}/payroll/payslips/{payslipId}",
       "operationId": "getPayslip",
       "tag": "payroll",
       "summary": "查询本人工资单",
       "source": "table",
       "domain": "薪酬",
-      "idempotency": false,
-      "ifMatch": false,
-      "successStatuses": [
-        200
-      ]
-    },
-    {
-      "method": "GET",
-      "path": "/v1/tenants/{tenantId}/payroll/payslips/{payslipId}",
-      "operationId": "getPayrollPayslips2",
-      "tag": "payroll",
-      "summary": "查询工资单",
-      "source": "prose",
-      "domain": "其他",
       "idempotency": false,
       "ifMatch": false,
       "successStatuses": [
@@ -2685,24 +2713,10 @@
     },
     {
       "method": "POST",
-      "path": "/v1/tenants/{tenantId}/workflows/tasks/{id}/actions/act",
+      "path": "/v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act",
       "operationId": "actOnWorkflowTask",
       "tag": "workflow",
       "summary": "处理待办并发起审批动作",
-      "source": "prose",
-      "domain": "其他",
-      "idempotency": true,
-      "ifMatch": false,
-      "successStatuses": [
-        200
-      ]
-    },
-    {
-      "method": "POST",
-      "path": "/v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act",
-      "operationId": "postWorkflowsTasksActionsAct",
-      "tag": "workflow",
-      "summary": "处理处理审批",
       "source": "prose",
       "domain": "其他",
       "idempotency": true,
@@ -3550,6 +3564,16 @@
       "schema": "com.aihr.attendance.attendance_adjustment.submitted.v1.json",
       "$id": "https://schemas.aihr.example/events/attendance/com.aihr.attendance.attendance_adjustment.submitted.v1.schema.json",
       "natsSubject": "hr.v1.attendance.attendance_adjustment.submitted"
+    },
+    {
+      "type": "com.aihr.recruitment.offer.accepted.v1",
+      "source": "urn:aihr:recruitment",
+      "producers": "Recruitment",
+      "consumers": "Recruitment",
+      "$defs": "offerAcceptedV1",
+      "schema": "com.aihr.recruitment.offer.accepted.v1.json",
+      "$id": "https://schemas.aihr.example/events/recruitment/com.aihr.recruitment.offer.accepted.v1.schema.json",
+      "natsSubject": "hr.v1.recruitment.offer.accepted"
     },
     {
       "type": "com.aihr.employee.onboarding_case.submitted.v1",

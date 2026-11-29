@@ -88,10 +88,14 @@ describe('平台套餐', () => {
       name: '规模版',
       monthlyPriceCents: 59900,
       seatQuota: 200,
+      aiRunsPerMonth: 1000,
       aiTokenQuota: 5000000,
     })
-    expect(created.planCode).toBe('scale')
-    const updated = await billingApi.updateBillingPlan(created.planId, { status: 'inactive' })
-    expect(updated.status).toBe('inactive')
+    expect(created).toMatchObject({ planCode: 'scale', aiRunsPerMonth: 1000, aiTokenQuota: 5000000 })
+    const updated = await billingApi.updateBillingPlan(created.planId, { aiRunsPerMonth: 0, aiTokenQuota: 0, seatQuota: 0, status: 'retired' })
+    expect(updated.status).toBe('retired')
+    expect(updated.aiRunsPerMonth).toBeUndefined()
+    expect(updated.aiTokenQuota).toBeUndefined()
+    expect(updated.seatQuota).toBeUndefined()
   })
 })

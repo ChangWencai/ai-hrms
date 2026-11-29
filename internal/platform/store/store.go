@@ -62,6 +62,15 @@ func Open(ctx context.Context, cfg config.Config) (*Connections, error) {
 
 // OpenMySQL opens a MySQL connection pool with UTC sessions.
 func OpenMySQL(ctx context.Context, cfg config.Config) (*Connections, error) {
+	return openMySQL(ctx, cfg, 5*time.Second)
+}
+
+// OpenMySQLForMigration allows DDL to run longer than a request query.
+func OpenMySQLForMigration(ctx context.Context, cfg config.Config) (*Connections, error) {
+	return openMySQL(ctx, cfg, 5*time.Minute)
+}
+
+func openMySQL(ctx context.Context, cfg config.Config, readTimeout time.Duration) (*Connections, error) {
 	address, err := net.ResolveTCPAddr("tcp", cfg.MySQLAddress)
 	if err != nil {
 		return nil, errors.New("invalid MySQL address")
@@ -75,7 +84,7 @@ func OpenMySQL(ctx context.Context, cfg config.Config) (*Connections, error) {
 		ParseTime:    true,
 		Loc:          time.UTC,
 		Timeout:      config.ConnectTimeout,
-		ReadTimeout:  5 * time.Second,
+		ReadTimeout:  readTimeout,
 		WriteTimeout: 5 * time.Second,
 		Params:       map[string]string{"time_zone": "'+00:00'"},
 	}

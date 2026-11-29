@@ -115,7 +115,7 @@ erDiagram
 | certificate_requests | 在职/收入等证明申请、开具编号、有效期与驳回原因（迁移 0009） |
 | onboarding_cases / onboarding_tasks | 入职流程实例和可分配的入职事项 |
 | probation_reviews | 试用期评价、决策和审批引用 |
-| offboarding_cases | 离职申请、交接清单和完成状态 |
+| offboarding_cases | 离职申请、交接清单、并发版本和完成状态 |
 
 `employees` 保存稳定的人员身份。工号保存在 `employments.employment_no`，因为员工可在不同法人主体下拥有多段用工关系。员工目录按用工关系展示员工编号、法人主体、部门和岗位，同时返回 `employee_id` 与 `employment_id`；聚合人员详情不虚构默认工号或组织归属。存在多个有效关系时，HR 资料展示关系选择器，本人业务要求明确选择，不能从姓名、最近登录记录或模型推测。当前部门、岗位、职级和汇报关系先按所选 `employment_id`，再从请求时点有效的 `job_assignments` 读取，不复制成员工静态字段。
 
@@ -137,6 +137,8 @@ PRD 中的性别字段保存在 `employee_private_profiles.gender_code_ciphertex
 | interview_feedback | 面试官反馈和证据 |
 | offers | Offer 内容、审批和接受状态 |
 | resume_parse_results | 结构化解析结果、证据片段和模型版本 |
+
+Offer 审批复用 `offers.status` 和 `offers.workflow_instance_id`：提交关联实例并写入 `pending_approval`，Workflow 结果把它改为 `approved`、`rejected` 或 `cancelled`。已有字段可存储这些值，无需迁移或回填历史行；新租户预置 `offer` 模板，存量租户首次提交时仅在模板不存在时补建。
 
 AI 简历解析结果保留原文证据位置和模型版本。匹配得分不能单独作为淘汰或录用结论。受保护或敏感属性不得用于不合理筛选。
 
@@ -197,7 +199,7 @@ AI 简历解析结果保留原文证据位置和模型版本。匹配得分不�
 | workflow_tasks | 人工待办和任务分配 |
 | workflow_actions | 审批、退回、转交和系统动作记录 |
 
-业务单据用 subject_type 与 subject_id 引用，避免工作流服务持有各业务域的表外键。实例启动后固定 workflow_version_id。
+业务单据用 subject_type 与 subject_id 引用，避免工作流服务持有各业务域的表外键。尚未能选定已发布版本的阻塞实例允许 `workflow_version_id` 为 `NULL`；恢复沿用原实例 ID 和动作历史，成功启动时设置并固定版本（迁移 `0017`）。
 
 ### 3.8 AI、模型与知识库
 

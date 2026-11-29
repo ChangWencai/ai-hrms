@@ -408,7 +408,34 @@ func TestWorkflowOutcomeMovesReservationToUsed(t *testing.T) {
 		t.Fatalf("after start = %+v", pending)
 	}
 
-	env.workflowEvent(t, "com.aihr.workflow.instance.completed.v1", applicationID, "")
+	// Broker delivery has no signed-in actor. Fail after the application and
+	// ledger have been updated to prove both roll back with the inbox row.
+	completion := messaging.Message{Envelope: workflowEnvelope(t, applicationID, SubjectLeaveApplication, "completed")}
+	if err := env.db.Exec(`CREATE TRIGGER reject_inbox_completion BEFORE UPDATE OF status ON event_inbox
+		BEGIN SELECT RAISE(ABORT, 'inbox completion failed'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := env.service.HandleWorkflowEvent(context.Background(), env.boxes, completion); err == nil {
+		t.Fatal("inbox completion failure was not returned")
+	}
+	pending, err = env.service.GetApplication(env.ctx, applicationID, true)
+	if err != nil || pending.Status != LeavePendingApproval {
+		t.Fatalf("after failed approval = %+v, error = %v", pending, err)
+	}
+	beforeRetry, err := env.service.ListAccounts(env.ctx, 0, true)
+	if err != nil || len(beforeRetry) != 1 || beforeRetry[0].UsedMinutes != 0 || beforeRetry[0].ReservedMinutes != 960 {
+		t.Fatalf("balance after failed approval = %+v, error = %v", beforeRetry, err)
+	}
+	var rows int64
+	if err := env.db.Model(&inbox.Record{}).Where("tenant_id = ? AND event_id = ?", testTenantID, completion.Envelope.EventID).Count(&rows).Error; err != nil || rows != 0 {
+		t.Fatalf("failed approval inbox rows = %d, error = %v", rows, err)
+	}
+	if err := env.db.Exec("DROP TRIGGER reject_inbox_completion").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := env.service.HandleWorkflowEvent(context.Background(), env.boxes, completion); err != nil {
+		t.Fatal(err)
+	}
 	approved, err := env.service.GetApplication(env.ctx, applicationID, true)
 	if err != nil {
 		t.Fatalf("get after approval: %v", err)
@@ -424,7 +451,9 @@ func TestWorkflowOutcomeMovesReservationToUsed(t *testing.T) {
 		t.Fatalf("account after approval = %+v", accounts[0])
 	}
 	// A duplicate completion event must not double count.
-	env.workflowEvent(t, "com.aihr.workflow.instance.completed.v1", applicationID, "")
+	if err := env.service.HandleWorkflowEvent(context.Background(), env.boxes, completion); err != nil {
+		t.Fatal(err)
+	}
 	accounts, err = env.service.ListAccounts(env.ctx, 0, true)
 	if err != nil {
 		t.Fatalf("list accounts: %v", err)

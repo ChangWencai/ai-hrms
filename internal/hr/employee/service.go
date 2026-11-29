@@ -10,6 +10,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/iam"
 	"example.com/aihr/hrms/internal/hr/org"
 	"example.com/aihr/hrms/internal/platform/audit"
+	"example.com/aihr/hrms/internal/platform/idempotency"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/permission"
 	"example.com/aihr/hrms/internal/platform/secrets"
@@ -42,6 +43,7 @@ type OrgDirectory interface {
 	JobLevel(ctx context.Context, tenantID, id uint64) (org.JobLevel, error)
 	LegalEntity(ctx context.Context, tenantID, id uint64) (org.LegalEntity, error)
 	ListLegalEntities(ctx context.Context) ([]org.LegalEntityView, error)
+	ListLegalEntitiesForTenant(ctx context.Context, tenantID uint64) ([]org.LegalEntityView, error)
 	DescendantDepartmentIDsForTenant(ctx context.Context, tenantID, rootID uint64) ([]uint64, error)
 }
 
@@ -69,28 +71,37 @@ type OnboardingNotifier interface {
 	SendOnboardingNotice(ctx context.Context, phone, name, company string) error
 }
 
+// HireMembershipDirectory verifies the recorded offer membership in its tenant.
+type HireMembershipDirectory interface {
+	MembershipExists(ctx context.Context, tenantID, membershipID uint64) (bool, error)
+}
+
 type Options struct {
-	Store      *Store
-	Cipher     *secrets.Cipher
-	Outbox     *outbox.Writer
-	Audit      *audit.Store
-	Org        OrgDirectory
-	Identity   Identity
-	Workflow   WorkflowGateway
-	Onboarding OnboardingNotifier
-	Log        *slog.Logger
+	Store           *Store
+	Cipher          *secrets.Cipher
+	Outbox          *outbox.Writer
+	Audit           *audit.Store
+	Org             OrgDirectory
+	Identity        Identity
+	Workflow        WorkflowGateway
+	Onboarding      OnboardingNotifier
+	HireIdempotency *idempotency.Store
+	HireMemberships HireMembershipDirectory
+	Log             *slog.Logger
 }
 
 // Service implements employee and lifecycle use cases.
 type Service struct {
-	store      *Store
-	cipher     *secrets.Cipher
-	outbox     *outbox.Writer
-	audit      *audit.Store
-	org        OrgDirectory
-	identity   Identity
-	workflow   WorkflowGateway
-	onboarding OnboardingNotifier
+	store           *Store
+	cipher          *secrets.Cipher
+	outbox          *outbox.Writer
+	audit           *audit.Store
+	org             OrgDirectory
+	identity        Identity
+	workflow        WorkflowGateway
+	onboarding      OnboardingNotifier
+	hireIdempotency *idempotency.Store
+	hireMemberships HireMembershipDirectory
 	// attendanceSubjects maps attendance approval subjects to their employment so
 	// the workflow assignee resolver can find approvers for those approvals.
 	attendanceSubjects AttendanceSubjectDirectory
@@ -127,16 +138,18 @@ func NewService(options Options) (*Service, error) {
 		logger = slog.Default()
 	}
 	return &Service{
-		store:      options.Store,
-		cipher:     options.Cipher,
-		outbox:     options.Outbox,
-		audit:      options.Audit,
-		org:        options.Org,
-		identity:   options.Identity,
-		workflow:   options.Workflow,
-		onboarding: options.Onboarding,
-		log:        logger,
-		now:        time.Now,
+		store:           options.Store,
+		cipher:          options.Cipher,
+		outbox:          options.Outbox,
+		audit:           options.Audit,
+		org:             options.Org,
+		identity:        options.Identity,
+		workflow:        options.Workflow,
+		onboarding:      options.Onboarding,
+		hireIdempotency: options.HireIdempotency,
+		hireMemberships: options.HireMemberships,
+		log:             logger,
+		now:             time.Now,
 	}, nil
 }
 

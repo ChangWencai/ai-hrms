@@ -107,11 +107,12 @@ func (s *Service) SubmitAdjustment(ctx context.Context, input SubmitAdjustmentIn
 		punchType, input.PunchAt, input.Reason,
 	)
 	adjustmentID := uint64(0)
+	operation := submissionOperation(actor, adjustmentSubmitOperation)
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		reservation, reserveErr := s.idempotency.Reserve(ctx, tx, idempotency.Request{
 			TenantID:          actor.TenantID,
 			ActorMembershipID: actor.MembershipID,
-			OperationCode:     "attendance.adjustment.submit",
+			OperationCode:     operation,
 			Key:               key,
 			RequestHash:       hash,
 		})
@@ -148,7 +149,7 @@ func (s *Service) SubmitAdjustment(ctx context.Context, input SubmitAdjustmentIn
 			return emitErr
 		}
 		adjustmentID = id
-		return s.idempotency.Complete(ctx, tx, actor.TenantID, reservation.RecordID, 201, "attendance_adjustment", id)
+		return s.completeSubmission(ctx, tx, actor.TenantID, reservation.RecordID, operation, SubjectAttendanceAdjustment, id)
 	})
 	if err != nil {
 		return AttendanceAdjustmentView{}, apperr.From(err)
@@ -245,43 +246,41 @@ func (s *Service) emitAdjustmentSubmitted(ctx context.Context, tx *gorm.DB, reco
 // handleAdjustmentWorkflowEvent applies approval outcomes to correction requests.
 // An approved correction creates the requested punch so attendance records and
 // any later aggregation see the corrected time.
-func (s *Service) handleAdjustmentWorkflowEvent(ctx context.Context, tenantID, adjustmentID uint64, eventKind string) error {
-	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		record, loadErr := s.store.AdjustmentByIDTx(tx, tenantID, adjustmentID)
-		if loadErr != nil {
-			return loadErr
+func (s *Service) handleAdjustmentWorkflowEvent(tx *gorm.DB, tenantID, adjustmentID uint64, eventKind string) error {
+	record, loadErr := s.store.AdjustmentByIDTx(tx, tenantID, adjustmentID)
+	if loadErr != nil {
+		return loadErr
+	}
+	now := s.now().UTC()
+	switch eventKind {
+	case "completed":
+		if record.Status == AdjustmentApproved {
+			return nil
 		}
-		now := s.now().UTC()
-		switch eventKind {
-		case "completed":
-			if record.Status == AdjustmentApproved {
-				return nil
-			}
-			punchID, idErr := s.store.NewID()
-			if idErr != nil {
-				return idErr
-			}
-			punch := Punch{
-				TenantID: tenantID, ID: punchID, EmploymentID: record.EmploymentID,
-				SourceCode: "adjustment", PunchType: record.RequestedPunchType,
-				PunchedAtUTC: record.RequestedPunchAtUTC, Timezone: "Asia/Shanghai",
-			}
-			if createErr := s.store.CreatePunch(tx, punch); createErr != nil {
-				return createErr
-			}
-			return s.store.UpdateAdjustment(tx, tenantID, adjustmentID, map[string]any{
-				"status": AdjustmentApproved, "decided_at": now,
-			})
-		case "rejected":
-			if record.Status == AdjustmentRejected {
-				return nil
-			}
-			return s.store.UpdateAdjustment(tx, tenantID, adjustmentID, map[string]any{
-				"status": AdjustmentRejected, "decided_at": now,
-			})
-		case "cancelled":
-			return s.store.UpdateAdjustment(tx, tenantID, adjustmentID, map[string]any{"status": AdjustmentWithdrawn})
+		punchID, idErr := s.store.NewID()
+		if idErr != nil {
+			return idErr
 		}
-		return nil
-	})
+		punch := Punch{
+			TenantID: tenantID, ID: punchID, EmploymentID: record.EmploymentID,
+			SourceCode: "adjustment", PunchType: record.RequestedPunchType,
+			PunchedAtUTC: record.RequestedPunchAtUTC, Timezone: "Asia/Shanghai",
+		}
+		if createErr := s.store.CreatePunch(tx, punch); createErr != nil {
+			return createErr
+		}
+		return s.store.UpdateAdjustment(tx, tenantID, adjustmentID, map[string]any{
+			"status": AdjustmentApproved, "decided_at": now,
+		})
+	case "rejected":
+		if record.Status == AdjustmentRejected {
+			return nil
+		}
+		return s.store.UpdateAdjustment(tx, tenantID, adjustmentID, map[string]any{
+			"status": AdjustmentRejected, "decided_at": now,
+		})
+	case "cancelled":
+		return s.store.UpdateAdjustment(tx, tenantID, adjustmentID, map[string]any{"status": AdjustmentWithdrawn})
+	}
+	return nil
 }

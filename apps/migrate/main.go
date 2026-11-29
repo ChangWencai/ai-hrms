@@ -5,7 +5,9 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"os"
+	"strings"
 
 	"example.com/aihr/hrms/internal/platform/config"
 	"example.com/aihr/hrms/internal/platform/migrate"
@@ -21,25 +23,35 @@ import (
 //
 //	apps/migrate -dir migrations            # 按序执行未应用迁移
 //	apps/migrate -dir migrations -dry-run   # 只报告将执行哪些
-//	apps/migrate -dir migrations -baseline  # 存量库:仅登记版本,不执行 SQL
+//	apps/migrate -dir migrations -baseline-through 0016 # 验证并登记由 initdb 装好的版本
 func main() {
 	dir := flag.String("dir", "migrations", "migration directory")
+	initial := flag.String("initial-schema", "docs/ai-native-hr/DATABASE_SCHEMA.sql", "initial MySQL schema file")
 	dryRun := flag.Bool("dry-run", false, "report pending migrations without applying")
-	baseline := flag.Bool("baseline", false, "record pending migrations as applied without executing them")
+	baseline := flag.String("baseline-through", "", "verify and record already-installed schema through this exact version")
 	flag.Parse()
 
-	if err := run(context.Background(), *dir, *dryRun, *baseline); err != nil {
+	if err := run(context.Background(), *dir, *initial, *dryRun, *baseline); err != nil {
 		slog.Error("migration failed", "error", err.Error())
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, dir string, dryRun, baseline bool) error {
-	cfg, err := config.FromEnvironment(false)
-	if err != nil {
-		return err
+func run(ctx context.Context, dir, initial string, dryRun bool, baseline string) error {
+	cfg := config.Config{
+		MySQLAddress:  os.Getenv("HR_MYSQL_ADDR"),
+		MySQLDatabase: os.Getenv("HR_MYSQL_DATABASE"),
+		MySQLUser:     os.Getenv("HR_MIGRATE_MYSQL_USER"),
+		MySQLPassword: os.Getenv("HR_MIGRATE_MYSQL_PASSWORD"),
 	}
-	connections, err := store.Open(ctx, cfg)
+	if _, _, err := net.SplitHostPort(cfg.MySQLAddress); err != nil {
+		return fmt.Errorf("HR_MYSQL_ADDR must be host:port")
+	}
+	if cfg.MySQLDatabase == "" || strings.ContainsAny(cfg.MySQLDatabase, " ;'\"") ||
+		cfg.MySQLUser == "" || cfg.MySQLPassword == "" {
+		return fmt.Errorf("HR_MYSQL_DATABASE, HR_MIGRATE_MYSQL_USER and HR_MIGRATE_MYSQL_PASSWORD are required")
+	}
+	connections, err := store.OpenMySQLForMigration(ctx, cfg)
 	if err != nil {
 		return err
 	}
@@ -49,7 +61,16 @@ func run(ctx context.Context, dir string, dryRun, baseline bool) error {
 	if err != nil {
 		return err
 	}
-	result, err := migrate.Apply(connections.DB, migrations, baseline, dryRun)
+	base, err := migrate.LoadBaseline(initial)
+	if err != nil {
+		return err
+	}
+	for _, migration := range migrations {
+		if migration.Version <= base.Version {
+			return fmt.Errorf("migration %q conflicts with the initial schema", migration.Version)
+		}
+	}
+	result, err := migrate.Apply(connections.DB.WithContext(ctx), append([]migrate.Migration{base}, migrations...), baseline, dryRun)
 	if err != nil {
 		return err
 	}

@@ -125,10 +125,9 @@ func (s *Service) ensureToolsTx(tx *gorm.DB, tenantID uint64) error {
 	return s.bindToolsTx(tx, tenantID, toolIDs)
 }
 
-// EnsureTools reconciles the tenant tool catalogue and its agent bindings with the
-// code catalogue. It runs on every tool resolution so a tenant created before a
-// tool existed still gets both the row and the binding: ai_tool_invocations.tool_id
-// is a foreign key to ai_tools, so a missing row would lose the audit trail.
+// EnsureTools reconciles the tenant tool catalogue and its agent bindings with
+// the code catalogue. The legacy runner path uses it for versions without
+// bindings; runs with existing bindings use their stored tool IDs.
 func (s *Service) EnsureTools(ctx context.Context, tenantID uint64) error {
 	if tenantID == 0 {
 		return nil

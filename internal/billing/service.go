@@ -55,6 +55,7 @@ type PlanView struct {
 	MonthlyPriceCents uint64  `json:"monthlyPriceCents"`
 	Currency          string  `json:"currency"`
 	SeatQuota         *uint32 `json:"seatQuota,omitempty"`
+	AIRunsPerMonth    *uint64 `json:"aiRunsPerMonth,omitempty"`
 	AITokenQuota      *uint64 `json:"aiTokenQuota,omitempty"`
 	Status            string  `json:"status"`
 }
@@ -66,6 +67,9 @@ type SubscriptionView struct {
 	PlanID         string  `json:"planId"`
 	PlanCode       string  `json:"planCode,omitempty"`
 	PlanName       string  `json:"planName,omitempty"`
+	SeatQuota      *uint32 `json:"seatQuota,omitempty"`
+	AIRunsPerMonth *uint64 `json:"aiRunsPerMonth,omitempty"`
+	AITokenQuota   *uint64 `json:"aiTokenQuota,omitempty"`
 	Status         string  `json:"status"`
 	StartsOn       string  `json:"startsOn"`
 	EndsOn         *string `json:"endsOn,omitempty"`
@@ -86,6 +90,7 @@ type CreatePlanInput struct {
 	MonthlyPriceCents uint64
 	Currency          string
 	SeatQuota         uint32
+	AIRunsPerMonth    uint64
 	AITokenQuota      uint64
 }
 
@@ -121,8 +126,11 @@ func (s *Service) CreatePlan(ctx context.Context, input CreatePlanInput) (PlanVi
 	if input.SeatQuota > 0 {
 		limits.MaxEmployees = &input.SeatQuota
 	}
+	if input.AIRunsPerMonth > 0 {
+		limits.AIRunsPerMonth = &input.AIRunsPerMonth
+	}
 	if input.AITokenQuota > 0 {
-		limits.AIRunsPerMonth = &input.AITokenQuota
+		limits.AITokenQuota = &input.AITokenQuota
 	}
 	limitsJSON, marshalErr := json.Marshal(limits)
 	if marshalErr != nil {
@@ -154,6 +162,7 @@ type UpdatePlanInput struct {
 	Description       string
 	MonthlyPriceCents *uint64
 	SeatQuota         *uint32
+	AIRunsPerMonth    *uint64
 	AITokenQuota      *uint64
 	Status            string
 }
@@ -179,11 +188,15 @@ func (s *Service) UpdatePlan(ctx context.Context, planID uint64, input UpdatePla
 		limitsChanged = true
 	}
 	if input.SeatQuota != nil {
-		limits.MaxEmployees = input.SeatQuota
+		limits.MaxEmployees = quotaOrUnlimited(*input.SeatQuota)
+		limitsChanged = true
+	}
+	if input.AIRunsPerMonth != nil {
+		limits.AIRunsPerMonth = quotaOrUnlimited(*input.AIRunsPerMonth)
 		limitsChanged = true
 	}
 	if input.AITokenQuota != nil {
-		limits.AIRunsPerMonth = input.AITokenQuota
+		limits.AITokenQuota = quotaOrUnlimited(*input.AITokenQuota)
 		limitsChanged = true
 	}
 	if limitsChanged {
@@ -420,13 +433,15 @@ func (s *Service) closeCurrent(ctx context.Context, tx *gorm.DB, tenantID uint64
 
 func (s *Service) subscriptionView(record Subscription, plan Plan) SubscriptionView {
 	limits := decodeLimits(plan.LimitsJSON)
-	_ = limits
 	view := SubscriptionView{
 		SubscriptionID: ids.Encode(ids.Subscription, record.ID),
 		TenantID:       formatID(record.TenantID),
 		PlanID:         formatID(record.PlanID),
 		PlanCode:       plan.Code,
 		PlanName:       plan.Name,
+		SeatQuota:      positiveQuota(limits.MaxEmployees),
+		AIRunsPerMonth: positiveQuota(limits.AIRunsPerMonth),
+		AITokenQuota:   positiveQuota(limits.AITokenQuota),
 		Status:         record.Status,
 		StartsOn:       record.StartsAt.Format("2006-01-02"),
 		BillingPeriod:  record.BillingPeriod,
@@ -464,10 +479,25 @@ func planView(record Plan) PlanView {
 		Description:       features.Description,
 		MonthlyPriceCents: limits.MonthlyPriceCents,
 		Currency:          currencyOr(limits.Currency),
-		SeatQuota:         limits.MaxEmployees,
-		AITokenQuota:      limits.AIRunsPerMonth,
+		SeatQuota:         positiveQuota(limits.MaxEmployees),
+		AIRunsPerMonth:    positiveQuota(limits.AIRunsPerMonth),
+		AITokenQuota:      positiveQuota(limits.TokenQuota()),
 		Status:            record.Status,
 	}
+}
+
+func quotaOrUnlimited[T ~uint32 | ~uint64](quota T) *T {
+	if quota == 0 {
+		return nil
+	}
+	return &quota
+}
+
+func positiveQuota[T ~uint32 | ~uint64](quota *T) *T {
+	if quota == nil || *quota == 0 {
+		return nil
+	}
+	return quota
 }
 
 func decodeLimits(raw json.RawMessage) PlanLimits {
@@ -679,18 +709,39 @@ func (s *Service) GenerateInvoice(ctx context.Context, tenantID uint64, period s
 	currency := "CNY"
 	planCode := ""
 	planQuota := uint64(0)
-	if current, subErr := s.store.CurrentSubscription(ctx, tenantID); subErr == nil {
-		if plan, planErr := s.store.PlanByID(ctx, current.PlanID); planErr == nil {
+	periodEnd := periodStart.AddDate(0, 1, -1)
+	subscriptions, subErr := s.store.SubscriptionsByTenant(ctx, tenantID)
+	if subErr != nil {
+		return InvoiceView{}, apperr.From(subErr)
+	}
+	var coveringSubscription *Subscription
+	for i := range subscriptions {
+		subscription := &subscriptions[i]
+		if subscription.StartsAt.After(periodEnd) ||
+			(subscription.EndsAt != nil && subscription.EndsAt.Before(periodStart)) {
+			continue
+		}
+		if coveringSubscription != nil {
+			return InvoiceView{}, apperr.InvalidState.WithDetail("账期内存在多个套餐订阅，需先明确变更月份的计费规则。")
+		}
+		if subscription.StartsAt.After(periodStart) ||
+			(subscription.EndsAt != nil && subscription.EndsAt.Before(periodEnd)) {
+			return InvoiceView{}, apperr.InvalidState.WithDetail("订阅未覆盖完整账期，需先明确变更月份的计费规则。")
+		}
+		coveringSubscription = subscription
+	}
+	if coveringSubscription != nil {
+		if plan, planErr := s.store.PlanByID(ctx, coveringSubscription.PlanID); planErr == nil {
 			limits := decodeLimits(plan.LimitsJSON)
 			planCode = plan.Code
 			planAmount = limits.MonthlyPriceCents
 			currency = currencyOr(limits.Currency)
-			if limits.AIRunsPerMonth != nil {
-				planQuota = *limits.AIRunsPerMonth
+			if tokenQuota := limits.TokenQuota(); tokenQuota != nil {
+				planQuota = *tokenQuota
 			}
+		} else {
+			return InvoiceView{}, apperr.From(planErr)
 		}
-	} else if !errors.Is(subErr, apperr.NotFound) {
-		return InvoiceView{}, apperr.From(subErr)
 	}
 	aiRuns, aiTokens, usageErr := s.store.MonthlyUsage(ctx, tenantID, periodStart)
 	if usageErr != nil {
@@ -707,9 +758,8 @@ func (s *Service) GenerateInvoice(ctx context.Context, tenantID uint64, period s
 	}
 	record := Invoice{
 		TenantID: tenantID, ID: invoiceID,
-		InvoiceNo:       fmt.Sprintf("INV-%s-%d", periodStart.Format("200601"), tenantID%100000),
-		PeriodStart:     periodStart,
-		PeriodEnd:       periodStart.AddDate(0, 1, -1),
+		InvoiceNo:   fmt.Sprintf("INV-%s-%d", periodStart.Format("200601"), tenantID%100000),
+		PeriodStart: periodStart, PeriodEnd: periodEnd,
 		Status:          InvoiceIssued,
 		PlanAmountCents: planAmount, AIRuns: aiRuns, AITokens: aiTokens,
 		AIAmountCents: aiAmount, TotalAmountCents: planAmount + aiAmount,

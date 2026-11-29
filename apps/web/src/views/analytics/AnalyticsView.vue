@@ -12,7 +12,7 @@ import type { AnalyticsMetricDefinition, AnalyticsMetricResult } from '@/api/typ
 const route = useRoute()
 const catalog = ref<AnalyticsMetricDefinition[]>([])
 const results = ref<AnalyticsMetricResult[]>([])
-const selected = ref<string[]>(['workforce.headcount', 'workforce.new_hires', 'attendance.leave_days'])
+const selected = ref<string[]>(['workforce.headcount', 'payroll.cost', 'payroll.cost_by_department'])
 const range = ref<[string, string]>([defaultFrom(), defaultTo()])
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
@@ -32,7 +32,7 @@ function defaultTo(): string {
   return isoDate(new Date())
 }
 
-const chartMetrics = computed(() => results.value.filter((item) => item.points.length > 0 && item.dimension === 'department'))
+const chartMetrics = computed(() => results.value.filter((item) => item.points.length > 0))
 
 async function loadCatalog(): Promise<void> {
   try {
@@ -64,12 +64,35 @@ async function query(): Promise<void> {
   }
 }
 
-function chartValues(metric: AnalyticsMetricResult): number[] {
-  return metric.points.map((point) => Number(point.value))
+function chartGroups(metric: AnalyticsMetricResult): Array<{ unit: string; labels: string[]; values: number[] }> {
+  const groups = new Map<string, AnalyticsMetricResult['points']>()
+  for (const point of metric.points) {
+    const unit = metric.code === 'payroll.cost_by_department' ? point.unit : metric.unit
+    groups.set(unit, [...(groups.get(unit) ?? []), point])
+  }
+  return [...groups.entries()].map(([unit, points]) => ({
+    unit,
+    labels: points.map((point) => point.dimensionLabel),
+    values: points.map((point) => Number(point.value)),
+  }))
 }
 
-function chartLabels(metric: AnalyticsMetricResult): string[] {
-  return metric.points.map((point) => point.dimensionLabel)
+function chartDescription(metric: AnalyticsMetricResult): string {
+  if (metric.dimension === 'month') return '按月趋势'
+  if (metric.dimension === 'department') return '按部门对比'
+  return '按' + metric.points.length + '个分类展示'
+}
+
+function trendDescription(metric: AnalyticsMetricResult): string {
+  if (metric.dimension !== 'month' || metric.points.length < 2) return ''
+  const first = Number(metric.points[0].value)
+  const last = Number(metric.points[metric.points.length - 1].value)
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return ''
+  const change = last - first
+  if (change === 0) return '首末月份持平'
+  if (first === 0) return change > 0 ? '较首月增加' : '较首月减少'
+  const percentage = Math.abs((change / first) * 100).toFixed(1)
+  return change > 0 ? `较首月增加 ${percentage}%` : `较首月减少 ${percentage}%`
 }
 
 onMounted(async () => {
@@ -119,20 +142,25 @@ onMounted(async () => {
             <span class="analytics-view__metric-total">{{ metric.total }} {{ metric.unit }}</span>
           </div>
           <div class="analytics-view__caliber">{{ metric.caliber }} · {{ metric.calculatedFrom }}</div>
+          <div v-if="trendDescription(metric)" class="analytics-view__trend">
+            {{ chartDescription(metric) }}，{{ trendDescription(metric) }}
+          </div>
           <UsageBarChart
-            v-if="metric.points.length > 0"
+            v-for="group in chartGroups(metric)"
+            :key="metric.code + ':' + group.unit"
             :title="metric.name"
-            :labels="chartLabels(metric)"
-            :values="chartValues(metric)"
-            :unit="metric.unit"
+            :labels="group.labels"
+            :values="group.values"
+            :unit="group.unit"
           />
-          <el-table v-else :data="metric.points" size="small">
+          <el-table :data="metric.points" size="small">
             <el-table-column prop="dimensionLabel" label="维度" />
             <el-table-column prop="value" label="数值" width="100" />
+            <el-table-column prop="unit" label="单位" width="80" />
           </el-table>
         </el-card>
       </div>
-      <div v-if="chartMetrics.length > 0" class="analytics-view__note">图表展示按部门拆分的在职人数。</div>
+      <div v-if="chartMetrics.length > 0" class="analytics-view__note">图表下方同时列出明细数据。</div>
     </template>
   </div>
 </template>
@@ -181,6 +209,11 @@ onMounted(async () => {
   color: var(--el-text-color-secondary);
   font-size: 12px;
   margin-bottom: 8px;
+}
+.analytics-view__trend {
+  color: var(--el-color-primary);
+  font-size: 13px;
+  margin: 4px 0 8px;
 }
 .analytics-view__empty {
   padding: 40px;

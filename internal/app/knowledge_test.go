@@ -78,6 +78,27 @@ func TestHTTPKnowledgeUploadSearchAndACL(t *testing.T) {
 	uploadURL := stringField(t, session, "uploadUrl")
 	headers := session["requiredHeaders"].(map[string]any)
 	uploadToken := headers["X-Upload-Token"].(string)
+	digest := sha256HexForTest([]byte(content))
+	finalizePath := base + "/knowledge/documents/" + documentID + "/actions/finalize"
+	finalizeBody := map[string]any{"contentSha256": digest, "mimeType": "text/plain", "byteSize": len(content)}
+
+	preflight := mustRequest(t, http.MethodOptions, baseURL+uploadURL)
+	preflight.Header.Set("Access-Control-Request-Method", http.MethodPut)
+	preflight.Header.Set("Access-Control-Request-Headers", "authorization, content-type, x-upload-token")
+	preflightResponse, err := http.DefaultClient.Do(preflight)
+	if err != nil {
+		t.Fatalf("upload preflight: %v", err)
+	}
+	_ = preflightResponse.Body.Close()
+	if preflightResponse.StatusCode != http.StatusNoContent ||
+		!strings.Contains(strings.ToLower(preflightResponse.Header.Get("Access-Control-Allow-Headers")), "x-upload-token") {
+		t.Fatalf("upload preflight = %d, allow headers = %q", preflightResponse.StatusCode, preflightResponse.Header.Get("Access-Control-Allow-Headers"))
+	}
+
+	status, unuploaded := client.request(http.MethodPost, finalizePath, finalizeBody, accessToken)
+	if status != http.StatusConflict {
+		t.Fatalf("finalize before upload = %d %v", status, unuploaded)
+	}
 
 	status, _ = doRawRequest(t, http.MethodPut, baseURL+uploadURL, []byte(content), accessToken, map[string]string{
 		"Content-Type":   "text/plain",
@@ -87,10 +108,13 @@ func TestHTTPKnowledgeUploadSearchAndACL(t *testing.T) {
 		t.Fatalf("upload content status = %d", status)
 	}
 
-	digest := sha256HexForTest([]byte(content))
-	status, finalized := client.request(http.MethodPost, base+"/knowledge/documents/"+documentID+"/actions/finalize", map[string]any{
-		"contentSha256": digest, "mimeType": "text/plain", "byteSize": len(content),
+	status, mismatch := client.request(http.MethodPost, finalizePath, map[string]any{
+		"contentSha256": strings.Repeat("0", 64), "mimeType": "text/plain", "byteSize": len(content),
 	}, accessToken)
+	if status != http.StatusConflict || mismatch["code"] != "CONTENT_HASH_MISMATCH" {
+		t.Fatalf("finalize with the wrong hash = %d %v", status, mismatch)
+	}
+	status, finalized := client.request(http.MethodPost, finalizePath, finalizeBody, accessToken)
 	if status != http.StatusAccepted {
 		t.Fatalf("finalize status = %d, body = %v", status, finalized)
 	}

@@ -133,7 +133,7 @@ func TestOvertimeWorkflowApprovalUpdatesStatus(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 	envelope := workflowEnvelope(t, mustDecodeOvertime(t, view.ApplicationID), "overtime_application", "completed")
-	if err := environment.service.applyWorkflowEvent(environment.ctx, envelope, "completed"); err != nil {
+	if err := environment.deliverWorkflowEvent(envelope); err != nil {
 		t.Fatalf("apply completed: %v", err)
 	}
 	approved, err := environment.service.GetOvertime(environment.ctx, mustDecodeOvertime(t, view.ApplicationID))
@@ -220,7 +220,7 @@ func TestOvertimeTimeOffCreditsCompTimeBalance(t *testing.T) {
 		t.Fatalf("submit: %v", err)
 	}
 	envelope := workflowEnvelope(t, mustDecodeOvertime(t, view.ApplicationID), "overtime_application", "completed")
-	if err := environment.service.applyWorkflowEvent(environment.ctx, envelope, "completed"); err != nil {
+	if err := environment.deliverWorkflowEvent(envelope); err != nil {
 		t.Fatalf("apply completed: %v", err)
 	}
 	leaveType, err := environment.store.LeaveTypeByCode(environment.ctx, testTenantID, "comp_time")

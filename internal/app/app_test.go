@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
@@ -15,12 +16,46 @@ import (
 
 	"example.com/aihr/hrms/internal/app"
 	"example.com/aihr/hrms/internal/platform/config"
+	"example.com/aihr/hrms/internal/platform/messaging"
 	"example.com/aihr/hrms/internal/platform/probes"
 	"github.com/zeromicro/go-zero/core/service"
 	"github.com/zeromicro/go-zero/rest"
 )
 
 const testVerificationCode = "135790"
+
+type failingSubscriptions struct {
+	messaging.Broker
+	count int
+}
+
+func (b *failingSubscriptions) Subscribe(ctx context.Context, subject, durable, consumer string, handler messaging.Handler) error {
+	b.count++
+	if b.count == 2 {
+		return errors.New("test subscription failure")
+	}
+	return b.Broker.Subscribe(ctx, subject, durable, consumer, handler)
+}
+
+func TestReadinessRequiresAllConfiguredConsumers(t *testing.T) {
+	application, err := app.New(t.Context(), testConfig(t), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = application.Close() })
+	if !application.Ready(false) || application.Ready(true) {
+		t.Fatal("API without local consumers should be ready; worker should not")
+	}
+	application.SetConsumersEnabled(true)
+	broker := &failingSubscriptions{Broker: application.Broker}
+	application.Broker = broker
+	if err := application.RunBackground(t.Context(), false); err == nil || broker.count != 2 {
+		t.Fatalf("partially registered consumers: calls=%d, error=%v", broker.count, err)
+	}
+	if application.ConsumersReady() || application.Ready(true) || application.Ready(false) {
+		t.Fatal("partially registered consumers must not make the configured process ready")
+	}
+}
 
 func testConfig(t *testing.T) config.Config {
 	t.Helper()
@@ -53,7 +88,9 @@ func startTestServer(t *testing.T) (string, *app.App) {
 	backgroundCtx, cancelBackground := context.WithCancel(context.Background())
 	t.Cleanup(cancelBackground)
 	application.SetConsumersEnabled(true)
-	application.RunBackground(backgroundCtx)
+	if err := application.RunBackground(backgroundCtx, false); err != nil {
+		t.Fatalf("RunBackground() error = %v", err)
+	}
 
 	port := freePort(t)
 	server, err := rest.NewServer(rest.RestConf{
@@ -436,8 +473,13 @@ func TestHTTPOrganizationAndEmployeeLifecycle(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("templates status = %d", status)
 	}
-	if len(templates["items"].([]any)) != 7 {
-		t.Fatalf("workflow templates = %d, want 7", len(templates["items"].([]any)))
+	templateItems := templates["items"].([]any)
+	var offerTemplate bool
+	for _, item := range templateItems {
+		offerTemplate = offerTemplate || item.(map[string]any)["code"] == "offer"
+	}
+	if len(templateItems) != 8 || !offerTemplate {
+		t.Fatalf("workflow templates = %d, want 8 including offer: %v", len(templateItems), templates)
 	}
 
 	// Onboarding: the manager is the requester itself, so the independent

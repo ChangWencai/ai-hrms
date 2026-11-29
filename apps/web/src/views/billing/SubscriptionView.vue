@@ -118,11 +118,15 @@ onMounted(load)
             </div>
             <div>
               <dt>席位数</dt>
-              <dd>{{ current.seatCount ?? '—' }}</dd>
+              <dd>{{ current.seatQuota ?? '不限' }}</dd>
+            </div>
+            <div>
+              <dt>AI 次数/月</dt>
+              <dd>{{ current.aiRunsPerMonth ?? '不限' }}</dd>
             </div>
             <div>
               <dt>AI Token 额度</dt>
-              <dd>{{ current.aiTokenQuota ?? '—' }}</dd>
+              <dd>{{ current.aiTokenQuota ?? '不限' }}</dd>
             </div>
             <div>
               <dt>续费方式</dt>
@@ -148,6 +152,9 @@ onMounted(load)
           </el-table-column>
           <el-table-column label="席位" width="100">
             <template #default="{ row }">{{ row.seatQuota ?? '不限' }}</template>
+          </el-table-column>
+          <el-table-column label="AI 次数/月" width="130">
+            <template #default="{ row }">{{ row.aiRunsPerMonth ?? '不限' }}</template>
           </el-table-column>
           <el-table-column label="AI Token" width="140">
             <template #default="{ row }">{{ row.aiTokenQuota ?? '不限' }}</template>

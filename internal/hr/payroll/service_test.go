@@ -28,6 +28,7 @@ const (
 type stubEmployment struct {
 	employments []employee.PayrollEmployment
 	self        []uint64
+	scope       map[uint64]struct{}
 }
 
 func (s *stubEmployment) PayrollEmployments(context.Context) ([]employee.PayrollEmployment, error) {
@@ -36,6 +37,19 @@ func (s *stubEmployment) PayrollEmployments(context.Context) ([]employee.Payroll
 
 func (s *stubEmployment) SelfEmploymentIDs(context.Context) ([]uint64, error) {
 	return s.self, nil
+}
+
+func (s *stubEmployment) ScopedEmployeeIDs(context.Context) (map[uint64]struct{}, error) {
+	return s.scope, nil
+}
+
+func (s *stubEmployment) EmploymentSnapshot(_ context.Context, employmentID uint64) (employee.EmploymentSnapshot, error) {
+	for _, employment := range s.employments {
+		if employment.EmploymentID == employmentID {
+			return employee.EmploymentSnapshot{EmploymentID: employmentID, EmployeeID: employment.EmployeeID}, nil
+		}
+	}
+	return employee.EmploymentSnapshot{}, apperr.NotFound
 }
 
 func newTestService(t *testing.T) (*Service, *stubEmployment, context.Context) {

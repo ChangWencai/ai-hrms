@@ -42,6 +42,9 @@ func (stubOrg) LegalEntity(context.Context, uint64, uint64) (org.LegalEntity, er
 func (stubOrg) ListLegalEntities(context.Context) ([]org.LegalEntityView, error) {
 	return []org.LegalEntityView{{ID: ids.Encode(ids.LegalEntity, testLegalEntity), Name: "主体", Status: "active"}}, nil
 }
+func (o stubOrg) ListLegalEntitiesForTenant(ctx context.Context, _ uint64) ([]org.LegalEntityView, error) {
+	return o.ListLegalEntities(ctx)
+}
 func (stubOrg) DescendantDepartmentIDsForTenant(context.Context, uint64, uint64) ([]uint64, error) {
 	return []uint64{testDepartment}, nil
 }
@@ -172,5 +175,72 @@ func TestEmploymentRequiresKnownOrgReferences(t *testing.T) {
 		EmploymentType: "invalid_type", HiredOn: "2026-01-05",
 	}); err == nil {
 		t.Fatal("invalid employment type must be rejected")
+	}
+}
+
+func TestOffboardingChecklistRequiresApprovalAndBlocksCompletion(t *testing.T) {
+	service, ctx := newTestService(t)
+	employee, err := service.CreateEmployee(ctx, CreateEmployeeInput{DisplayName: "离职员工"})
+	if err != nil {
+		t.Fatalf("create employee: %v", err)
+	}
+	employeeID, err := ids.Decode(ids.Employee, employee.EmployeeID)
+	if err != nil {
+		t.Fatalf("decode employee id: %v", err)
+	}
+	employment, err := service.CreateEmployment(ctx, CreateEmploymentInput{
+		EmployeeID: employeeID, LegalEntityID: testLegalEntity, DepartmentID: testDepartment,
+		EmploymentType: "full_time", HiredOn: "2026-01-05",
+	})
+	if err != nil {
+		t.Fatalf("create employment: %v", err)
+	}
+	employmentID, err := ids.Decode(ids.Employment, employment.EmploymentID)
+	if err != nil {
+		t.Fatalf("decode employment id: %v", err)
+	}
+
+	caseView, err := service.CreateOffboardingCase(ctx, CreateOffboardingInput{
+		EmploymentID: employmentID, RequestedLastDay: "2026-12-31",
+	})
+	if err != nil {
+		t.Fatalf("create offboarding case: %v", err)
+	}
+	if len(caseView.Checklist) != 3 || caseView.Checklist[0].Done {
+		t.Fatalf("new offboarding checklist = %+v", caseView.Checklist)
+	}
+	caseID, err := ids.Decode(ids.Offboarding, caseView.CaseID)
+	if err != nil {
+		t.Fatalf("decode offboarding id: %v", err)
+	}
+
+	if _, err := service.UpdateOffboardingChecklist(ctx, caseID, "handover", true, caseView.Version); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("checklist update before approval error = %v", err)
+	}
+	if err := service.store.DB().Model(&OffboardingCase{}).
+		Where("tenant_id = ? AND id = ?", testTenantID, caseID).
+		Update("status", CaseApproved).Error; err != nil {
+		t.Fatalf("approve case fixture: %v", err)
+	}
+	if _, err := service.CompleteOffboardingCase(ctx, caseID); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("completion with missing required item error = %v", err)
+	}
+
+	updated, err := service.UpdateOffboardingChecklist(ctx, caseID, "handover", true, caseView.Version)
+	if err != nil {
+		t.Fatalf("complete handover: %v", err)
+	}
+	if updated.Version != caseView.Version+1 || !updated.Checklist[0].Done {
+		t.Fatalf("updated checklist = %+v", updated)
+	}
+	if _, err := service.UpdateOffboardingChecklist(ctx, caseID, "handover", false, caseView.Version); !apperr.Is(err, "RESOURCE_VERSION_CONFLICT") {
+		t.Fatalf("stale checklist update error = %v", err)
+	}
+	completed, err := service.CompleteOffboardingCase(ctx, caseID)
+	if err != nil {
+		t.Fatalf("complete offboarding: %v", err)
+	}
+	if completed.Status != CaseCompleted {
+		t.Fatalf("completion status = %q", completed.Status)
 	}
 }

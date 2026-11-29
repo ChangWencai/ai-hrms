@@ -28,6 +28,8 @@ type Subscription struct {
 	EventTypesJSON   types.JSON `gorm:"column:event_types_json;type:text"`
 	Status           string     `gorm:"column:status;size:24;not null;default:active"`
 	LastEventAt      *time.Time `gorm:"column:last_event_at"`
+	LastPublishedAt  *time.Time `gorm:"column:last_published_at"`
+	LastOutboxID     uint64     `gorm:"column:last_outbox_id;not null;default:0"`
 	LastStatus       *string    `gorm:"column:last_status;size:24"`
 	LastError        *string    `gorm:"column:last_error;size:512"`
 	LastDeliveredAt  *time.Time `gorm:"column:last_delivered_at"`

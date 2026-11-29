@@ -407,7 +407,7 @@ func (s *Store) PublishPayslips(tx *gorm.DB, tenantID uint64, runEmployeeIDs []u
 	return nil
 }
 
-// PayslipsByEmployments lists payslips of the given employments.
+// PayslipsByEmployments lists published payslips of the given employments.
 func (s *Store) PayslipsByEmployments(ctx context.Context, tenantID uint64, employmentIDs []uint64) ([]Payslip, []RunEmployee, error) {
 	if len(employmentIDs) == 0 {
 		return nil, nil, nil
@@ -425,7 +425,7 @@ func (s *Store) PayslipsByEmployments(ctx context.Context, tenantID uint64, empl
 	var payslips []Payslip
 	if len(employeeIDs) > 0 {
 		if err := s.db.WithContext(ctx).
-			Where("tenant_id = ? AND payroll_run_employee_id IN ?", tenantID, employeeIDs).
+			Where("tenant_id = ? AND payroll_run_employee_id IN ? AND status = ?", tenantID, employeeIDs, PayslipPublished).
 			Find(&payslips).Error; err != nil {
 			return nil, nil, errors.New("could not list payslips")
 		}

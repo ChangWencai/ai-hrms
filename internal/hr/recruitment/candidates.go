@@ -332,7 +332,7 @@ var allowedTransitions = map[string][]string{
 	StageApplied:   {StageScreening, StageRejected},
 	StageScreening: {StageInterview, StageRejected},
 	StageInterview: {StageOffer, StageRejected},
-	StageOffer:     {StageHired, StageRejected},
+	StageOffer:     {StageRejected},
 }
 
 // AdvanceApplication moves the application stage with transition validation.
@@ -366,8 +366,6 @@ func (s *Service) AdvanceApplication(ctx context.Context, applicationID uint64, 
 		if reason := strings.TrimSpace(input.ReasonCode); reason != "" {
 			updates["disposition_reason_code"] = reason
 		}
-	case StageHired:
-		updates["status"] = ApplicationHired
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if updateErr := s.store.UpdateApplication(tx, actor.TenantID, applicationID, updates); updateErr != nil {

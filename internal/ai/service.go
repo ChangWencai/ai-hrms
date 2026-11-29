@@ -7,6 +7,7 @@ import (
 	"errors"
 	"log/slog"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"example.com/aihr/hrms/internal/hr/attendance"
@@ -115,11 +116,13 @@ type TrainingGateway interface {
 
 // Options configures the AI runtime.
 type Options struct {
-	Store       *Store
-	Cipher      *secrets.Cipher
-	Outbox      *outbox.Writer
-	Audit       *audit.Store
-	Identity    Identity
+	Store    *Store
+	Cipher   *secrets.Cipher
+	Outbox   *outbox.Writer
+	Audit    *audit.Store
+	Identity Identity
+	// AISettings supplies live tenant tool flags. Nil preserves built-in defaults.
+	AISettings  AISettingsReader
 	Knowledge   KnowledgeGateway
 	Attendance  AttendanceGateway
 	Payroll     PayrollGateway
@@ -147,20 +150,24 @@ type UsageRollup interface {
 
 // Service implements conversations, runs, tools and memory.
 type Service struct {
-	store       *Store
-	cipher      *secrets.Cipher
-	outbox      *outbox.Writer
-	audit       *audit.Store
-	identity    Identity
-	knowledge   KnowledgeGateway
-	attendance  AttendanceGateway
-	payroll     PayrollGateway
-	performance PerformanceGateway
-	training    TrainingGateway
-	recruitment RecruitmentGateway
-	gateway     ModelGateway
-	log         *slog.Logger
-	now         func() time.Time
+	store                 *Store
+	cipher                *secrets.Cipher
+	outbox                *outbox.Writer
+	audit                 *audit.Store
+	identity              Identity
+	aiSettings            AISettingsReader
+	workflowApprovals     WorkflowApprovalReader
+	nextWorkflowReconcile atomic.Int64
+	knowledge             KnowledgeGateway
+	attendance            AttendanceGateway
+	payroll               PayrollGateway
+	humanCapitalCost      HumanCapitalCostReader
+	performance           PerformanceGateway
+	training              TrainingGateway
+	recruitment           RecruitmentGateway
+	gateway               ModelGateway
+	log                   *slog.Logger
+	now                   func() time.Time
 
 	// planLimit gates new runs against the tenant plan quota. Nil means the
 	// deployment does not enforce AI quotas (e.g. local development).
@@ -207,6 +214,7 @@ func NewService(options Options) (*Service, error) {
 		outbox:                options.Outbox,
 		audit:                 options.Audit,
 		identity:              options.Identity,
+		aiSettings:            options.AISettings,
 		knowledge:             options.Knowledge,
 		attendance:            options.Attendance,
 		payroll:               options.Payroll,
@@ -534,7 +542,7 @@ func (s *Service) runView(ctx context.Context, run Run) (RunView, error) {
 		}
 	}
 	switch run.Status {
-	case RunQueued, RunRunning:
+	case RunQueued, RunRunning, RunAwaitingApproval:
 		view.AllowedActions = append(view.AllowedActions, "cancel")
 	case RunAwaitingConfirmation:
 		view.AllowedActions = append(view.AllowedActions, "cancel", "decide-confirmation")
@@ -567,10 +575,14 @@ func (s *Service) runView(ctx context.Context, run Run) (RunView, error) {
 					summary = arguments
 				}
 			}
+			tool, toolErr := s.store.ToolByID(ctx, actor.TenantID, invocation.ToolID)
+			if toolErr != nil {
+				return RunView{}, apperr.From(toolErr)
+			}
 			view.PendingConfirmation = &ConfirmationView{
 				RequestID: ids.Encode(ids.Approval, approval.ID),
-				ToolCode:  invocation.PermissionCode,
-				ToolName:  toolDisplayName(invocation.PermissionCode),
+				ToolCode:  tool.ToolCode,
+				ToolName:  toolDisplayName(tool.ToolCode),
 				RiskLevel: invocation.RiskLevel,
 				Summary:   summary,
 				ExpiresAt: approval.ExpiresAt,
@@ -581,18 +593,10 @@ func (s *Service) runView(ctx context.Context, run Run) (RunView, error) {
 }
 
 func toolDisplayName(toolCode string) string {
-	switch toolCode {
-	case ToolLeaveSubmit:
-		return "提交请假申请"
-	case ToolLeavePreview:
-		return "请假预览"
-	case ToolLeaveBalance:
-		return "查询假期余额"
-	case ToolKnowledgeSearch:
-		return "检索企业制度"
-	default:
-		return toolCode
+	if spec, ok := specByCode(toolCode); ok {
+		return spec.DisplayName
 	}
+	return toolCode
 }
 
 // ToolInvocationView is the governance projection of one tool invocation. Tool

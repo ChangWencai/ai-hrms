@@ -39,6 +39,50 @@ jobs:
       - name: 结构化检查(表与迁移计数、路由一致性)
         run: make db-check
 
+  mysql-migrations:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: hrms-ci-only
+          MYSQL_ROOT_HOST: "%"
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      HR_MYSQL_ADDR: 127.0.0.1:3306
+      HR_MIGRATE_MYSQL_USER: root
+      HR_MIGRATE_MYSQL_PASSWORD: hrms-ci-only
+      MYSQL_PWD: hrms-ci-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27"
+          cache: true
+      - name: 验证空库、旧库升级和迁移重跑
+        run: |
+          mysql -h 127.0.0.1 -u root -e 'CREATE DATABASE hrms_ci_fresh; CREATE DATABASE hrms_ci_legacy;'
+          go build -o /tmp/hrms-migrate ./apps/migrate
+          export HR_MYSQL_DATABASE=hrms_ci_fresh
+          /tmp/hrms-migrate -dry-run
+          test "$(mysql -h 127.0.0.1 -u root -N -e 'SHOW TABLES FROM hrms_ci_fresh' | wc -l)" -eq 0
+          /tmp/hrms-migrate
+          /tmp/hrms-migrate | tee /tmp/hrms-migration-replay.log
+          grep -F 'applied 0 migration(s)' /tmp/hrms-migration-replay.log
+          export HR_MYSQL_DATABASE=hrms_ci_legacy
+          mysql -h 127.0.0.1 -u root hrms_ci_legacy < docs/ai-native-hr/DATABASE_SCHEMA.sql
+          if /tmp/hrms-migrate -baseline-through 0002; then
+            echo 'Migration adoption accepted unapplied schema' >&2
+            exit 1
+          fi
+          /tmp/hrms-migrate -baseline-through 0001
+          diff \
+            <(mysql -h 127.0.0.1 -u root -N -e 'SELECT version, checksum FROM hrms_ci_fresh.schema_migrations ORDER BY version') \
+            <(mysql -h 127.0.0.1 -u root -N -e 'SELECT version, checksum FROM hrms_ci_legacy.schema_migrations ORDER BY version')
+
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -72,3 +116,5 @@ jobs:
         run: docker build --build-arg BUILD_TARGET=gateway-api -t aihr/hrms-gateway-api:${{ github.sha }} .
       - name: 构建 worker 镜像
         run: docker build --build-arg BUILD_TARGET=event-worker -t aihr/hrms-event-worker:${{ github.sha }} .
+      - name: 构建迁移镜像
+        run: docker build --build-arg BUILD_TARGET=migrate -t aihr/hrms-migrate:${{ github.sha }} .

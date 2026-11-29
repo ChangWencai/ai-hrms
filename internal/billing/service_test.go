@@ -59,7 +59,7 @@ func TestPlanLifecycle(t *testing.T) {
 	service, ctx := newTestService(t)
 	plan, err := service.CreatePlan(ctx, CreatePlanInput{
 		Code: "starter", Name: "入门版", Description: "适合小团队",
-		MonthlyPriceCents: 9900, SeatQuota: 20, AITokenQuota: 1000000,
+		MonthlyPriceCents: 9900, SeatQuota: 20, AIRunsPerMonth: 200, AITokenQuota: 1000000,
 	})
 	if err != nil {
 		t.Fatalf("create plan: %v", err)
@@ -69,6 +69,20 @@ func TestPlanLifecycle(t *testing.T) {
 	}
 	if plan.Description != "适合小团队" || plan.Currency != "CNY" {
 		t.Fatalf("plan extras = %+v", plan)
+	}
+	storedPlan, err := service.store.PlanByID(ctx, mustParseID(t, plan.PlanID))
+	if err != nil {
+		t.Fatalf("load created plan: %v", err)
+	}
+	limits := decodeLimits(storedPlan.LimitsJSON)
+	if limits.AITokenQuota == nil || *limits.AITokenQuota != 1000000 {
+		t.Fatalf("token quota = %v, want 1000000", limits.AITokenQuota)
+	}
+	if limits.AIRunsPerMonth == nil || *limits.AIRunsPerMonth != 200 {
+		t.Fatalf("AI run quota = %v, want 200", limits.AIRunsPerMonth)
+	}
+	if plan.AIRunsPerMonth == nil || *plan.AIRunsPerMonth != 200 {
+		t.Fatalf("plan AI run quota = %v, want 200", plan.AIRunsPerMonth)
 	}
 	// 重复编码必须拒绝,否则会污染订阅引用。
 	if _, err := service.CreatePlan(ctx, CreatePlanInput{Code: "starter", Name: "重复"}); err == nil {
@@ -91,13 +105,35 @@ func TestPlanLifecycle(t *testing.T) {
 	if repriced.MonthlyPriceCents != 12900 {
 		t.Fatalf("price = %d", repriced.MonthlyPriceCents)
 	}
+	unlimited := uint64(0)
+	unlimitedSeats := uint32(0)
+	cleared, err := service.UpdatePlan(ctx, planID, UpdatePlanInput{
+		SeatQuota: &unlimitedSeats, AIRunsPerMonth: &unlimited, AITokenQuota: &unlimited,
+	})
+	if err != nil {
+		t.Fatalf("clear plan quotas: %v", err)
+	}
+	if cleared.SeatQuota != nil || cleared.AIRunsPerMonth != nil || cleared.AITokenQuota != nil {
+		t.Fatalf("zero quotas should mean unlimited, got %+v", cleared)
+	}
+}
+
+func TestLegacyAIRunLimitIsNotATokenQuota(t *testing.T) {
+	runLimit := uint64(200)
+	limits := PlanLimits{AIRunsPerMonth: &runLimit}
+
+	if limits.TokenQuota() != nil {
+		t.Fatalf("legacy AI run limit %d was exposed as a token quota", runLimit)
+	}
 }
 
 // TestAssignSubscriptionClosesPreviousPeriod 验证换套餐时旧订阅期被关闭,
 // 历史保留,且下一期从生效日前一天结束。
 func TestAssignSubscriptionClosesPreviousPeriod(t *testing.T) {
 	service, ctx := newTestService(t)
-	starter, err := service.CreatePlan(ctx, CreatePlanInput{Code: "starter", Name: "入门版"})
+	starter, err := service.CreatePlan(ctx, CreatePlanInput{
+		Code: "starter", Name: "入门版", SeatQuota: 20, AIRunsPerMonth: 200, AITokenQuota: 1000000,
+	})
 	if err != nil {
 		t.Fatalf("plan: %v", err)
 	}
@@ -117,6 +153,11 @@ func TestAssignSubscriptionClosesPreviousPeriod(t *testing.T) {
 	}
 	if first.Status != SubscriptionActive || first.EndsOn == nil || *first.EndsOn != "2027-06-30" {
 		t.Fatalf("first = %+v", first)
+	}
+	if first.SeatQuota == nil || *first.SeatQuota != 20 ||
+		first.AIRunsPerMonth == nil || *first.AIRunsPerMonth != 200 ||
+		first.AITokenQuota == nil || *first.AITokenQuota != 1000000 {
+		t.Fatalf("subscription plan quotas = %+v", first)
 	}
 	// 升级到专业版,从 2027-03-01 开始:旧期应关闭在 2027-02-28。
 	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
@@ -455,5 +496,45 @@ func TestGenerateInvoiceWithinQuotaHasNoAISurcharge(t *testing.T) {
 	}
 	if invoice.TotalAmountCents != 9900 {
 		t.Fatalf("total = %d, want 9900", invoice.TotalAmountCents)
+	}
+}
+
+func TestGenerateInvoiceUsesHistoricalPlanAndRejectsPartialPeriod(t *testing.T) {
+	service, ctx := newTestService(t)
+	starter, err := service.CreatePlan(ctx, CreatePlanInput{
+		Code: "starter", Name: "入门版", MonthlyPriceCents: 9900,
+	})
+	if err != nil {
+		t.Fatalf("create starter plan: %v", err)
+	}
+	pro, err := service.CreatePlan(ctx, CreatePlanInput{
+		Code: "pro", Name: "专业版", MonthlyPriceCents: 29900,
+	})
+	if err != nil {
+		t.Fatalf("create pro plan: %v", err)
+	}
+
+	tenantID := uint64(9502)
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: mustParseID(t, starter.PlanID), StartsOn: "2027-01-01",
+	}); err != nil {
+		t.Fatalf("assign starter plan: %v", err)
+	}
+	if _, err := service.AssignSubscription(ctx, tenantID, AssignSubscriptionInput{
+		PlanID: mustParseID(t, pro.PlanID), StartsOn: "2027-02-15",
+	}); err != nil {
+		t.Fatalf("assign pro plan: %v", err)
+	}
+
+	january, err := service.GenerateInvoice(ctx, tenantID, "2027-01")
+	if err != nil {
+		t.Fatalf("generate historical invoice: %v", err)
+	}
+	if january.PlanCode != "starter" || january.PlanAmountCents != 9900 {
+		t.Fatalf("historical plan = %q at %d cents, want starter at 9900 cents", january.PlanCode, january.PlanAmountCents)
+	}
+
+	if _, err := service.GenerateInvoice(ctx, tenantID, "2027-02"); err == nil {
+		t.Fatal("expected partial-month plan change to be rejected")
 	}
 }

@@ -103,7 +103,7 @@ func CORS(origins []string) Middleware {
 				header := w.Header()
 				header.Set("Access-Control-Allow-Origin", origin)
 				header.Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-				header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, X-Request-ID, traceparent, Last-Event-ID")
+				header.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Idempotency-Key, If-Match, X-Request-ID, traceparent, Last-Event-ID, X-Upload-Token")
 				header.Set("Access-Control-Expose-Headers", "X-Request-ID, ETag, Location, Retry-After")
 				header.Set("Access-Control-Max-Age", "600")
 				header.Add("Vary", "Origin")

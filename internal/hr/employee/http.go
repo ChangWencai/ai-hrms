@@ -753,6 +753,43 @@ func (h *Handlers) GetOffboardingCase(w http.ResponseWriter, r *http.Request) {
 		httpx.WriteError(w, r, err)
 		return
 	}
+	httpx.SetETag(w, view.Version)
+	httpx.WriteJSON(w, http.StatusOK, view)
+}
+
+type updateOffboardingChecklistRequest struct {
+	Code string `json:"code"`
+	Done bool   `json:"done"`
+}
+
+// UpdateOffboardingChecklist handles PATCH /v1/tenants/{tenantId}/offboarding-cases/{caseId}/checklist.
+func (h *Handlers) UpdateOffboardingChecklist(w http.ResponseWriter, r *http.Request) {
+	if !h.require(w, r, "employee.lifecycle.manage") {
+		return
+	}
+	caseID, ok := pathID(w, r, "caseId", ids.Offboarding)
+	if !ok {
+		return
+	}
+	version, present, err := httpx.IfMatch(r)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	if !present {
+		httpx.WriteError(w, r, apperr.Validation(apperr.FieldError{Field: "If-Match", Code: "REQUIRED", Message: "更新离职清单必须携带 If-Match 版本。"}))
+		return
+	}
+	body, ok := decodeBody[updateOffboardingChecklistRequest](w, r)
+	if !ok {
+		return
+	}
+	view, err := h.service.UpdateOffboardingChecklist(r.Context(), caseID, body.Code, body.Done, version)
+	if err != nil {
+		httpx.WriteError(w, r, err)
+		return
+	}
+	httpx.SetETag(w, view.Version)
 	httpx.WriteJSON(w, http.StatusOK, view)
 }
 

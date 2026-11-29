@@ -17,7 +17,7 @@ export interface WebhookSubscription {
 export interface CreateWebhookSubscriptionInput {
   name: string
   targetUrl: string
-  secret?: string
+  secret: string
   eventTypes: string[]
 }
 

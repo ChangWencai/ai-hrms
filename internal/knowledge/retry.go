@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
-	"gorm.io/gorm"
 )
 
 // RetryDocumentIndexing re-runs indexing for a document whose previous attempt
@@ -33,10 +32,11 @@ func (s *Service) RetryDocumentIndexing(ctx context.Context, documentID uint64) 
 	// FinalizeDocument only accepts draft/queued, so a failed document is moved
 	// back to queued first; the indexing itself stays in one implementation.
 	if document.ProcessingStatus == DocumentFailed {
-		if updateErr := s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			return s.store.UpdateDocument(tx, actor.TenantID, documentID, map[string]any{"processing_status": DocumentQueued})
-		}); updateErr != nil {
-			return DocumentView{}, apperr.From(updateErr)
+		result := s.store.DB().WithContext(ctx).Model(&Document{}).
+			Where("tenant_id = ? AND id = ? AND archived_at IS NULL AND processing_status = ?", actor.TenantID, documentID, DocumentFailed).
+			Update("processing_status", DocumentQueued)
+		if result.Error != nil {
+			return DocumentView{}, apperr.From(result.Error)
 		}
 	}
 	return s.FinalizeDocument(ctx, documentID, FinalizeDocumentInput{

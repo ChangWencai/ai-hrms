@@ -61,14 +61,14 @@ func TestApplyRunsOnce(t *testing.T) {
 	migrations, _ := Load(dir)
 	db := newDB(t)
 
-	result, err := Apply(db, migrations, false, false)
+	result, err := Apply(db, migrations, "", false)
 	if err != nil {
 		t.Fatalf("first apply: %v", err)
 	}
 	if len(result.Applied) != 1 {
 		t.Fatalf("applied = %v", result.Applied)
 	}
-	result, err = Apply(db, migrations, false, false)
+	result, err = Apply(db, migrations, "", false)
 	if err != nil {
 		t.Fatalf("second apply: %v", err)
 	}
@@ -83,32 +83,44 @@ func TestApplyDetectsModifiedMigration(t *testing.T) {
 	writeMigration(t, dir, "0002_create.sql", "CREATE TABLE demo (id INTEGER);")
 	migrations, _ := Load(dir)
 	db := newDB(t)
-	if _, err := Apply(db, migrations, false, false); err != nil {
+	if _, err := Apply(db, migrations, "", false); err != nil {
 		t.Fatalf("apply: %v", err)
 	}
 	writeMigration(t, dir, "0002_create.sql", "CREATE TABLE demo (id INTEGER, extra INTEGER);")
 	modified, _ := Load(dir)
-	if _, err := Apply(db, modified, false, false); err == nil {
+	if _, err := Apply(db, modified, "", false); err == nil {
 		t.Fatal("expected checksum mismatch error")
 	}
 }
 
-// TestApplyBaselineRecordsWithoutExecuting 验证 baseline 只登记不执行。
-func TestApplyBaselineRecordsWithoutExecuting(t *testing.T) {
+func TestAdoptRejectsMissingSchemaAndDoesNotWriteMigrationHistory(t *testing.T) {
 	dir := t.TempDir()
 	writeMigration(t, dir, "0002_create.sql", "CREATE TABLE demo (id INTEGER);")
 	migrations, _ := Load(dir)
 	db := newDB(t)
-	result, err := Apply(db, migrations, true, false)
-	if err != nil {
-		t.Fatalf("baseline: %v", err)
+	if _, err := Apply(db, migrations, "0002", false); err == nil {
+		t.Fatal("expected missing schema error")
 	}
-	if len(result.Applied) != 1 {
-		t.Fatalf("applied = %v", result.Applied)
+	if db.Migrator().HasTable(&Applied{}) || db.Migrator().HasTable("demo") {
+		t.Fatal("failed adoption must leave the database untouched")
 	}
-	// 表不应被创建。
-	if db.Migrator().HasTable("demo") {
-		t.Fatal("baseline must not execute SQL")
+}
+
+func TestAdoptVerifiesInstalledVersionsAndAppliesLaterOnes(t *testing.T) {
+	dir := t.TempDir()
+	writeMigration(t, dir, "0002_create.sql", "CREATE TABLE demo (id INTEGER);")
+	writeMigration(t, dir, "0003_alter.sql", "ALTER TABLE demo ADD COLUMN info TEXT;")
+	migrations, _ := Load(dir)
+	db := newDB(t)
+	if err := db.Exec("CREATE TABLE demo (id INTEGER)").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Apply(db, migrations, "0003", false); err == nil {
+		t.Fatal("adoption must reject a missing ALTER effect")
+	}
+	result, err := Apply(db, migrations, "0002", false)
+	if err != nil || len(result.Applied) != 2 || !db.Migrator().HasColumn("demo", "info") {
+		t.Fatalf("adoption and upgrade: result=%+v, err=%v", result, err)
 	}
 }
 
@@ -118,14 +130,14 @@ func TestApplyDryRunChangesNothing(t *testing.T) {
 	writeMigration(t, dir, "0002_create.sql", "CREATE TABLE demo (id INTEGER);")
 	migrations, _ := Load(dir)
 	db := newDB(t)
-	result, err := Apply(db, migrations, false, true)
+	result, err := Apply(db, migrations, "", true)
 	if err != nil {
 		t.Fatalf("dry-run: %v", err)
 	}
 	if len(result.Pending) != 1 || len(result.Applied) != 0 {
 		t.Fatalf("result = %+v", result)
 	}
-	if db.Migrator().HasTable("demo") {
-		t.Fatal("dry-run must not execute SQL")
+	if db.Migrator().HasTable("demo") || db.Migrator().HasTable(&Applied{}) {
+		t.Fatal("dry-run must not execute SQL or write migration history")
 	}
 }

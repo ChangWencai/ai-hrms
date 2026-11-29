@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 import { enterpriseLanding } from '@/router/landing'
+import { clearPendingInvitation, INVITATION_ROUTE } from '@/features/invitations/pending'
 
 const router = useRouter()
 const session = useSessionStore()
@@ -29,6 +30,7 @@ async function choose(tenantId: string): Promise<void> {
 }
 
 async function logout(): Promise<void> {
+  clearPendingInvitation()
   await session.logout()
   await router.replace('/login')
 }
@@ -37,7 +39,7 @@ async function logout(): Promise<void> {
 <template>
   <section class="card">
     <h1 class="title">选择企业</h1>
-    <p class="muted small">你在多个企业有有效成员关系。选择后将按该成员身份签发令牌，并清空上一家企业的缓存与页面状态。</p>
+    <p class="muted small">选择你要进入的企业，或通过邀请加入新的企业。</p>
 
     <div v-if="activeMemberships.length === 0" class="empty-state">
       <el-empty description="当前账号没有有效企业成员关系" :image-size="72">
@@ -69,7 +71,8 @@ async function logout(): Promise<void> {
     </div>
 
     <p class="muted small help">
-      找不到企业？请联系该企业管理员邀请；受邀人需先完成手机号登录，再验证邀请邮箱后接受邀请。
+      <router-link :to="{ name: INVITATION_ROUTE }">受邀加入企业</router-link>
+      · 找不到企业？请联系企业管理员发送邀请。
     </p>
   </section>
 </template>

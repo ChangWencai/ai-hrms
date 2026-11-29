@@ -142,6 +142,17 @@ func (s *Store) BoundToolIDsByVersionTx(tx *gorm.DB, tenantID, agentVersionID ui
 	return result, nil
 }
 
+// AgentToolBindings reads enabled and disabled bindings together so an
+// intentionally disabled version is distinguishable from a legacy one.
+func (s *Store) AgentToolBindings(ctx context.Context, tenantID, agentVersionID uint64) ([]AgentTool, error) {
+	var bindings []AgentTool
+	if err := s.db.WithContext(ctx).Select("tool_id", "enabled").
+		Where("tenant_id = ? AND agent_version_id = ?", tenantID, agentVersionID).Find(&bindings).Error; err != nil {
+		return nil, errors.New("could not read agent tool bindings")
+	}
+	return bindings, nil
+}
+
 // AgentToolIDs lists the enabled tool ids bound to an agent version.
 func (s *Store) AgentToolIDs(ctx context.Context, tenantID, agentVersionID uint64) ([]uint64, error) {
 	var ids []uint64
@@ -225,6 +236,19 @@ func (s *Store) ToolsByCodes(ctx context.Context, tenantID uint64, codes []strin
 		result[record.ToolCode] = record
 	}
 	return result, nil
+}
+
+// ToolByID resolves the exact tool record captured by an invocation.
+func (s *Store) ToolByID(ctx context.Context, tenantID, id uint64) (Tool, error) {
+	var record Tool
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Tool{}, apperr.NotFound
+	}
+	if err != nil {
+		return Tool{}, errors.New("could not read ai tool")
+	}
+	return record, nil
 }
 
 // ---------------------------------------------------------------- conversations
@@ -510,10 +534,11 @@ func (s *Store) UpdateToolInvocation(tx *gorm.DB, tenantID, id uint64, updates m
 	return nil
 }
 
-// ToolInvocationByID loads one invocation.
-func (s *Store) ToolInvocationByID(ctx context.Context, tenantID, id uint64) (ToolInvocation, error) {
+// ToolInvocationForRun loads an invocation through its tenant-scoped run step.
+func (s *Store) ToolInvocationForRun(ctx context.Context, tenantID, runID, id uint64) (ToolInvocation, error) {
 	var record ToolInvocation
-	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ?", tenantID, id).First(&record).Error
+	steps := s.db.WithContext(ctx).Model(&RunStep{}).Select("id").Where("tenant_id = ? AND agent_run_id = ?", tenantID, runID)
+	err := s.db.WithContext(ctx).Where("tenant_id = ? AND id = ? AND agent_run_step_id IN (?)", tenantID, id, steps).First(&record).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ToolInvocation{}, apperr.NotFound
 	}
@@ -569,11 +594,26 @@ func (s *Store) ApprovalRequestByID(ctx context.Context, tenantID, id uint64) (A
 	return record, nil
 }
 
-// UpdateApprovalRequest applies a partial update.
-func (s *Store) UpdateApprovalRequest(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
-	result := s.conn(tx).Model(&ApprovalRequest{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
+// ClaimConfirmation consumes a pending user decision once, before any domain write.
+func (s *Store) ClaimConfirmation(tx *gorm.DB, tenantID, runID, requestID, membershipID uint64, decision string, now time.Time) error {
+	var run Run
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND id = ?", tenantID, runID).Take(&run).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && run.Status != RunAwaitingConfirmation) {
+		return apperr.InvalidState.WithDetail("该运行已不在等待确认状态。")
+	}
+	if err != nil {
+		return errors.New("could not lock ai run for confirmation")
+	}
+	result := tx.Model(&ApprovalRequest{}).
+		Where("tenant_id = ? AND id = ? AND requested_by_membership_id = ? AND decision_type = ? AND status = ? AND expires_at > ?",
+			tenantID, requestID, membershipID, "user_confirmation", ConfirmationPending, now).
+		Updates(map[string]any{"status": decision, "decided_at": now, "approved_by_membership_id": membershipID})
 	if result.Error != nil {
-		return errors.New("could not update ai approval request")
+		return errors.New("could not claim ai approval request")
+	}
+	if result.RowsAffected != 1 {
+		return apperr.InvalidState.WithDetail("该确认请求已处理或已过期。")
 	}
 	return nil
 }

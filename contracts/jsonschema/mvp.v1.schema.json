@@ -585,6 +585,24 @@
         }
       }
     },
+    "offerAcceptedV1": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "offerId",
+        "recordedByMembershipId"
+      ],
+      "properties": {
+        "offerId": {
+          "type": "string",
+          "pattern": "^offer_[0-9a-z]+$"
+        },
+        "recordedByMembershipId": {
+          "type": "string",
+          "pattern": "^mem_[0-9a-z]+$"
+        }
+      }
+    },
     "onboardingCaseSubmittedV1": {
       "type": "object",
       "additionalProperties": true,

@@ -91,7 +91,9 @@ func Run(name string, worker bool) error {
 	// this call: otherwise the worker process can never report itself ready.
 	role := cfg.Runtime.ConsumerRole
 	application.SetConsumersEnabled(consumesEvents(role, worker))
-	application.RunBackground(backgroundCtx)
+	if err := application.RunBackground(backgroundCtx, worker); err != nil {
+		return err
+	}
 	ready := application.Ready(worker)
 	deps := probes.Dependencies{
 		DB:         application.Connections.SQL,

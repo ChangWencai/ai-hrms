@@ -165,18 +165,30 @@ make image-build          # 生产 API 镜像 aihr/hrms-gateway-api
 make image-build-worker   # worker 镜像 aihr/hrms-event-worker
 ```
 
-镜像内是静态编译（`CGO_ENABLED=0`）的二进制，运行层只含二进制与 CA 证书，以非 root 用户运行。首次构建需要拉取 Go 基础镜像并编译全部依赖，建议为 Docker 分配至少 4 GB 内存。
+网关运行层含解析 PDF/DOCX/XLSX 所需的 Bubblewrap、`prlimit`、Poppler 及字体，
+并以 root 所有、不可由服务账号写入的 `/usr/local/bin/hr-document-parser` 提供解析。
+服务仍以 UID 10001 运行。worker 和迁移镜像不安装这些工具或 helper。首次构建需要
+拉取 Go 基础镜像并编译全部依赖，建议为 Docker 分配至少 4 GB 内存。
+
+隔离解析依赖容器运行时允许 Bubblewrap 创建用户命名空间。默认 seccomp 拒绝相关调用时，
+二进制文件仍可正常提供普通 API 和文本知识文件处理，二进制文档解析会失败关闭。不要以
+privileged、增加 Linux capabilities、关闭 seccomp 或 unconfined 配置运行服务。打包验证
+命令为 `make image-test-parser`，它使用 `--cap-drop ALL`、`no-new-privileges`、只读根文件
+系统和无网络容器。只有目标平台的安全负责人批准了具体 seccomp 配置后，才可用
+`PARSER_SECCOMP_PROFILE` 显式测试该配置。当前验证过的 seccomp 配置仅是本机 Docker
+诊断配置，不作为通用生产配置发布。Kubernetes 集群不可用，尚未验证 Kubernetes namespace
+策略，因此不能据此宣称 Kubernetes 上的隔离解析已受支持。
 
 容器化部署时，API 需通过环境变量注入 `HR_JWT_SIGNING_KEY`、`HR_ENCRYPTION_KEY`、`HR_LOOKUP_HMAC_KEY`、数据库口令等（见 `scripts/init-env.sh` 生成的 `.env`）；这些密钥不得写入镜像。
 
 ## 5. 迁移与升级
 
 1. 备份数据库（见 4.1）。
-2. 按编号顺序应用 `migrations/` 中**尚未执行**的 SQL。迁移只允许新增列或新建表，且每条只应用一次:MySQL 8 的 `ALTER TABLE ... ADD COLUMN` 不支持 `IF NOT EXISTS`，重复应用会因列已存在而失败。因此必须记录已执行到哪个编号;若误重放，报 `Duplicate column` 属于预期，跳过该条继续即可，不会造成数据损坏。
+2. 按[部署指南](DEPLOYMENT.md)运行迁移 Job。迁移程序为初始结构和每个增量版本登记校验和，已应用且内容一致的版本直接跳过。没有迁移历史的旧库，用 `-baseline-through` 指定并核验实际已安装的最后版本。若 DDL 中途失败，先核对失败语句、现有结构和迁移历史，确认修复方案后再运行。
 3. 部署新版本二进制或镜像。
 4. 等待 `/readyz` 就绪，观察 5xx 比例与事件积压。
 
-已执行编号请记录在部署清单或迁移台账中（例如记录到 `schema_migrations` 表或发布单），不要依赖「跑一遍看是否报错」来判断是否需要执行。
+`-dry-run` 可列出待应用版本，无须写入迁移台账。以 `schema_migrations` 为发布核对依据。
 
 迁移必须递增编号、以分号结尾，且只能引用基线中存在的表；`make db-check`
 会静态校验这些规则。

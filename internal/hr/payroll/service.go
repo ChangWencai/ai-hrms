@@ -23,6 +23,8 @@ import (
 type EmploymentDirectory interface {
 	PayrollEmployments(ctx context.Context) ([]employee.PayrollEmployment, error)
 	SelfEmploymentIDs(ctx context.Context) ([]uint64, error)
+	EmploymentSnapshot(ctx context.Context, employmentID uint64) (employee.EmploymentSnapshot, error)
+	ScopedEmployeeIDs(ctx context.Context) (map[uint64]struct{}, error)
 }
 
 // Options configures the payroll service.
@@ -31,17 +33,20 @@ type Options struct {
 	Cipher     *secrets.Cipher
 	Audit      *audit.Store
 	Employment EmploymentDirectory
+	Attendance AttendanceInputReader
 	Log        *slog.Logger
 }
 
 // Service implements payroll use cases.
 type Service struct {
-	store      *Store
-	cipher     *secrets.Cipher
-	audit      *audit.Store
-	employment EmploymentDirectory
-	log        *slog.Logger
-	now        func() time.Time
+	store       *Store
+	cipher      *secrets.Cipher
+	audit       *audit.Store
+	employment  EmploymentDirectory
+	attendance  AttendanceInputReader
+	performance PerformanceInputReader
+	log         *slog.Logger
+	now         func() time.Time
 }
 
 // NewService builds the payroll service.
@@ -58,11 +63,35 @@ func NewService(options Options) (*Service, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, employment: options.Employment, log: logger, now: time.Now}, nil
+	return &Service{store: options.Store, cipher: options.Cipher, audit: options.Audit, employment: options.Employment, attendance: options.Attendance, log: logger, now: time.Now}, nil
 }
 
 func (s *Service) actor(ctx context.Context) (tenant.Context, error) {
 	return tenant.FromContext(ctx)
+}
+
+// requireEmploymentScope resolves the requested employment in the verified
+// tenant and applies the actor's employee scope to its owner.
+func (s *Service) requireEmploymentScope(ctx context.Context, employmentID uint64) error {
+	if employmentID == 0 {
+		return apperr.Validation(apperr.FieldError{Field: "employmentId", Code: "REQUIRED", Message: "需要指定用工关系。"})
+	}
+	scope, err := s.employment.ScopedEmployeeIDs(ctx)
+	if err != nil {
+		return apperr.From(err)
+	}
+	if scope != nil && len(scope) == 0 {
+		return apperr.NotFound
+	}
+	employment, err := s.employment.EmploymentSnapshot(ctx, employmentID)
+	if err != nil {
+		return apperr.From(err)
+	}
+	// A nil scope grants tenant-wide access, but the employment must still exist.
+	if _, allowed := scope[employment.EmployeeID]; scope != nil && !allowed {
+		return apperr.NotFound
+	}
+	return nil
 }
 
 func (s *Service) recordAudit(ctx context.Context, tx *gorm.DB, actionCode, resourceType string, resourceID uint64) error {

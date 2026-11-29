@@ -11,6 +11,17 @@ import (
 	"time"
 )
 
+// modelFailure is a stable, safe failure code, without provider response data.
+type modelFailure string
+
+func (e modelFailure) Error() string { return string(e) }
+
+const (
+	modelUnavailable     modelFailure = "MODEL_UNAVAILABLE"
+	modelRequestRejected modelFailure = "MODEL_REQUEST_REJECTED"
+	modelResponseInvalid modelFailure = "MODEL_RESPONSE_INVALID"
+)
+
 // OpenAIGatewayConfig configures an OpenAI-compatible chat completion gateway.
 type OpenAIGatewayConfig struct {
 	BaseURL string
@@ -104,11 +115,11 @@ func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResp
 	}
 	payload, err := json.Marshal(fields)
 	if err != nil {
-		return PlanResponse{}, err
+		return PlanResponse{}, modelRequestRejected
 	}
 	httpRequest, err := http.NewRequestWithContext(callCtx, http.MethodPost, g.baseURL+"/chat/completions", bytes.NewReader(payload))
 	if err != nil {
-		return PlanResponse{}, err
+		return PlanResponse{}, modelRequestRejected
 	}
 	httpRequest.Header.Set("Content-Type", "application/json")
 	if g.apiKey != "" {
@@ -116,12 +127,22 @@ func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResp
 	}
 	response, err := g.client.Do(httpRequest)
 	if err != nil {
-		return PlanResponse{}, errors.New("model gateway is unavailable")
+		return PlanResponse{}, modelUnavailable
 	}
 	defer func() { _ = response.Body.Close() }()
-	body, _ := io.ReadAll(io.LimitReader(response.Body, 4<<20))
+	if response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= http.StatusInternalServerError {
+		return PlanResponse{}, modelUnavailable
+	}
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return PlanResponse{}, errors.New("model gateway rejected the request")
+		return PlanResponse{}, modelRequestRejected
+	}
+	const maxBody = 4 << 20
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxBody+1))
+	if err != nil {
+		return PlanResponse{}, modelUnavailable
+	}
+	if len(body) > maxBody {
+		return PlanResponse{}, modelResponseInvalid
 	}
 	var completion struct {
 		Choices []struct {
@@ -135,11 +156,11 @@ func (g *OpenAIGateway) Plan(ctx context.Context, request PlanRequest) (PlanResp
 		} `json:"usage"`
 	}
 	if err := json.Unmarshal(body, &completion); err != nil || len(completion.Choices) == 0 {
-		return PlanResponse{}, errors.New("model gateway returned an invalid payload")
+		return PlanResponse{}, modelResponseInvalid
 	}
 	plan, err := parsePlan(completion.Choices[0].Message.Content, request.Tools)
 	if err != nil {
-		return PlanResponse{}, err
+		return PlanResponse{}, modelResponseInvalid
 	}
 	plan.Usage = TokenUsage{
 		InputTokens:  completion.Usage.PromptTokens,
@@ -158,8 +179,8 @@ func parsePlan(content string, tools []ToolSpec) (PlanResponse, error) {
 		Notes string `json:"notes"`
 	}
 	trimmed := strings.TrimSpace(strings.TrimPrefix(strings.TrimSuffix(strings.TrimSpace(content), "```"), "```"))
-	if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil {
-		return PlanResponse{}, errors.New("model returned non-JSON plan")
+	if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil || decoded.ToolCalls == nil {
+		return PlanResponse{}, modelResponseInvalid
 	}
 	allowed := make(map[string]struct{}, len(tools))
 	for _, tool := range tools {
@@ -180,17 +201,23 @@ func parsePlan(content string, tools []ToolSpec) (PlanResponse, error) {
 }
 
 func systemPrompt(tools []ToolSpec) string {
-	codes := make([]string, 0, len(tools))
+	schemas := make(map[string]map[string]any, len(tools))
 	for _, tool := range tools {
-		codes = append(codes, tool.Code)
+		schemas[tool.Code] = tool.InputSchema
 	}
+	encoded, _ := json.Marshal(schemas)
 	return "你是企业 HR 助手。只依据工具结果回答，不得编造制度或数字。" +
-		"可用工具：" + strings.Join(codes, ", ") +
+		"可用工具及其 arguments 格式：" + string(encoded) +
 		"。请仅输出 JSON：{\"toolCalls\":[{\"code\":\"工具码\",\"arguments\":{}}],\"notes\":\"给用户的简要说明\"}。"
 }
 
 func userPrompt(request PlanRequest) string {
 	var builder strings.Builder
+	if request.ReferenceDate != "" {
+		builder.WriteString("参考日期（UTC）：")
+		builder.WriteString(request.ReferenceDate)
+		builder.WriteByte('\n')
+	}
 	builder.WriteString("用户问题：")
 	builder.WriteString(request.Query)
 	if len(request.Memories) > 0 {

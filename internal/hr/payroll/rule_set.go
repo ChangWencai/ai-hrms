@@ -23,17 +23,17 @@ func (s *Service) ProvisionTenant(ctx context.Context, tx *gorm.DB, bootstrap ia
 // ensureDefaultRuleSet returns the tenant's active rule set, creating the default
 // one when it is missing. It is idempotent and used both by provisioning and by
 // the first calculation for tenants created before provisioning existed.
-func (s *Service) ensureDefaultRuleSet(ctx context.Context, tx *gorm.DB, tenantID uint64) (uint64, error) {
+func (s *Service) ensureDefaultRuleSet(ctx context.Context, tx *gorm.DB, tenantID uint64) (RuleSet, error) {
 	existing, found, err := s.store.ActiveRuleSet(ctx, tx, tenantID)
 	if err != nil {
-		return 0, err
+		return RuleSet{}, err
 	}
 	if found {
-		return existing.ID, nil
+		return existing, nil
 	}
 	id, err := s.store.NewID()
 	if err != nil {
-		return 0, err
+		return RuleSet{}, err
 	}
 	rules, marshalErr := json.Marshal(map[string]any{
 		"incomeTax":      "progressive",
@@ -41,7 +41,7 @@ func (s *Service) ensureDefaultRuleSet(ctx context.Context, tx *gorm.DB, tenantI
 		"rounding":       "half_up",
 	})
 	if marshalErr != nil {
-		return 0, marshalErr
+		return RuleSet{}, marshalErr
 	}
 	record := RuleSet{
 		TenantID: tenantID, ID: id, Code: defaultRuleSetCode, VersionNo: 1,
@@ -52,13 +52,13 @@ func (s *Service) ensureDefaultRuleSet(ctx context.Context, tx *gorm.DB, tenantI
 			// Another request created it first; read it back.
 			created, nowFound, lookupErr := s.store.ActiveRuleSet(ctx, tx, tenantID)
 			if lookupErr != nil {
-				return 0, lookupErr
+				return RuleSet{}, lookupErr
 			}
 			if nowFound {
-				return created.ID, nil
+				return created, nil
 			}
 		}
-		return 0, createErr
+		return RuleSet{}, createErr
 	}
-	return id, nil
+	return record, nil
 }

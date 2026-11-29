@@ -288,6 +288,13 @@ func (s *Service) cycleView(ctx context.Context, record Cycle) (CycleView, error
 		return CycleView{}, err
 	}
 	reviews, reviewErr := s.store.ReviewsByCycle(ctx, actor.TenantID, record.ID)
+	if reviewErr != nil {
+		return CycleView{}, apperr.From(reviewErr)
+	}
+	reviews, reviewErr = s.reviewsInActorScope(ctx, reviews)
+	if reviewErr != nil {
+		return CycleView{}, reviewErr
+	}
 	view := CycleView{
 		CycleID:        ids.Encode(ids.PerfCycle, record.ID),
 		Code:           record.Code,
@@ -299,9 +306,7 @@ func (s *Service) cycleView(ctx context.Context, record Cycle) (CycleView, error
 		AllowedActions: []string{},
 		CreatedAt:      record.CreatedAt,
 	}
-	if reviewErr == nil {
-		view.ReviewCount = len(reviews)
-	}
+	view.ReviewCount = len(reviews)
 	if record.Status == CycleDraft {
 		view.AllowedActions = append(view.AllowedActions, "open")
 	}

@@ -98,6 +98,25 @@ async function complete(): Promise<void> {
   }
 }
 
+async function updateOffboardingChecklist(code: string, done: boolean): Promise<void> {
+  if (!detail.value || caseType.value !== 'offboarding') return
+  submitting.value = true
+  try {
+    detail.value = await caseApi.updateOffboardingChecklist(
+      tenantId.value,
+      caseId.value,
+      code,
+      done,
+      detail.value.version,
+    )
+  } catch (caught) {
+    ElMessage.error(toApiError(caught).userMessage)
+    await load()
+  } finally {
+    submitting.value = false
+  }
+}
+
 /** 后端 allowedActions 使用 submit_workflow / update_case / complete_case / retry_workflow_start。 */
 function can(action: string): boolean {
   return canWrite.value && (detail.value?.allowedActions.includes(action) ?? false)
@@ -261,6 +280,15 @@ onMounted(load)
             <span>{{ item.label }}</span>
             <el-tag v-if="!item.done && item.required" size="small" type="warning">缺失</el-tag>
             <span v-else-if="!item.required" class="muted small">可选</span>
+            <el-button
+              v-if="caseType === 'offboarding' && detail.status === 'approved' && canWrite"
+              size="small"
+              text
+              :disabled="submitting"
+              @click="updateOffboardingChecklist(item.code, !item.done)"
+            >
+              {{ item.done ? '撤销完成' : '标记完成' }}
+            </el-button>
           </li>
         </ul>
       </section>

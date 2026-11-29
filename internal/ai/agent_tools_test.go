@@ -82,3 +82,64 @@ func TestAgentToolBindingsFollowCatalogue(t *testing.T) {
 		t.Fatalf("second reconcile changed bindings: %d -> %d", len(rebound), len(again))
 	}
 }
+
+func TestRunnerPlannerFailsClosedOnToolBindings(t *testing.T) {
+	for _, scenario := range []string{"catalogue lookup fails", "no active tool matches", "all bindings disabled", "one enabled binding", "legacy unbound"} {
+		t.Run(scenario, func(t *testing.T) {
+			env := newTestEnv(t, []string{"ai.use", "attendance.leave.read_self"})
+			runID := queueToolTestRun(t, env, "binding-check")
+			bindings := env.db.Model(&AgentTool{}).Where("tenant_id = ?", testTenantID)
+			var err error
+			switch scenario {
+			case "catalogue lookup fails":
+				err = env.db.Migrator().DropTable(&Tool{})
+			case "no active tool matches":
+				err = env.db.Model(&Tool{}).Where("tenant_id = ?", testTenantID).Update("status", "disabled").Error
+			case "all bindings disabled":
+				err = bindings.Update("enabled", false).Error
+			case "one enabled binding":
+				knowledge := env.db.Model(&Tool{}).Select("id").Where("tenant_id = ? AND tool_code = ?", testTenantID, ToolKnowledgeSearch)
+				err = bindings.Where("tool_id NOT IN (?)", knowledge).Update("enabled", false).Error
+			case "legacy unbound":
+				err = bindings.Delete(&AgentTool{}).Error
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			planned := 0
+			var offered []string
+			env.service.gateway = plannerFunc(func(_ context.Context, req PlanRequest) (PlanResponse, error) {
+				planned++
+				for _, spec := range req.Tools {
+					offered = append(offered, spec.Code)
+				}
+				return PlanResponse{}, nil
+			})
+			if _, err := env.service.ProcessRunsOnce(env.ctx); err != nil {
+				t.Fatal(err)
+			}
+			view, err := env.service.GetRun(env.ctx, runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch scenario {
+			case "catalogue lookup fails":
+				if planned != 0 || view.Status != RunFailed {
+					t.Fatalf("planner calls = %d, run = %s; want no planning and failed run", planned, view.Status)
+				}
+			case "one enabled binding":
+				if planned != 1 || len(offered) != 1 || offered[0] != ToolKnowledgeSearch {
+					t.Fatalf("planner calls = %d, offered = %v; want only knowledge search", planned, offered)
+				}
+			case "legacy unbound":
+				if planned != 1 || len(offered) < 2 {
+					t.Fatalf("legacy planner calls = %d, offered = %v; want permitted catalogue tools", planned, offered)
+				}
+			default:
+				if planned != 1 || len(offered) != 0 || view.Status != RunSucceeded {
+					t.Fatalf("planner calls = %d, offered = %v, run = %s; want no tools", planned, offered, view.Status)
+				}
+			}
+		})
+	}
+}

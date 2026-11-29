@@ -15,20 +15,25 @@ import (
 	"encoding/json"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/documentparser"
 	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/types"
 	"example.com/aihr/hrms/internal/platform/vectorstore"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
-// allowedUploadTypes are the P0 parseable text formats.
+// allowedUploadTypes lists the accepted text and binary formats.
 var allowedUploadTypes = map[string]struct{}{
-	"text/plain":      {},
-	"text/markdown":   {},
-	"text/x-markdown": {},
-	"text/csv":        {},
+	"text/plain":        {},
+	"text/markdown":     {},
+	"text/x-markdown":   {},
+	"text/csv":          {},
+	documentparser.PDF:  {},
+	documentparser.DOCX: {},
+	documentparser.XLSX: {},
 }
 
 const (
@@ -121,7 +126,7 @@ func (s *Service) UploadDocument(ctx context.Context, input UploadDocumentInput)
 	}
 	mime := strings.ToLower(strings.TrimSpace(input.MimeType))
 	if _, ok := allowedUploadTypes[mime]; !ok {
-		return UploadSession{}, apperr.Validation(apperr.FieldError{Field: "mimeType", Code: "UNSUPPORTED_MIME", Message: "P0 仅支持 text/plain、text/markdown 与 text/csv。"})
+		return UploadSession{}, apperr.Validation(apperr.FieldError{Field: "mimeType", Code: "UNSUPPORTED_MIME", Message: "仅支持 PDF、DOCX、XLSX、TXT、Markdown 和 CSV。"})
 	}
 	if input.ByteSize <= 0 || input.ByteSize > s.maxUploadBytes {
 		return UploadSession{}, apperr.Validation(apperr.FieldError{Field: "byteSize", Code: "INVALID_SIZE", Message: fmt.Sprintf("文件大小必须为正数且不超过 %d 字节。", s.maxUploadBytes)})
@@ -323,6 +328,8 @@ func documentView(record Document, grants []DocumentACL) DocumentView {
 		view.AllowedActions = append(view.AllowedActions, "finalize", "replace-acl")
 	case DocumentIndexed:
 		view.AllowedActions = append(view.AllowedActions, "replace-acl")
+	case DocumentFailed:
+		view.AllowedActions = append(view.AllowedActions, "retry")
 	}
 	if record.EffectiveFrom != nil {
 		formatted := record.EffectiveFrom.Format("2006-01-02")
@@ -342,8 +349,7 @@ func documentView(record Document, grants []DocumentACL) DocumentView {
 	return view
 }
 
-// FinalizeDocument validates the uploaded object and indexes it. Indexing runs
-// inline in P0; a worker moves it off the request path when the parser lands.
+// FinalizeDocument validates and parses the object before publishing its index.
 func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input FinalizeDocumentInput) (DocumentView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
@@ -360,7 +366,7 @@ func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input
 		}
 		return documentView(document, grants), nil
 	}
-	if document.ProcessingStatus != DocumentDraft && document.ProcessingStatus != DocumentQueued {
+	if document.ArchivedAt != nil || (document.ProcessingStatus != DocumentDraft && document.ProcessingStatus != DocumentQueued) {
 		return DocumentView{}, apperr.InvalidState.WithDetail("当前文档状态不允许定稿。")
 	}
 	fileObject, err := s.store.FileObjectByID(ctx, actor.TenantID, document.FileObjectID)
@@ -388,14 +394,35 @@ func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input
 	if err != nil {
 		return DocumentView{}, apperr.DependencyUnavailable.WithDetail("暂时无法读取已上传文件。")
 	}
-	if !utf8.Valid(content) {
-		return DocumentView{}, apperr.Validation(apperr.FieldError{Field: "mimeType", Code: "NOT_TEXT", Message: "文件内容不是合法的 UTF-8 文本。"})
+	if int64(len(content)) != fileObject.ByteSize || !bytesEqual(sumSHA256(content), fileObject.ContentSHA256) {
+		return DocumentView{}, apperr.New(409, "CONTENT_HASH_MISMATCH", "Content hash mismatch", "已保存的文件与上传摘要不一致。")
 	}
-	chunks := splitChunks(string(content))
-	if len(chunks) == 0 {
-		return DocumentView{}, apperr.Validation(apperr.FieldError{Field: "content", Code: "EMPTY_DOCUMENT", Message: "文件没有可索引的文本内容。"})
+	chunks, err := s.parseChunks(ctx, fileObject.MimeType, content)
+	if err != nil {
+		if isBinaryDocument(fileObject.MimeType) && ctx.Err() == nil {
+			// A failed parse must never overwrite a concurrent successful finalize.
+			if markErr := s.store.DB().WithContext(ctx).Model(&Document{}).
+				Where("tenant_id = ? AND id = ? AND archived_at IS NULL AND processing_status IN ?", actor.TenantID, documentID, []string{DocumentDraft, DocumentQueued}).
+				Update("processing_status", DocumentFailed).Error; markErr != nil {
+				return DocumentView{}, apperr.From(markErr)
+			}
+		}
+		return DocumentView{}, err
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		current, readErr := s.store.DocumentByIDTx(tx.Clauses(clause.Locking{Strength: "UPDATE"}), actor.TenantID, documentID)
+		if readErr != nil {
+			return readErr
+		}
+		if current.ArchivedAt != nil {
+			return apperr.NotFound
+		}
+		if current.ProcessingStatus == DocumentIndexed {
+			return nil
+		}
+		if current.ProcessingStatus != DocumentDraft && current.ProcessingStatus != DocumentQueued {
+			return apperr.InvalidState
+		}
 		if deleteErr := s.store.DeleteChunks(tx, actor.TenantID, documentID); deleteErr != nil {
 			return deleteErr
 		}
@@ -421,6 +448,7 @@ func (s *Service) FinalizeDocument(ctx context.Context, documentID uint64, input
 				DocumentID:          documentID,
 				ChunkIndex:          uint32(index),
 				ChunkTextCiphertext: sealed,
+				SourcePage:          chunk.Page,
 				SourceOffsetStart:   &offsetStart,
 				SourceOffsetEnd:     &offsetEnd,
 				VectorStoreCode:     vectorStoreCode,
@@ -619,6 +647,7 @@ type textChunk struct {
 	Text  string
 	Start int
 	End   int
+	Page  *uint16
 }
 
 // splitChunks splits text into overlapping rune windows.
@@ -721,12 +750,19 @@ func embeddingModelCodeOf(provider embedding.Provider) string {
 
 // SyncDocumentVectors mirrors one document's chunk vectors into the external
 // index. It is idempotent: points are keyed by chunk identifier, so retries
-// overwrite instead of duplicating. Callers run it from the outbox consumer.
+// overwrite instead of duplicating.
 func (s *Service) SyncDocumentVectors(ctx context.Context, tenantID, documentID uint64) error {
 	if s.vectors == nil {
 		return nil
 	}
-	chunks, err := s.store.ChunksByDocuments(ctx, tenantID, []uint64{documentID}, 10000)
+	document, err := s.store.DocumentByID(ctx, tenantID, documentID)
+	if err != nil {
+		return apperr.From(err)
+	}
+	if document.ArchivedAt != nil || document.ProcessingStatus != DocumentIndexed {
+		return nil
+	}
+	chunks, err := s.store.ChunksByDocument(ctx, tenantID, documentID)
 	if err != nil {
 		return apperr.From(err)
 	}
@@ -740,17 +776,16 @@ func (s *Service) SyncDocumentVectors(ctx context.Context, tenantID, documentID 
 			ID:     strconv.FormatUint(chunk.ID, 10),
 			Vector: vector,
 			Payload: map[string]any{
-				"tenantId":   tenantID,
-				"documentId": documentID,
-				"chunkIndex": chunk.ChunkIndex,
+				"tenantId":        tenantID,
+				"documentVersion": documentVersionKey(document),
+				"embeddingModel":  chunk.EmbeddingModelCode,
 			},
 		})
 	}
-	if len(points) == 0 {
-		return nil
-	}
-	if err := s.vectors.Upsert(ctx, s.vectorCollection, points); err != nil {
-		return apperr.DependencyUnavailable.WithDetail("暂时无法同步向量索引。")
+	for start := 0; start < len(points); start += 128 {
+		if err := s.vectors.Upsert(ctx, s.vectorCollection, points[start:min(start+128, len(points))]); err != nil {
+			return apperr.DependencyUnavailable.WithDetail("暂时无法同步向量索引。")
+		}
 	}
 	return nil
 }
@@ -764,17 +799,36 @@ func (s *Service) ReconcileVectors(ctx context.Context, limit int) (int, error) 
 	if s.vectors == nil {
 		return 0, nil
 	}
-	documents, err := s.store.FinalizedDocuments(ctx, limit)
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	s.reconcileMu.Lock()
+	defer s.reconcileMu.Unlock()
+	documents, err := s.store.finalizedDocuments(ctx, s.reconcileAfter, limit)
 	if err != nil {
 		return 0, apperr.From(err)
 	}
+	if len(documents) == 0 && s.reconcileAfter != (documentCursor{}) {
+		s.reconcileAfter = documentCursor{}
+		documents, err = s.store.finalizedDocuments(ctx, s.reconcileAfter, limit)
+		if err != nil {
+			return 0, apperr.From(err)
+		}
+	}
 	synced := 0
 	for _, document := range documents {
+		if err := ctx.Err(); err != nil {
+			return synced, err
+		}
+		s.reconcileAfter = documentCursor{tenantID: document.TenantID, documentID: document.ID}
 		if syncErr := s.SyncDocumentVectors(ctx, document.TenantID, document.ID); syncErr != nil {
 			s.log.Warn("could not reconcile document vectors", "documentId", document.ID, "error", syncErr.Error())
 			continue
 		}
 		synced++
+	}
+	if len(documents) < limit {
+		s.reconcileAfter = documentCursor{}
 	}
 	return synced, nil
 }

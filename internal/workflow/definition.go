@@ -19,6 +19,7 @@ const (
 	SubjectProbationReview         = "probation_review"
 	SubjectOffboardingCase         = "offboarding_case"
 	SubjectJobRequisition          = "job_requisition"
+	SubjectOffer                   = "offer"
 	SubjectOvertimeApplication     = "overtime_application"
 	SubjectBusinessTripApplication = "business_trip_application"
 	SubjectAttendanceAdjustment    = "attendance_adjustment"
@@ -84,6 +85,10 @@ func (d TemplateDefinition) Validate() error {
 // tenant. Node order is the approval order.
 func builtinTemplates() map[string]TemplateDefinition {
 	return map[string]TemplateDefinition{
+		SubjectOffer: {
+			Type:  "sequential",
+			Nodes: []NodeDefinition{{Code: "hr_approver", Name: "Offer 审批", AssigneeType: AssigneePermission, PermissionCode: offerApprovalPermission, DueInHours: 48}},
+		},
 		SubjectLeaveApplication: {
 			Type: "sequential",
 			Nodes: []NodeDefinition{
@@ -138,49 +143,41 @@ func builtinTemplates() map[string]TemplateDefinition {
 
 // ProvisionTenant publishes the built-in approval templates for a new tenant.
 func (s *Service) ProvisionTenant(ctx context.Context, tx *gorm.DB, bootstrap iam.TenantBootstrap) error {
-	now := time.Now().UTC()
 	for subjectType, template := range builtinTemplates() {
-		if err := template.Validate(); err != nil {
-			return err
-		}
-		definitionID, err := s.store.NewID()
-		if err != nil {
-			return err
-		}
-		name := templateName(subjectType)
-		definition := Definition{
-			TenantID:              bootstrap.TenantID,
-			ID:                    definitionID,
-			Code:                  subjectType,
-			Name:                  name,
-			Status:                "active",
-			CreatedByMembershipID: bootstrap.OwnerMembershipID,
-		}
-		if err := s.store.CreateDefinition(tx, definition); err != nil {
-			return err
-		}
-		versionID, err := s.store.NewID()
-		if err != nil {
-			return err
-		}
-		payload, err := json.Marshal(template)
-		if err != nil {
-			return errors.New("could not encode workflow template")
-		}
-		version := Version{
-			TenantID:              bootstrap.TenantID,
-			ID:                    versionID,
-			WorkflowDefinitionID:  definitionID,
-			VersionNo:             1,
-			DefinitionJSON:        payload,
-			PublishedAt:           &now,
-			CreatedByMembershipID: bootstrap.OwnerMembershipID,
-		}
-		if err := s.store.CreateVersion(tx, version); err != nil {
+		if err := s.publishBuiltinTemplate(tx, bootstrap.TenantID, bootstrap.OwnerMembershipID, subjectType, template); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *Service) publishBuiltinTemplate(tx *gorm.DB, tenantID, membershipID uint64, subjectType string, template TemplateDefinition) error {
+	if err := template.Validate(); err != nil {
+		return err
+	}
+	definitionID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	if err := s.store.CreateDefinition(tx, Definition{
+		TenantID: tenantID, ID: definitionID, Code: subjectType, Name: templateName(subjectType),
+		Status: "active", CreatedByMembershipID: membershipID,
+	}); err != nil {
+		return err
+	}
+	versionID, err := s.store.NewID()
+	if err != nil {
+		return err
+	}
+	payload, err := json.Marshal(template)
+	if err != nil {
+		return errors.New("could not encode workflow template")
+	}
+	now := time.Now().UTC()
+	return s.store.CreateVersion(tx, Version{
+		TenantID: tenantID, ID: versionID, WorkflowDefinitionID: definitionID, VersionNo: 1,
+		DefinitionJSON: payload, PublishedAt: &now, CreatedByMembershipID: membershipID,
+	})
 }
 
 func templateName(subjectType string) string {
@@ -193,6 +190,8 @@ func templateName(subjectType string) string {
 		return "转正审批（直属上级 → 人事）"
 	case SubjectOffboardingCase:
 		return "离职审批（直属上级 → 人事）"
+	case SubjectOffer:
+		return "Offer 审批"
 	case SubjectJobRequisition:
 		return "招聘需求审批（用人部门负责人 → 人事）"
 	case SubjectOvertimeApplication:

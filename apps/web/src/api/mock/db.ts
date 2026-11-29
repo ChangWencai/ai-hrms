@@ -238,11 +238,12 @@ export interface TenantDataset {
     planId: string
     planCode?: string
     planName?: string
+    seatQuota?: number
+    aiRunsPerMonth?: number
+    aiTokenQuota?: number
     status: string
     startsOn: string
     endsOn?: string
-    seatCount?: number
-    aiTokenQuota?: number
     renewalMode: string
     version: number
     allowedActions: string[]
@@ -279,6 +280,7 @@ export interface BillingPlan {
   monthlyPriceCents: number
   currency: string
   seatQuota?: number
+  aiRunsPerMonth?: number
   aiTokenQuota?: number
   status: string
 }
@@ -2026,11 +2028,12 @@ function seedXinghai(): TenantDataset {
       planId: 'plan_2',
       planCode: 'pro',
       planName: '专业版',
+      seatQuota: 100,
+      aiRunsPerMonth: 2000,
+      aiTokenQuota: 5000000,
       status: 'active',
       startsOn: '2026-01-01',
       endsOn: '2026-12-31',
-      seatCount: 100,
-      aiTokenQuota: 5000000,
       renewalMode: 'manual',
       version: 1,
       allowedActions: ['renew'],
@@ -2295,8 +2298,8 @@ const USERS: MockUser[] = [
 ]
 
 const PLATFORM_PLANS: BillingPlan[] = [
-  { planId: 'plan_1', planCode: 'starter', name: '入门版', description: '适合 20 人以内团队', monthlyPriceCents: 9900, currency: 'CNY', seatQuota: 20, aiTokenQuota: 1000000, status: 'active' },
-  { planId: 'plan_2', planCode: 'pro', name: '专业版', description: '适合成长型企业', monthlyPriceCents: 29900, currency: 'CNY', seatQuota: 100, aiTokenQuota: 5000000, status: 'active' },
+  { planId: 'plan_1', planCode: 'starter', name: '入门版', description: '适合 20 人以内团队', monthlyPriceCents: 9900, currency: 'CNY', seatQuota: 20, aiRunsPerMonth: 500, aiTokenQuota: 1000000, status: 'active' },
+  { planId: 'plan_2', planCode: 'pro', name: '专业版', description: '适合成长型企业', monthlyPriceCents: 29900, currency: 'CNY', seatQuota: 100, aiRunsPerMonth: 2000, aiTokenQuota: 5000000, status: 'active' },
 ]
 
 const PLATFORM_TENANTS: PlatformTenant[] = [

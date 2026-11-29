@@ -214,7 +214,7 @@ func (s *Store) ReviewExists(ctx context.Context, tenantID, cycleID, subjectEmpl
 }
 
 // Reviews lists reviews with filters.
-func (s *Store) Reviews(ctx context.Context, tenantID, cycleID, employmentID, reviewerID uint64, status string, limit int) ([]Review, error) {
+func (s *Store) Reviews(ctx context.Context, tenantID, cycleID, employmentID, reviewerID uint64, subjectIDs []uint64, status string, limit int) ([]Review, error) {
 	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
 	if cycleID != 0 {
 		query = query.Where("cycle_id = ?", cycleID)
@@ -222,7 +222,9 @@ func (s *Store) Reviews(ctx context.Context, tenantID, cycleID, employmentID, re
 	if employmentID != 0 {
 		query = query.Where("subject_employment_id = ?", employmentID)
 	}
-	if reviewerID != 0 {
+	if len(subjectIDs) != 0 {
+		query = query.Where("(reviewer_membership_id = ? OR subject_employment_id IN ?)", reviewerID, subjectIDs)
+	} else {
 		query = query.Where("reviewer_membership_id = ?", reviewerID)
 	}
 	if status != "" {

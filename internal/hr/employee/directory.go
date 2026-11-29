@@ -280,31 +280,11 @@ func (s *Service) scopedEmployeeIDs(ctx context.Context, actor tenant.Context) (
 		return result, nil
 	}
 	// Department scope: the current member's own department plus descendants.
-	employeeID, ok := s.identity.SelfEmployeeID(ctx)
-	if !ok {
-		return result, nil
-	}
-	employments, err := s.store.EmploymentsForEmployee(ctx, actor.TenantID, employeeID)
+	departmentIDs, err := s.scopedDepartments(ctx, actor)
 	if err != nil {
 		return nil, err
 	}
 	now := s.now().UTC()
-	departmentIDs := map[uint64]struct{}{}
-	for _, employment := range employments {
-		assignments, assignmentErr := s.store.AssignmentsForEmployment(ctx, actor.TenantID, employment.ID)
-		if assignmentErr != nil {
-			return nil, assignmentErr
-		}
-		if assignment := currentAssignment(assignments, now); assignment != nil {
-			descendants, descendantErr := s.org.DescendantDepartmentIDsForTenant(ctx, actor.TenantID, assignment.DepartmentID)
-			if descendantErr != nil {
-				return nil, descendantErr
-			}
-			for _, id := range descendants {
-				departmentIDs[id] = struct{}{}
-			}
-		}
-	}
 	allEmployments := []Employment{}
 	if err := s.store.DB().WithContext(ctx).Where("tenant_id = ?", actor.TenantID).Find(&allEmployments).Error; err != nil {
 		return nil, apperr.Internal
@@ -321,6 +301,35 @@ func (s *Service) scopedEmployeeIDs(ctx context.Context, actor tenant.Context) (
 		}
 	}
 	return result, nil
+}
+
+func (s *Service) scopedDepartments(ctx context.Context, actor tenant.Context) (map[uint64]struct{}, error) {
+	departmentIDs := map[uint64]struct{}{}
+	employeeID, ok := s.identity.SelfEmployeeID(ctx)
+	if !ok {
+		return departmentIDs, nil
+	}
+	employments, err := s.store.EmploymentsForEmployee(ctx, actor.TenantID, employeeID)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now().UTC()
+	for _, employment := range employments {
+		assignments, assignmentErr := s.store.AssignmentsForEmployment(ctx, actor.TenantID, employment.ID)
+		if assignmentErr != nil {
+			return nil, assignmentErr
+		}
+		if assignment := currentAssignment(assignments, now); assignment != nil {
+			descendants, descendantErr := s.org.DescendantDepartmentIDsForTenant(ctx, actor.TenantID, assignment.DepartmentID)
+			if descendantErr != nil {
+				return nil, descendantErr
+			}
+			for _, id := range descendants {
+				departmentIDs[id] = struct{}{}
+			}
+		}
+	}
+	return departmentIDs, nil
 }
 
 // ProfileView is the aggregate person profile.

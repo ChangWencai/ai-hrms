@@ -182,6 +182,16 @@
       "payload": "补卡申请提交：主体标识、申请人成员、用工关系、补卡类型与状态"
     },
     {
+      "type": "com.aihr.recruitment.offer.accepted.v1",
+      "source": "urn:aihr:recruitment",
+      "$defs": "offerAcceptedV1",
+      "schema": "com.aihr.recruitment.offer.accepted.v1.json",
+      "natsSubject": "hr.v1.recruitment.offer.accepted",
+      "producers": "Recruitment",
+      "consumers": "Recruitment",
+      "payload": "已接受的 Offer ID、登记成员引用；消费时请求 Employee 创建入职草稿"
+    },
+    {
       "type": "com.aihr.employee.onboarding_case.submitted.v1",
       "source": "urn:aihr:employee",
       "$defs": "onboardingCaseSubmittedV1",

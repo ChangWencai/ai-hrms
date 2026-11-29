@@ -7,11 +7,14 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/types"
+	mysqlDriver "github.com/go-sql-driver/mysql"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // ErrInProgress is returned when the first request with the same key has not
@@ -20,11 +23,11 @@ var ErrInProgress = apperr.New(409, "IDEMPOTENCY_IN_PROGRESS", "Request in progr
 
 // Record is one idempotency record.
 type Record struct {
-	TenantID            uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
+	TenantID            uint64    `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_idempotency_operation,priority:1"`
 	ID                  uint64    `gorm:"column:id;primaryKey;autoIncrement:false"`
 	ActorMembershipID   *uint64   `gorm:"column:actor_membership_id"`
-	OperationCode       string    `gorm:"column:operation_code;size:96;not null"`
-	IdempotencyKey      string    `gorm:"column:idempotency_key;size:128;not null"`
+	OperationCode       string    `gorm:"column:operation_code;size:96;not null;uniqueIndex:uq_idempotency_operation,priority:2"`
+	IdempotencyKey      string    `gorm:"column:idempotency_key;size:128;not null;uniqueIndex:uq_idempotency_operation,priority:3"`
 	RequestHash         []byte    `gorm:"column:request_hash;type:binary(32);not null"`
 	ResponseStatus      *uint16   `gorm:"column:response_status"`
 	ResponseRefType     *string   `gorm:"column:response_ref_type;size:48"`
@@ -135,18 +138,76 @@ func (s *Store) Reserve(ctx context.Context, tx *gorm.DB, request Request) (Rese
 		actor := request.ActorMembershipID
 		row.ActorMembershipID = &actor
 	}
-	if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
-		return Reservation{}, errors.New("could not reserve idempotency key")
+	if insertErr := tx.WithContext(ctx).Create(&row).Error; insertErr != nil {
+		// Two transactions can both observe a missing key before either inserts.
+		// The unique index elects one winner. Read the winner with a locking read
+		// so MySQL's repeatable-read snapshot sees the row committed by that
+		// transaction, then return the same replay/conflict semantics as the
+		// initial lookup.
+		var raced Record
+		readErr := tx.WithContext(ctx).
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("tenant_id = ? AND operation_code = ? AND idempotency_key = ?", request.TenantID, request.OperationCode, request.Key).
+			First(&raced).Error
+		if readErr != nil {
+			if isRetryableReservationRace(readErr) {
+				// InnoDB may deadlock the losing insert transaction while it
+				// resolves the unique-key race. The transaction can no longer
+				// read the winning row, so let the caller retry after rollback.
+				return Reservation{}, ErrInProgress
+			}
+			return Reservation{}, fmt.Errorf("could not reserve idempotency key after insert failure (%v): %w", insertErr, readErr)
+		}
+		if !equalHash(raced.RequestHash, request.RequestHash) {
+			return Reservation{}, apperr.IdempotencyKeyReused
+		}
+		if raced.Status == "completed" {
+			reservation := Reservation{RecordID: raced.ID, Replay: true, Status: 200, RefType: derefString(raced.ResponseRefType), RefID: derefUint64(raced.ResponseRefID)}
+			if raced.ResponseStatus != nil {
+				reservation.Status = int(*raced.ResponseStatus)
+			}
+			return reservation, nil
+		}
+		if raced.ExpiresAt.After(s.now().UTC()) {
+			return Reservation{}, ErrInProgress
+		}
+		if err := tx.WithContext(ctx).Where("tenant_id = ? AND id = ?", raced.TenantID, raced.ID).Delete(&Record{}).Error; err != nil {
+			return Reservation{}, errors.New("could not clear expired idempotency record")
+		}
+		if err := tx.WithContext(ctx).Create(&row).Error; err != nil {
+			return Reservation{}, fmt.Errorf("could not replace expired idempotency key: %w", err)
+		}
 	}
 	return Reservation{RecordID: recordID}, nil
 }
 
+func isRetryableReservationRace(err error) bool {
+	var mysqlErr *mysqlDriver.MySQLError
+	if !errors.As(err, &mysqlErr) {
+		return false
+	}
+	return mysqlErr.Number == 1205 || mysqlErr.Number == 1213
+}
+
 // Complete stores the first outcome for a reservation.
 func (s *Store) Complete(ctx context.Context, tx *gorm.DB, tenantID, recordID uint64, status int, refType string, refID uint64) error {
+	return s.complete(ctx, tx, tenantID, recordID, status, refType, refID, false)
+}
+
+// CompleteDurable stores an outcome for a business source that can be replayed
+// beyond the HTTP idempotency window, including after operational cleanup.
+func (s *Store) CompleteDurable(ctx context.Context, tx *gorm.DB, tenantID, recordID uint64, status int, refType string, refID uint64) error {
+	return s.complete(ctx, tx, tenantID, recordID, status, refType, refID, true)
+}
+
+func (s *Store) complete(ctx context.Context, tx *gorm.DB, tenantID, recordID uint64, status int, refType string, refID uint64, durable bool) error {
 	if tx == nil {
 		return errors.New("idempotency completion requires a transaction")
 	}
 	updates := map[string]any{"status": "completed", "response_status": status}
+	if durable {
+		updates["expires_at"] = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
+	}
 	if refType != "" {
 		updates["response_ref_type"] = refType
 	}

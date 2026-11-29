@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net"
 	"net/smtp"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -20,24 +21,27 @@ import (
 //
 // QQ 邮箱要求使用「授权码」而非登录密码,需在邮箱设置中开启 SMTP 服务后获取。
 type SMTPMailer struct {
-	addr     string
-	host     string
-	username string
-	password string
-	from     string
-	fromName string
-	useTLS   bool
-	timeout  time.Duration
+	addr            string
+	host            string
+	username        string
+	password        string
+	from            string
+	fromName        string
+	useTLS          bool
+	timeout         time.Duration
+	webPublicOrigin string
 }
 
 // SMTPConfig configures the SMTP mailer.
 type SMTPConfig struct {
-	Addr     string
-	Username string
-	Password string
-	From     string
-	FromName string
-	UseTLS   bool
+	Addr                  string
+	Username              string
+	Password              string
+	From                  string
+	FromName              string
+	UseTLS                bool
+	WebPublicOrigin       string
+	RequireHTTPSWebOrigin bool
 }
 
 // NewSMTPMailer builds the SMTP mailer.
@@ -51,6 +55,10 @@ func NewSMTPMailer(config SMTPConfig) (*SMTPMailer, error) {
 	if err != nil {
 		return nil, errors.New("smtp address must be host:port")
 	}
+	webPublicOrigin, err := parseInvitationWebOrigin(config.WebPublicOrigin, config.RequireHTTPSWebOrigin)
+	if err != nil {
+		return nil, err
+	}
 	fromName := strings.TrimSpace(config.FromName)
 	if fromName == "" {
 		fromName = "AI Native HR"
@@ -61,15 +69,42 @@ func NewSMTPMailer(config SMTPConfig) (*SMTPMailer, error) {
 		password: strings.TrimSpace(config.Password),
 		from:     from, fromName: fromName,
 		useTLS: config.UseTLS, timeout: 15 * time.Second,
+		webPublicOrigin: webPublicOrigin,
 	}, nil
+}
+
+func parseInvitationWebOrigin(raw string, requireHTTPS bool) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" && !requireHTTPS {
+		raw = "http://127.0.0.1:5173"
+	}
+	origin, err := url.Parse(raw)
+	if err != nil || origin.Hostname() == "" || origin.User != nil ||
+		(origin.Path != "" && origin.Path != "/") || origin.RawPath != "" ||
+		origin.RawQuery != "" || origin.ForceQuery || strings.Contains(raw, "#") ||
+		(origin.Scheme != "https" && (requireHTTPS || origin.Scheme != "http")) {
+		if requireHTTPS {
+			return "", errors.New("HR_WEB_PUBLIC_ORIGIN must be an HTTPS origin without a path, query, or fragment in production")
+		}
+		return "", errors.New("HR_WEB_PUBLIC_ORIGIN must be an HTTP(S) origin without a path, query, or fragment")
+	}
+	return origin.Scheme + "://" + origin.Host, nil
 }
 
 // SendInvitation emails a tenant invitation.
 func (m *SMTPMailer) SendInvitation(ctx context.Context, message InvitationMessage) error {
+	if message.TenantID == "" || message.InvitationID == "" || message.Token == "" {
+		return errors.New("invitation email is missing join credentials")
+	}
 	subject := fmt.Sprintf("加入 %s 的邀请", message.TenantName)
-	body := fmt.Sprintf("你被邀请加入 %s。\n\n邀请令牌：%s\n有效期至：%s\n",
-		message.TenantName, message.Token, message.ExpiresAt.Format("2006-01-02 15:04"))
-	return m.send(ctx, message.Email, subject, body)
+	return m.send(ctx, message.Email, subject, m.invitationBody(message))
+}
+
+func (m *SMTPMailer) invitationBody(message InvitationMessage) string {
+	link := m.webPublicOrigin + "/join#tenantId=" + url.QueryEscape(message.TenantID) +
+		"&invitationId=" + url.QueryEscape(message.InvitationID) + "&token=" + url.QueryEscape(message.Token)
+	return fmt.Sprintf("你被邀请加入 %s。\r\n\r\n请打开下方专属链接，登录并验证受邀邮箱后接受邀请：\r\n%s\r\n\r\n有效期至：%s UTC\r\n请勿转发此链接。\r\n",
+		message.TenantName, link, message.ExpiresAt.UTC().Format("2006-01-02 15:04"))
 }
 
 // SendEmailVerificationCode emails a verification code.

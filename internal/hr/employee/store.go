@@ -318,8 +318,17 @@ func (s *Store) CreateAssignment(tx *gorm.DB, assignment JobAssignment) error {
 
 // AssignmentsForEmployment lists assignments ordered by validity.
 func (s *Store) AssignmentsForEmployment(ctx context.Context, tenantID, employmentID uint64) ([]JobAssignment, error) {
+	return s.assignmentsForEmployment(s.db.WithContext(ctx), tenantID, employmentID)
+}
+
+// AssignmentsForEmploymentTx reads assignments through the caller's transaction.
+func (s *Store) AssignmentsForEmploymentTx(tx *gorm.DB, tenantID, employmentID uint64) ([]JobAssignment, error) {
+	return s.assignmentsForEmployment(tx, tenantID, employmentID)
+}
+
+func (s *Store) assignmentsForEmployment(db *gorm.DB, tenantID, employmentID uint64) ([]JobAssignment, error) {
 	var assignments []JobAssignment
-	if err := s.db.WithContext(ctx).
+	if err := s.conn(db).
 		Where("tenant_id = ? AND employment_id = ?", tenantID, employmentID).
 		Order("valid_from ASC, id ASC").Find(&assignments).Error; err != nil {
 		return nil, errors.New("could not list job assignments")
@@ -611,6 +620,19 @@ func (s *Store) OffboardingCaseByID(ctx context.Context, tenantID, id uint64) (O
 	return caseRecord, nil
 }
 
+// LockOffboardingCase loads an exit case for a transactional update.
+func (s *Store) LockOffboardingCase(tx *gorm.DB, tenantID, id uint64) (OffboardingCase, error) {
+	var caseRecord OffboardingCase
+	err := s.conn(tx).Clauses(lockForUpdate(tx)).Where("tenant_id = ? AND id = ?", tenantID, id).First(&caseRecord).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return OffboardingCase{}, apperr.NotFound
+	}
+	if err != nil {
+		return OffboardingCase{}, errors.New("could not lock offboarding case")
+	}
+	return caseRecord, nil
+}
+
 // OffboardingCases lists exit cases.
 func (s *Store) OffboardingCases(ctx context.Context, tenantID uint64, status string, limit int) ([]OffboardingCase, error) {
 	query := s.db.WithContext(ctx).Where("tenant_id = ?", tenantID)
@@ -626,6 +648,7 @@ func (s *Store) OffboardingCases(ctx context.Context, tenantID uint64, status st
 
 // UpdateOffboardingCase updates an exit case.
 func (s *Store) UpdateOffboardingCase(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
+	updates["version"] = gorm.Expr("version + 1")
 	result := s.conn(tx).Model(&OffboardingCase{}).Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates)
 	if result.Error != nil {
 		return errors.New("could not update offboarding case")

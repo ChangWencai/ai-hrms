@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { freshApp, loginAs } from './helpers'
+import { describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import { routes } from '@/router/routes'
+import MobileLeaveView from '@/views/mobile/MobileLeaveView.vue'
+import type { LeavePreview } from '@/api/types'
+import { ApiError } from '@/utils/apiError'
+import { freshApp, loginAs, makeRouter } from './helpers'
 import * as employeeApi from '@/api/employees'
 import * as leaveApi from '@/api/leave'
 import * as attendanceApi from '@/api/attendance'
@@ -48,5 +54,74 @@ describe('移动端 H5 复用接口', () => {
     expect(Array.isArray(slips.items)).toBe(true)
     const profile = await employeeApi.getSelfProfile(tenantId)
     expect(profile.contact).toBeTruthy()
+  })
+})
+
+describe('移动端页面', () => {
+  it('在 /m 主区域渲染实际子页，切换标签后展示请假页', async () => {
+    freshApp()
+    await loginAs('13900000000')
+    const router = createRouter({ history: createMemoryHistory(), routes })
+    await router.push('/m')
+    const wrapper = mount(RouterView, { global: { plugins: [router] } })
+    try {
+      expect(wrapper.get('main').text()).toContain('请假申请')
+      await wrapper.get('.m-tabs__item:nth-child(2)').trigger('click')
+      await vi.waitFor(() => expect(wrapper.get('main').text()).toContain('试算天数'))
+      expect(wrapper.get('.m-tabs__item--active').text()).toBe('请假')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('编辑表单后丢弃旧试算和仍在途的响应，仅按当前试算提交', async () => {
+    freshApp()
+    const { session } = await loginAs('13900000000')
+    const router = makeRouter()
+    await router.push('/')
+    const first: LeavePreview = {
+      leaveTypeCode: 'annual', requestedDays: '1', availableDays: '8',
+      balanceVersion: 'old-balance', policyVersion: 'old-policy', warnings: [],
+    }
+    const latest = { ...first, requestedDays: '2', balanceVersion: 'current-balance', policyVersion: 'current-policy' }
+    let resolveStale!: (value: LeavePreview) => void
+    const pending = new Promise<LeavePreview>((resolve) => { resolveStale = resolve })
+    const preview = vi.spyOn(leaveApi, 'previewLeave').mockResolvedValueOnce(first)
+      .mockReturnValueOnce(pending).mockResolvedValueOnce(latest)
+    const submit = vi.spyOn(leaveApi, 'submitLeave').mockRejectedValue(new ApiError({
+      status: 409, code: 'PREVIEW_STALE', detail: '假期余额已变化，请重新预览后再提交。',
+    }))
+    const wrapper = mount(MobileLeaveView, { global: { plugins: [router] } })
+    try {
+      await vi.waitFor(() => expect(wrapper.findAll('option').length).toBeGreaterThan(0))
+      const submitButton = wrapper.get<HTMLButtonElement>('.m-btn--primary')
+      const previewButton = wrapper.get('.m-btn--ghost')
+      await previewButton.trigger('click')
+      await flushPromises()
+      expect(wrapper.get('.m-preview').text()).toContain('共 1 天')
+      const reason = wrapper.get('textarea')
+      await reason.setValue('修改后的事由')
+      expect(wrapper.find('.m-preview').exists()).toBe(false)
+      expect(submitButton.element.disabled).toBe(true)
+      await previewButton.trigger('click')
+      await reason.setValue('当前事由')
+      await previewButton.trigger('click')
+      await flushPromises()
+      resolveStale(first)
+      await flushPromises()
+      expect(wrapper.get('.m-preview').text()).toContain('共 2 天')
+      await submitButton.trigger('click')
+      expect(submit).toHaveBeenCalledExactlyOnceWith(session.activeMembership!.tenantId, expect.objectContaining({
+        reason: '当前事由', expectedBalanceVersion: 'current-balance', expectedPolicyVersion: 'current-policy',
+      }), expect.any(String))
+      await flushPromises()
+      expect(wrapper.get('.m-error').text()).toContain('请重新预览')
+      expect(submitButton.element.disabled).toBe(true)
+      expect(preview.mock.calls.at(-1)?.[1]).not.toHaveProperty('reason')
+    } finally {
+      wrapper.unmount()
+      preview.mockRestore()
+      submit.mockRestore()
+    }
   })
 })

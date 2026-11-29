@@ -3,6 +3,7 @@ package iam
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -919,12 +920,54 @@ func (s *Store) IsPlatformOperator(ctx context.Context, userID uint64) (bool, er
 	err := s.db.WithContext(ctx).
 		Table("platform_user_roles AS pur").
 		Joins("JOIN platform_roles AS pr ON pr.id = pur.role_id").
-		Where("pur.user_id = ? AND pr.status = ?", userID, StatusActive).
+		Joins("JOIN users AS u ON u.id = pur.user_id").
+		Where("pur.user_id = ? AND pr.status = ? AND u.status = ?", userID, StatusActive, StatusActive).
 		Count(&count).Error
 	if err != nil {
 		return false, errors.New("could not read platform roles")
 	}
 	return count > 0, nil
+}
+
+const platformAdminRole = "platform_admin"
+
+// PlatformCapabilities returns the grants for active platform roles only.
+func (s *Store) PlatformCapabilities(ctx context.Context, userID uint64) ([]string, bool, error) {
+	var rows []struct {
+		Role string
+		Code *string
+	}
+	err := s.db.WithContext(ctx).Table("platform_user_roles AS pur").
+		Select("pr.code AS role, p.code AS code").
+		Joins("JOIN platform_roles AS pr ON pr.id = pur.role_id").
+		Joins("LEFT JOIN platform_role_permissions AS prp ON prp.role_id = pr.id").
+		Joins("LEFT JOIN permissions AS p ON p.id = prp.permission_id").
+		Joins("JOIN users AS u ON u.id = pur.user_id").
+		Where("pur.user_id = ? AND pr.status = ? AND u.status = ?", userID, StatusActive, StatusActive).
+		Scan(&rows).Error
+	if err != nil {
+		return nil, false, errors.New("could not read platform capabilities")
+	}
+	codes := []string{}
+	seen := map[string]bool{}
+	add := func(code string) {
+		if strings.HasPrefix(code, "platform.") && !seen[code] {
+			codes = append(codes, code)
+			seen[code] = true
+		}
+	}
+	for _, row := range rows {
+		if row.Role == platformAdminRole {
+			for _, definition := range permission.Catalog {
+				add(string(definition.Code))
+			}
+		}
+		if row.Code != nil {
+			add(*row.Code)
+		}
+	}
+	slices.Sort(codes)
+	return codes, len(rows) != 0, nil
 }
 
 // BootstrapPlatformAdmin creates the platform administrator role and grants it
@@ -943,13 +986,13 @@ func (s *Store) BootstrapPlatformAdmin(ctx context.Context, phoneHash []byte) (b
 	roleID := uint64(0)
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		var role PlatformRole
-		roleErr := tx.Where("code = ?", "platform_admin").First(&role).Error
+		roleErr := tx.Where("code = ?", platformAdminRole).First(&role).Error
 		if errors.Is(roleErr, gorm.ErrRecordNotFound) {
 			id, idErr := s.nextID()
 			if idErr != nil {
 				return idErr
 			}
-			role = PlatformRole{ID: id, Code: "platform_admin", Name: "平台超级管理员", Status: StatusActive}
+			role = PlatformRole{ID: id, Code: platformAdminRole, Name: "平台超级管理员", Status: StatusActive}
 			if createErr := tx.Create(&role).Error; createErr != nil {
 				return errors.New("could not create platform role")
 			}

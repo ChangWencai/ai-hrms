@@ -1,6 +1,7 @@
 SHELL := /bin/sh
 
 .PHONY: image-build image-build-worker init init-s3 up down logs run-api run-api-dev run-worker dev-reset smoke smoke-business smoke-approval smoke-security smoke-concurrency smoke-idempotency smoke-ess fmt test vet lint security check build clean web-install web-build web-test contracts-check
+.PHONY: image-build-parser-test image-test-parser
 
 # 构建生产镜像(需要 Docker 至少有 4 GB 可用内存)。
 image-build:
@@ -8,6 +9,17 @@ image-build:
 
 image-build-worker:
 	docker build --build-arg BUILD_TARGET=event-worker -t aihr/hrms-event-worker .
+
+# Test image inherits the gateway runtime; the production image has no test binary.
+image-build-parser-test:
+	docker build --build-arg BUILD_TARGET=gateway-api --target parser-test -t aihr/hrms-parser-test .
+
+# This is a positive compatibility check, not expected to pass under a policy
+# that denies the parser namespaces. Optionally supply an approved seccomp JSON.
+image-test-parser: image-build-parser-test
+	docker run --rm --network none --read-only --cap-drop ALL --security-opt no-new-privileges \
+		$(if $(PARSER_SECCOMP_PROFILE),--security-opt "seccomp=$(PARSER_SECCOMP_PROFILE)") \
+		-e HR_TEST_PARSER_SANDBOX=1 aihr/hrms-parser-test -test.v -test.run '^(TestPDFWorkerRealDocument|TestPackagedSandbox)$$'
 
 init:
 	./scripts/init-env.sh .env
@@ -98,6 +110,7 @@ build:
 	mkdir -p bin
 	go build -trimpath -buildvcs=false -ldflags='-buildid=' -o bin/gateway-api ./apps/gateway-api
 	go build -trimpath -buildvcs=false -ldflags='-buildid=' -o bin/event-worker ./workers/event-worker
+	go build -trimpath -buildvcs=false -ldflags='-buildid=' -o bin/migrate ./apps/migrate
 
 clean:
 	rm -rf bin

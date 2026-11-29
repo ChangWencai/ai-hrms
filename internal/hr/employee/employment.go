@@ -61,27 +61,40 @@ func (s *Service) createEmploymentFor(ctx context.Context, tx *gorm.DB, tenantID
 	if employee.Status == "archived" {
 		return Employment{}, JobAssignment{}, apperr.InvalidState.WithDetail("员工档案已归档。")
 	}
-	entity, err := s.org.LegalEntity(ctx, tenantID, input.LegalEntityID)
-	if err != nil {
+	if err := s.validateEmploymentOrg(ctx, tenantID, input); err != nil {
 		return Employment{}, JobAssignment{}, err
 	}
+	return s.createEmploymentWithOrg(ctx, tx, tenantID, employee, input, status)
+}
+
+// validateEmploymentOrg checks the requested organization references before a
+// worker opens its write transaction and needs a second database connection.
+func (s *Service) validateEmploymentOrg(ctx context.Context, tenantID uint64, input CreateEmploymentInput) error {
+	entity, err := s.org.LegalEntity(ctx, tenantID, input.LegalEntityID)
+	if err != nil {
+		return err
+	}
 	if entity.Status != "active" {
-		return Employment{}, JobAssignment{}, apperr.Validation(apperr.FieldError{Field: "legalEntityId", Code: "INACTIVE_ENTITY", Message: "法人主体已停用。"})
+		return apperr.Validation(apperr.FieldError{Field: "legalEntityId", Code: "INACTIVE_ENTITY", Message: "法人主体已停用。"})
 	}
 	department, err := s.org.Department(ctx, tenantID, input.DepartmentID)
 	if err != nil {
-		return Employment{}, JobAssignment{}, err
+		return err
 	}
 	if department.Status != "active" {
-		return Employment{}, JobAssignment{}, apperr.Validation(apperr.FieldError{Field: "departmentId", Code: "INACTIVE_DEPARTMENT", Message: "部门已停用。"})
+		return apperr.Validation(apperr.FieldError{Field: "departmentId", Code: "INACTIVE_DEPARTMENT", Message: "部门已停用。"})
 	}
 	position, err := s.org.Position(ctx, tenantID, input.PositionID)
 	if err != nil {
-		return Employment{}, JobAssignment{}, err
+		return err
 	}
 	if position.Status != "active" {
-		return Employment{}, JobAssignment{}, apperr.Validation(apperr.FieldError{Field: "positionId", Code: "INACTIVE_POSITION", Message: "岗位已停用。"})
+		return apperr.Validation(apperr.FieldError{Field: "positionId", Code: "INACTIVE_POSITION", Message: "岗位已停用。"})
 	}
+	return nil
+}
+
+func (s *Service) createEmploymentWithOrg(ctx context.Context, tx *gorm.DB, tenantID uint64, employee Employee, input CreateEmploymentInput, status string) (Employment, JobAssignment, error) {
 	hiredOn := s.now().UTC().Truncate(24 * time.Hour)
 	if strings.TrimSpace(input.HiredOn) != "" {
 		parsed, parseErr := parseDate(input.HiredOn)
@@ -118,7 +131,7 @@ func (s *Service) createEmploymentFor(ctx context.Context, tx *gorm.DB, tenantID
 		TenantID:        tenantID,
 		ID:              employmentID,
 		EmployeeID:      employee.ID,
-		LegalEntityID:   entity.ID,
+		LegalEntityID:   input.LegalEntityID,
 		EmploymentNo:    employmentNo,
 		EmploymentType:  employmentType,
 		Status:          status,
@@ -141,8 +154,8 @@ func (s *Service) createEmploymentFor(ctx context.Context, tx *gorm.DB, tenantID
 		TenantID:       tenantID,
 		ID:             assignmentID,
 		EmploymentID:   employment.ID,
-		DepartmentID:   department.ID,
-		PositionID:     position.ID,
+		DepartmentID:   input.DepartmentID,
+		PositionID:     input.PositionID,
 		AssignmentType: AssignmentPrimary,
 		IsPrimary:      true,
 		ValidFrom:      hiredOn,

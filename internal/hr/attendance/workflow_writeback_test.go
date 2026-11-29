@@ -5,7 +5,12 @@ import (
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/messaging"
 )
+
+func (e *testEnvironment) deliverWorkflowEvent(envelope messaging.Envelope) error {
+	return e.service.HandleWorkflowEvent(e.ctx, e.boxes, messaging.Message{Envelope: envelope})
+}
 
 // TestWorkflowOutcomesUpdateAllAttendanceRequests verifies that approval
 // outcomes are written back for every request type the engine can approve,
@@ -33,8 +38,7 @@ func TestWorkflowOutcomesUpdateAllAttendanceRequests(t *testing.T) {
 
 	// Trip approved through the workflow.
 	tripID := mustDecodeID(t, ids.BusinessTrip, trip.ApplicationID)
-	if err := environment.service.applyWorkflowEvent(environment.ctx,
-		workflowEnvelope(t, tripID, SubjectBusinessTripApplication, "completed"), "completed"); err != nil {
+	if err := environment.deliverWorkflowEvent(workflowEnvelope(t, tripID, SubjectBusinessTripApplication, "completed")); err != nil {
 		t.Fatalf("trip completed: %v", err)
 	}
 	tripAfter, err := environment.service.GetBusinessTrip(environment.ctx, tripID)
@@ -47,8 +51,7 @@ func TestWorkflowOutcomesUpdateAllAttendanceRequests(t *testing.T) {
 
 	// Adjustment rejected through the workflow must not materialise a punch.
 	adjustmentID := mustDecodeID(t, ids.Adjustment, adjustment.AdjustmentID)
-	if err := environment.service.applyWorkflowEvent(environment.ctx,
-		workflowEnvelope(t, adjustmentID, SubjectAttendanceAdjustment, "rejected"), "rejected"); err != nil {
+	if err := environment.deliverWorkflowEvent(workflowEnvelope(t, adjustmentID, SubjectAttendanceAdjustment, "rejected")); err != nil {
 		t.Fatalf("adjustment rejected: %v", err)
 	}
 	adjustmentAfter, err := environment.service.GetAdjustment(environment.ctx, adjustmentID)

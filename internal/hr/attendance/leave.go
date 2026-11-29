@@ -256,11 +256,12 @@ func (s *Service) SubmitLeave(ctx context.Context, input SubmitLeaveInput, meta 
 		input.LeaveTypeCode, input.StartsAt, input.EndsAt, input.Reason,
 	)
 	var applicationID uint64
+	operation := submissionOperation(actor, leaveSubmitOperation)
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		reservation, reserveErr := s.idempotency.Reserve(ctx, tx, idempotency.Request{
 			TenantID:          actor.TenantID,
 			ActorMembershipID: actor.MembershipID,
-			OperationCode:     "attendance.leave.submit",
+			OperationCode:     operation,
 			Key:               key,
 			RequestHash:       hash,
 		})
@@ -276,7 +277,7 @@ func (s *Service) SubmitLeave(ctx context.Context, input SubmitLeaveInput, meta 
 			return submitErr
 		}
 		applicationID = appID
-		return s.idempotency.Complete(ctx, tx, actor.TenantID, reservation.RecordID, 201, "leave_application", appID)
+		return s.completeSubmission(ctx, tx, actor.TenantID, reservation.RecordID, operation, SubjectLeaveApplication, appID)
 	})
 	if err != nil {
 		return LeaveApplicationView{}, apperr.From(err)
@@ -490,7 +491,7 @@ func (s *Service) WithdrawLeave(ctx context.Context, applicationID uint64, meta 
 		}); updateErr != nil {
 			return updateErr
 		}
-		if ledgerErr := s.applyLedger(ctx, tx, current, "release"); ledgerErr != nil {
+		if ledgerErr := s.applyLedger(tx, current, "release"); ledgerErr != nil {
 			return ledgerErr
 		}
 		if eventErr := s.emitWithdrawn(ctx, tx, current); eventErr != nil {
@@ -575,18 +576,14 @@ func (s *Service) RetryLeaveWorkflow(ctx context.Context, applicationID uint64) 
 
 // applyLedger moves reserved minutes to used (consume) or back to available
 // (release). Replays are ignored through the ledger idempotency key.
-func (s *Service) applyLedger(ctx context.Context, tx *gorm.DB, app LeaveApplication, action string) error {
-	actor, err := s.actor(ctx)
-	if err != nil {
-		return err
-	}
+func (s *Service) applyLedger(tx *gorm.DB, app LeaveApplication, action string) error {
 	key := ledgerKey(action, app.ID)
-	if _, exists, lookupErr := s.store.LedgerEntryByKeyTx(tx, actor.TenantID, key); lookupErr != nil {
+	if _, exists, lookupErr := s.store.LedgerEntryByKeyTx(tx, app.TenantID, key); lookupErr != nil {
 		return lookupErr
 	} else if exists {
 		return nil
 	}
-	account, err := s.store.LockLeaveAccountFor(tx, actor.TenantID, app.EmploymentID, app.LeaveTypeID, app.StartsAtUTC)
+	account, err := s.store.LockLeaveAccountFor(tx, app.TenantID, app.EmploymentID, app.LeaveTypeID, app.StartsAtUTC)
 	if err != nil {
 		return err
 	}
@@ -608,7 +605,7 @@ func (s *Service) applyLedger(ctx context.Context, tx *gorm.DB, app LeaveApplica
 	if reserved < 0 {
 		reserved = 0
 	}
-	if err := s.store.UpdateLeaveAccount(tx, actor.TenantID, account.ID, map[string]any{
+	if err := s.store.UpdateLeaveAccount(tx, app.TenantID, account.ID, map[string]any{
 		"used_minutes":     used,
 		"reserved_minutes": reserved,
 		"balance_version":  account.BalanceVersion + 1,
@@ -620,7 +617,7 @@ func (s *Service) applyLedger(ctx context.Context, tx *gorm.DB, app LeaveApplica
 		return err
 	}
 	return s.store.CreateLedgerEntry(tx, LeaveLedgerEntry{
-		TenantID:       actor.TenantID,
+		TenantID:       app.TenantID,
 		ID:             entryID,
 		LeaveAccountID: account.ID,
 		EntryType:      entryType,

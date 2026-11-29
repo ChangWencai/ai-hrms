@@ -5,8 +5,11 @@ import (
 	"strings"
 	"time"
 
+	"example.com/aihr/hrms/internal/hr/employee"
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/authz"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/permission"
 	"gorm.io/gorm"
 )
 
@@ -116,6 +119,7 @@ type ResumeParseView struct {
 	Status              string     `json:"status"`
 	Confidence          *float64   `json:"confidence,omitempty"`
 	ParsedData          string     `json:"parsedData,omitempty"`
+	Evidence            string     `json:"evidence,omitempty"`
 	ReviewedAt          *time.Time `json:"reviewedAt,omitempty"`
 	CreatedAt           time.Time  `json:"createdAt"`
 }
@@ -312,6 +316,13 @@ type RecordResumeParseInput struct {
 
 // RecordResumeParse stores a completed parse result.
 func (s *Service) RecordResumeParse(ctx context.Context, input RecordResumeParseInput) (ResumeParseView, error) {
+	if strings.TrimSpace(input.ParserVersion) == resumeExtractorVersion {
+		return ResumeParseView{}, apperr.Validation(apperr.FieldError{Field: "parserVersion", Code: "RESERVED_VERSION", Message: "该解析器版本保留给系统自动提取。"})
+	}
+	return s.recordResumeParse(ctx, input)
+}
+
+func (s *Service) recordResumeParse(ctx context.Context, input RecordResumeParseInput) (ResumeParseView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
 		return ResumeParseView{}, err
@@ -351,9 +362,24 @@ func (s *Service) RecordResumeParse(ctx context.Context, input RecordResumeParse
 	if evidence := strings.TrimSpace(input.Evidence); evidence != "" {
 		if encrypted, cipherErr := s.cipher.EncryptString(evidence); cipherErr == nil {
 			record.EvidenceCiphertext = encrypted
+		} else {
+			return ResumeParseView{}, apperr.Internal
 		}
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if parserVersion == resumeExtractorVersion {
+			if err := s.store.lockResumeAttachment(tx, actor.TenantID, input.CandidateDocumentID); err != nil {
+				return err
+			}
+			prior, found, err := s.store.privateResumeParse(tx, actor.TenantID, input.CandidateDocumentID)
+			if err != nil {
+				return err
+			}
+			if found {
+				record = prior
+				return nil
+			}
+		}
 		if createErr := s.store.CreateResumeParse(tx, record); createErr != nil {
 			return createErr
 		}
@@ -466,6 +492,11 @@ func (s *Service) resumeParseView(record ResumeParseResult) ResumeParseView {
 			view.ParsedData = parsed
 		}
 	}
+	if len(record.EvidenceCiphertext) > 0 {
+		if evidence, err := s.cipher.DecryptString(record.EvidenceCiphertext); err == nil {
+			view.Evidence = evidence
+		}
+	}
 	return view
 }
 
@@ -487,11 +518,24 @@ func (s *Service) RenewEmploymentDocument(ctx context.Context, documentID uint64
 	if err != nil {
 		return EmploymentDocumentView{}, err
 	}
+	authorizer, ok := s.identity.(authz.Authorizer)
+	if !ok {
+		return EmploymentDocumentView{}, apperr.PermissionDenied
+	}
+	if err := authorizer.Authorize(ctx, string(permission.EmployeeContractWrite)); err != nil {
+		return EmploymentDocumentView{}, err
+	}
 	previous, err := s.store.EmploymentDocumentByID(ctx, actor.TenantID, documentID)
 	if err != nil {
 		return EmploymentDocumentView{}, apperr.From(err)
 	}
-	if previous.Status != "active" {
+	if err := s.authorizeContractEmployment(ctx, previous.EmploymentID); err != nil {
+		return EmploymentDocumentView{}, err
+	}
+	if previous.DocumentType != "contract" && previous.DocumentType != "labor_contract" {
+		return EmploymentDocumentView{}, apperr.InvalidState.WithDetail("只有合同文档可以续签。")
+	}
+	if previous.Status != DocumentActive {
 		return EmploymentDocumentView{}, apperr.InvalidState.WithDetail("只有生效中的文档可以续签。")
 	}
 	if documentID == 0 {
@@ -557,9 +601,7 @@ func (s *Service) RenewEmploymentDocument(ctx context.Context, documentID uint64
 		closedOn = *previous.ValidFrom
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if closeErr := s.store.UpdateEmploymentDocument(tx, actor.TenantID, previous.ID, map[string]any{
-			"status": "renewed", "valid_to": closedOn,
-		}); closeErr != nil {
+		if closeErr := s.store.CloseEmploymentDocumentForRenewal(tx, actor.TenantID, previous.ID, closedOn); closeErr != nil {
 			return closeErr
 		}
 		if createErr := s.store.CreateEmploymentDocument(tx, record); createErr != nil {
@@ -579,4 +621,30 @@ func renewedFromRef(value *uint64) string {
 		return ""
 	}
 	return ids.Encode(ids.EmploymentDocument, *value)
+}
+
+// authorizeContractEmployment applies the employee data scope to the stored document owner.
+func (s *Service) authorizeContractEmployment(ctx context.Context, employmentID uint64) error {
+	directory, ok := s.hire.(interface {
+		ScopedEmployeeIDs(context.Context) (map[uint64]struct{}, error)
+		EmploymentSnapshot(context.Context, uint64) (employee.EmploymentSnapshot, error)
+	})
+	if !ok {
+		return apperr.PermissionDenied
+	}
+	scope, err := directory.ScopedEmployeeIDs(ctx)
+	if err != nil {
+		return apperr.From(err)
+	}
+	if scope == nil {
+		return nil
+	}
+	employment, err := directory.EmploymentSnapshot(ctx, employmentID)
+	if err != nil {
+		return apperr.From(err)
+	}
+	if _, allowed := scope[employment.EmployeeID]; !allowed {
+		return apperr.NotFound
+	}
+	return nil
 }

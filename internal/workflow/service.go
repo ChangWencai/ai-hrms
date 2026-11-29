@@ -257,6 +257,8 @@ func (s *Service) displayName(ctx context.Context, tenantID, membershipID uint64
 
 func subjectTypeLabel(subjectType string) string {
 	switch subjectType {
+	case SubjectOffer:
+		return "Offer"
 	case SubjectLeaveApplication:
 		return "请假申请"
 	case SubjectOnboardingCase:

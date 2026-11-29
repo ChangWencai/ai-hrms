@@ -1,8 +1,12 @@
 package ai
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -56,13 +60,13 @@ func (s *stubAttendance) PreviewLeave(context.Context, attendance.LeavePreviewIn
 
 func (s *stubAttendance) SubmitLeave(context.Context, attendance.SubmitLeaveInput, attendance.RequestMeta) (attendance.LeaveApplicationView, error) {
 	s.submitted++
-	return attendance.LeaveApplicationView{ApplicationNo: "LA-2026-TEST", Status: attendance.LeaveSubmitted}, nil
+	return attendance.LeaveApplicationView{ApplicationID: ids.Encode(ids.LeaveApp, 8701), ApplicationNo: "LA-2026-TEST", Status: attendance.LeaveSubmitted}, nil
 }
 
 func (s *stubAttendance) SubmitAdjustment(context.Context, attendance.SubmitAdjustmentInput, attendance.RequestMeta) (attendance.AttendanceAdjustmentView, error) {
 	s.submitted++
 	return attendance.AttendanceAdjustmentView{
-		AdjustmentID: "adj_1", RequestedPunchType: "in", Status: "submitted",
+		AdjustmentID: ids.Encode(ids.Adjustment, 8702), RequestedPunchType: "in", Status: "submitted",
 	}, nil
 }
 
@@ -138,8 +142,8 @@ func newTestEnv(t *testing.T, permissions []string) *testEnv {
 	if err := db.AutoMigrate(models...); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
-	next := uint64(0)
-	nextID := func() (uint64, error) { next++; return 600000 + next, nil }
+	var next atomic.Uint64
+	nextID := func() (uint64, error) { return 600000 + next.Add(1), nil }
 	store, err := NewStore(db, nextID)
 	if err != nil {
 		t.Fatalf("store: %v", err)
@@ -276,6 +280,31 @@ func TestAssistantAnswersBalanceQuestion(t *testing.T) {
 	if view.Status != RunSucceeded {
 		t.Fatalf("run status = %s", view.Status)
 	}
+	run, err := env.service.store.RunByID(env.ctx, testTenantID, runID)
+	if err != nil {
+		t.Fatalf("read persisted run: %v", err)
+	}
+	if len(run.ContextManifestCiphertext) == 0 || len(run.ContextManifestHash) != sha256.Size {
+		t.Fatalf("context manifest was not persisted: ciphertext=%d hash=%d", len(run.ContextManifestCiphertext), len(run.ContextManifestHash))
+	}
+	manifestPlaintext, err := env.service.cipher.Decrypt(run.ContextManifestCiphertext)
+	if err != nil {
+		t.Fatalf("decrypt context manifest: %v", err)
+	}
+	manifestHash := sha256.Sum256(manifestPlaintext)
+	if !bytes.Equal(run.ContextManifestHash, manifestHash[:]) {
+		t.Fatal("persisted context manifest hash does not match")
+	}
+	if strings.Contains(string(manifestPlaintext), "我的年假余额还有多少？") {
+		t.Fatal("context manifest contains the raw query")
+	}
+	var manifest contextManifest
+	if err := json.Unmarshal(manifestPlaintext, &manifest); err != nil {
+		t.Fatalf("decode context manifest: %v", err)
+	}
+	if !containsContextSource(manifest.Sources, "attendance.leave_account", "lacc_1") {
+		t.Fatalf("manifest does not identify the leave account read by the tool: %+v", manifest.Sources)
+	}
 	if view.ResultText == nil || !strings.Contains(*view.ResultText, "8.00 天") {
 		t.Fatalf("result text = %v", view.ResultText)
 	}
@@ -305,6 +334,15 @@ func TestAssistantAnswersBalanceQuestion(t *testing.T) {
 	if _, err := env.service.RunEvents(env.ctx, runID, events[len(events)-1].SequenceNo); err != nil {
 		t.Fatalf("resume events: %v", err)
 	}
+}
+
+func containsContextSource(sources []contextSource, sourceType, sourceID string) bool {
+	for _, source := range sources {
+		if source.Type == sourceType && source.ID == sourceID {
+			return true
+		}
+	}
+	return false
 }
 
 func TestAssistantAnswersP1SelfQueries(t *testing.T) {
@@ -393,7 +431,7 @@ func TestAssistantRequiresConfirmationForLeaveSubmission(t *testing.T) {
 	if err != nil {
 		t.Fatalf("confirm: %v", err)
 	}
-	if finalView.Status != RunSucceeded {
+	if finalView.Status != RunAwaitingApproval {
 		t.Fatalf("final status = %s", finalView.Status)
 	}
 	if env.attendance.submitted != 1 {
@@ -607,11 +645,11 @@ func TestPerformanceAssistantTools(t *testing.T) {
 	for tool, wantSubstrings := range cases {
 		t.Run(tool, func(t *testing.T) {
 			call := ToolCall{Code: tool, Arguments: map[string]any{"reviewId": "prev_1"}}
-			spec, ok := findToolSpec(tool)
+			_, ok := findToolSpec(tool)
 			if !ok {
 				t.Fatalf("tool spec %s not registered", tool)
 			}
-			text, _, err := env.service.executeTool(env.ctx, call, spec, env.service.toolIDs(env.ctx, testTenantID))
+			text, _, err := env.service.dispatchTool(env.ctx, call, "")
 			if err != nil {
 				t.Fatalf("execute: %v", err)
 			}
@@ -648,11 +686,11 @@ func TestTrainingAssistantTools(t *testing.T) {
 	}
 	for _, item := range cases {
 		t.Run(item.tool, func(t *testing.T) {
-			spec, ok := findToolSpec(item.tool)
+			_, ok := findToolSpec(item.tool)
 			if !ok {
 				t.Fatalf("tool spec %s not registered", item.tool)
 			}
-			text, _, err := env.service.executeTool(env.ctx, ToolCall{Code: item.tool, Arguments: item.arguments}, spec, env.service.toolIDs(env.ctx, testTenantID))
+			text, _, err := env.service.dispatchTool(env.ctx, ToolCall{Code: item.tool, Arguments: item.arguments}, "")
 			if err != nil {
 				t.Fatalf("execute: %v", err)
 			}
@@ -669,14 +707,14 @@ func TestTrainingAssistantTools(t *testing.T) {
 // 并在缺少简历或需求时明确说明无法判断,不凭空下结论。
 func TestCandidateMatchTool(t *testing.T) {
 	env := newTestEnv(t, []string{"ai.use"})
-	spec, ok := findToolSpec(ToolCandidateMatch)
+	_, ok := findToolSpec(ToolCandidateMatch)
 	if !ok {
 		t.Fatal("candidate match tool not registered")
 	}
-	text, _, err := env.service.executeTool(env.ctx, ToolCall{
+	text, _, err := env.service.dispatchTool(env.ctx, ToolCall{
 		Code:      ToolCandidateMatch,
 		Arguments: map[string]any{"candidateId": "cand_1", "requisitionId": "req_1"},
-	}, spec, env.service.toolIDs(env.ctx, testTenantID))
+	}, "")
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
@@ -691,23 +729,21 @@ func TestCandidateMatchTool(t *testing.T) {
 	}
 }
 
-// TestPayrollAssistantTools 验证 PAY-005 四类薪酬助手能力都基于真实工资单
-// 数据输出,并显式说明结论边界。
+// TestPayrollAssistantTools 验证 PAY-005 的个人薪酬助手基于工资单输出。
 func TestPayrollAssistantTools(t *testing.T) {
 	env := newTestEnv(t, []string{"ai.use"})
 	cases := map[string][]string{
 		ToolPayrollAnomaly: {"工资异常检测"},
 		ToolPayrollDiff:    {"工资差异分析", "应发"},
-		ToolPayrollCost:    {"人力成本统计", "合计"},
 		ToolPayrollExplain: {"工资核算解释", "基本工资"},
 	}
 	for tool, wantSubstrings := range cases {
 		t.Run(tool, func(t *testing.T) {
-			spec, ok := findToolSpec(tool)
+			_, ok := findToolSpec(tool)
 			if !ok {
 				t.Fatalf("tool spec %s not registered", tool)
 			}
-			text, _, err := env.service.executeTool(env.ctx, ToolCall{Code: tool, Arguments: map[string]any{}}, spec, env.service.toolIDs(env.ctx, testTenantID))
+			text, _, err := env.service.dispatchTool(env.ctx, ToolCall{Code: tool, Arguments: map[string]any{}}, "")
 			if err != nil {
 				t.Fatalf("execute: %v", err)
 			}
@@ -730,13 +766,13 @@ func TestInterviewAssistantTools(t *testing.T) {
 	}
 	for tool, wantSubstrings := range cases {
 		t.Run(tool, func(t *testing.T) {
-			spec, ok := findToolSpec(tool)
+			_, ok := findToolSpec(tool)
 			if !ok {
 				t.Fatalf("tool spec %s not registered", tool)
 			}
-			text, _, err := env.service.executeTool(env.ctx, ToolCall{
+			text, _, err := env.service.dispatchTool(env.ctx, ToolCall{
 				Code: tool, Arguments: map[string]any{"interviewId": "intv_1"},
-			}, spec, env.service.toolIDs(env.ctx, testTenantID))
+			}, "")
 			if err != nil {
 				t.Fatalf("execute: %v", err)
 			}

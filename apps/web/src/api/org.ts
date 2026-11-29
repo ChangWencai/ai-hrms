@@ -2,28 +2,40 @@ import { apiGet, apiPatch, apiPost, tenantPath } from './client'
 import { createIdempotencyKey } from '@/utils/id'
 import type { Department, JobLevel, LegalEntity, Position } from './types'
 
-export function getDepartments(tenantId: string): Promise<{ items: Department[] }> {
-  return apiGet<{ items: Department[] }>(tenantPath(tenantId, '/departments'))
+// The gateway returns `id` and a path array; the demo dataset also carries staffing details.
+type DepartmentResponse = Department | (Pick<Department, 'name' | 'code' | 'status' | 'version'> & {
+  id: string; parentId?: string; path: string[]
+})
+
+function departmentView(row: DepartmentResponse): Department {
+  if ('departmentId' in row) return row
+  return { departmentId: row.id, parentId: row.parentId ?? null, name: row.name, code: row.code,
+    status: row.status, version: row.version, path: row.path.join(' / '), managerName: null, headcount: null }
 }
 
-export function createDepartment(
+export async function getDepartments(tenantId: string): Promise<{ items: Department[] }> {
+  const { items } = await apiGet<{ items: DepartmentResponse[] }>(tenantPath(tenantId, '/departments'))
+  return { items: items.map(departmentView) }
+}
+
+export async function createDepartment(
   tenantId: string,
-  body: { name: string; code: string; parentId: string | null; managerName?: string | null },
+  body: { name: string; code: string; parentId: string | null },
 ): Promise<Department> {
-  return apiPost<Department>(tenantPath(tenantId, '/departments'), body, {
+  return departmentView(await apiPost<DepartmentResponse>(tenantPath(tenantId, '/departments'), body, {
     idempotencyKey: createIdempotencyKey(),
-  })
+  }))
 }
 
-export function updateDepartment(
+export async function updateDepartment(
   tenantId: string,
   departmentId: string,
-  body: { name?: string; managerName?: string | null; status?: 'active' | 'disabled' },
+  body: { name?: string; status?: 'active' | 'disabled' },
   version: number,
 ): Promise<Department> {
-  return apiPatch<Department>(tenantPath(tenantId, '/departments/' + encodeURIComponent(departmentId)), body, {
+  return departmentView(await apiPatch<DepartmentResponse>(tenantPath(tenantId, '/departments/' + encodeURIComponent(departmentId)), body, {
     ifMatch: version,
-  })
+  }))
 }
 
 export function getPositions(tenantId: string): Promise<{ items: Position[] }> {

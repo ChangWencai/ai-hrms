@@ -2,18 +2,19 @@ package knowledge
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
-	"encoding/json"
-
 	"example.com/aihr/hrms/internal/platform/apperr"
-	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/types"
+	"example.com/aihr/hrms/internal/platform/vectorstore"
 )
 
 // viewer carries the ACL principals of the current member.
@@ -42,7 +43,13 @@ func canRead(document Document, grants []DocumentACL, v viewer) bool {
 	if document.Visibility == VisibilityTenant {
 		return true
 	}
+	if document.Visibility != VisibilityRestricted {
+		return false
+	}
 	for _, grant := range grants {
+		if grant.PermissionCode != PermissionRead {
+			continue
+		}
 		switch grant.PrincipalType {
 		case PrincipalMembership:
 			if grant.PrincipalID == v.membershipID {
@@ -173,7 +180,7 @@ func snippet(content string, terms []string, limit int) string {
 	}
 	start := 0
 	if index > 0 {
-		prefixRunes := len([]rune(content[:index]))
+		prefixRunes := len([]rune(lowered[:index]))
 		start = prefixRunes - limit/3
 		if start < 0 {
 			start = 0
@@ -197,9 +204,8 @@ func snippet(content string, terms []string, limit int) string {
 	return excerpt
 }
 
-// Search returns authorized evidence chunks ranked by a local lexical score.
-// P0 uses the encrypted MySQL chunks with an application-side lexical filter;
-// vector recall and a dedicated sparse index land with the RAG/embedding work.
+// Search blends lexical and vector recall over the same authorized documents.
+// SQL is authoritative; the vector index only supplies candidate chunk IDs.
 func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
@@ -219,78 +225,83 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse
 	if topK > 20 {
 		topK = 20
 	}
-	current, err := s.currentViewer(ctx)
+	terms := normalizeTerms(query)
+	response := SearchResponse{Query: query, Results: []SearchResult{}}
+	if len(terms) == 0 {
+		return response, nil
+	}
+	documents, err := s.authorizedSearchDocuments(ctx, actor.TenantID, input.KnowledgeBaseIDs, nil)
 	if err != nil {
 		return SearchResponse{}, err
 	}
-	terms := normalizeTerms(query)
-	if len(terms) == 0 {
-		return SearchResponse{Query: query, Results: []SearchResult{}}, nil
+	if len(documents) == 0 {
+		return response, nil
 	}
-	documents, err := s.store.IndexedDocuments(ctx, actor.TenantID, input.KnowledgeBaseIDs, 500)
-	if err != nil {
-		return SearchResponse{}, apperr.From(err)
-	}
-	documentIDs := make([]uint64, 0, len(documents))
-	for _, document := range documents {
-		documentIDs = append(documentIDs, document.ID)
-	}
-	grantIndex, err := s.store.ACLForDocuments(ctx, actor.TenantID, documentIDs)
-	if err != nil {
-		return SearchResponse{}, apperr.From(err)
-	}
-	accessible := make([]Document, 0, len(documents))
-	documentByID := map[uint64]Document{}
-	now := s.now().UTC()
-	for _, document := range documents {
-		if !effectiveOn(document, now) || !canRead(document, grantIndex[document.ID], current) {
-			continue
+	accessibleIDs := searchDocumentIDs(documents)
+	vectorScores := map[uint64]float64{}
+	if s.embedding != nil && s.vectors != nil {
+		vectorScores = s.vectorCandidates(ctx, actor.TenantID, query, topK, documents)
+		if err := ctx.Err(); err != nil {
+			return SearchResponse{}, err
 		}
-		accessible = append(accessible, document)
-		documentByID[document.ID] = document
-	}
-	if len(accessible) == 0 {
-		return SearchResponse{Query: query, Results: []SearchResult{}}, nil
-	}
-	accessibleIDs := make([]uint64, 0, len(accessible))
-	for _, document := range accessible {
-		accessibleIDs = append(accessibleIDs, document.ID)
+		// Recall is a network call. Membership, ACL, version and status may have
+		// changed while it was in flight, even if it returned no usable hits.
+		latest, err := s.authorizedSearchDocuments(ctx, actor.TenantID, input.KnowledgeBaseIDs, accessibleIDs)
+		if err != nil {
+			return SearchResponse{}, err
+		}
+		for id, doc := range latest {
+			if documents[id].VersionNo != doc.VersionNo {
+				delete(latest, id)
+			}
+		}
+		documents = latest
+		accessibleIDs = searchDocumentIDs(documents)
 	}
 	chunks, err := s.store.ChunksByDocuments(ctx, actor.TenantID, accessibleIDs, 4000)
 	if err != nil {
 		return SearchResponse{}, apperr.From(err)
+	}
+	vectorIDs := make([]uint64, 0, len(vectorScores))
+	for id := range vectorScores {
+		vectorIDs = append(vectorIDs, id)
+	}
+	// Rehydrate vector IDs independently of the lexical scan limit.
+	vectorChunks, err := s.store.activeChunksByIDs(ctx, actor.TenantID, accessibleIDs, vectorIDs)
+	if err != nil {
+		return SearchResponse{}, apperr.From(err)
+	}
+	byID := make(map[uint64]Chunk, len(chunks)+len(vectorChunks))
+	for _, chunk := range chunks {
+		byID[chunk.ID] = chunk
+	}
+	verifiedScores := make(map[uint64]float64, len(vectorChunks))
+	for _, chunk := range vectorChunks {
+		if chunk.EmbeddingModelCode == s.embedding.ModelCode() {
+			verifiedScores[chunk.ID] = vectorScores[chunk.ID]
+			byID[chunk.ID] = chunk
+		}
 	}
 	type scored struct {
 		chunk Chunk
 		text  string
 		score float64
 	}
-	var queryVector []float32
-	if s.embedding != nil {
-		if vector, embedErr := s.embedding.Embed(ctx, query); embedErr == nil {
-			queryVector = vector
-		}
-	}
-	ranked := make([]scored, 0, len(chunks))
-	for _, chunk := range chunks {
+	ranked := make([]scored, 0, len(byID))
+	for _, chunk := range byID {
 		text, decryptErr := s.cipher.DecryptString(chunk.ChunkTextCiphertext)
 		if decryptErr != nil {
 			continue
 		}
 		score := scoreChunk(text, terms)
-		if score > 0 && queryVector != nil {
-			if chunkVector := storedVector(chunk.MetadataJSON); chunkVector != nil {
-				score += 0.5 * embedding.Cosine(queryVector, chunkVector)
-			} else if s.embedding != nil {
-				if chunkVector, embedErr := s.embedding.Embed(ctx, text); embedErr == nil {
-					score += 0.5 * embedding.Cosine(queryVector, chunkVector)
-				}
-			}
+		if len(verifiedScores) > 0 {
+			// Bound lexical and cosine to comparable ranges. Either lane can
+			// contribute a result; overlapping chunks receive both signals.
+			score = score/(1+score) + verifiedScores[chunk.ID]
 		}
-		if score <= 0 {
-			continue
+		if score > 0 {
+			ranked = append(ranked, scored{chunk: chunk, text: text, score: score})
 		}
-		ranked = append(ranked, scored{chunk: chunk, text: text, score: score})
 	}
 	sort.SliceStable(ranked, func(i, j int) bool {
 		if ranked[i].score == ranked[j].score {
@@ -309,7 +320,7 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse
 	}
 	results := make([]SearchResult, 0, len(ranked))
 	for _, item := range ranked {
-		document := documentByID[item.chunk.DocumentID]
+		document := documents[item.chunk.DocumentID]
 		results = append(results, SearchResult{
 			CitationID:      ids.Encode(ids.Citation, item.chunk.ID),
 			DocumentID:      ids.Encode(ids.Document, document.ID),
@@ -322,6 +333,71 @@ func (s *Service) Search(ctx context.Context, input SearchInput) (SearchResponse
 		})
 	}
 	return SearchResponse{Query: query, Results: results, HasMore: hasMore}, nil
+}
+
+func (s *Service) authorizedSearchDocuments(ctx context.Context, tenantID uint64, baseIDs, documentIDs []uint64) (map[uint64]Document, error) {
+	current, err := s.currentViewer(ctx)
+	if err != nil {
+		return nil, err
+	}
+	documents, err := s.store.indexedDocuments(ctx, tenantID, baseIDs, documentIDs, 500)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	ids := make([]uint64, 0, len(documents))
+	for _, document := range documents {
+		ids = append(ids, document.ID)
+	}
+	grants, err := s.store.ACLForDocuments(ctx, tenantID, ids)
+	if err != nil {
+		return nil, apperr.From(err)
+	}
+	result := make(map[uint64]Document, len(documents))
+	now := s.now().UTC()
+	for _, document := range documents {
+		if effectiveOn(document, now) && canRead(document, grants[document.ID], current) {
+			result[document.ID] = document
+		}
+	}
+	return result, nil
+}
+
+func searchDocumentIDs(documents map[uint64]Document) []uint64 {
+	ids := make([]uint64, 0, len(documents))
+	for id := range documents {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return ids[i] < ids[j] })
+	return ids
+}
+
+func documentVersionKey(doc Document) string {
+	return strconv.FormatUint(doc.ID, 10) + ":" + strconv.FormatUint(uint64(doc.VersionNo), 10)
+}
+
+func (s *Service) vectorCandidates(ctx context.Context, tenantID uint64, query string, topK int, documents map[uint64]Document) map[uint64]float64 {
+	vector, err := s.embedding.Embed(ctx, query)
+	if err != nil || len(vector) == 0 {
+		return nil
+	}
+	scope := vectorstore.SearchScope{TenantID: tenantID, EmbeddingModel: s.embedding.ModelCode()}
+	for _, id := range searchDocumentIDs(documents) {
+		scope.DocumentVersions = append(scope.DocumentVersions, documentVersionKey(documents[id]))
+	}
+	limit := topK * 4
+	hits, err := s.vectors.Search(ctx, s.vectorCollection, vector, limit, scope)
+	if err != nil {
+		return nil
+	}
+	scores := make(map[uint64]float64, min(limit, len(hits)))
+	for _, hit := range hits[:min(limit, len(hits))] {
+		id, err := strconv.ParseUint(hit.ID, 10, 64)
+		if err != nil || id == 0 || hit.Score <= 0 || math.IsNaN(hit.Score) || math.IsInf(hit.Score, 0) {
+			continue
+		}
+		scores[id] = max(scores[id], min(1, hit.Score))
+	}
+	return scores
 }
 
 // Citation is the authorized full excerpt behind a citation identifier.
@@ -350,7 +426,7 @@ func (s *Service) GetCitation(ctx context.Context, citationID uint64) (Citation,
 	if err != nil {
 		return Citation{}, apperr.From(err)
 	}
-	if document.ArchivedAt != nil || document.ProcessingStatus != DocumentIndexed {
+	if chunk.Status != "active" || document.ArchivedAt != nil || document.ProcessingStatus != DocumentIndexed || !effectiveOn(document, s.now().UTC()) {
 		return Citation{}, apperr.NotFound
 	}
 	current, err := s.currentViewer(ctx)

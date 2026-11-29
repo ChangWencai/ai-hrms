@@ -20,6 +20,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -451,8 +452,9 @@ const opErrors = [];
 for (const [p, item] of Object.entries(openapi.paths || {})) {
   if (!p.startsWith('/')) opErrors.push('路径必须以 / 开头：' + p);
   if (!p.startsWith('/v1/')) opErrors.push('路径必须以 /v1/ 开头：' + p);
-  if (pathDup.has(p)) opErrors.push('重复路径：' + p);
-  pathDup.set(p, true);
+  const routeShape = p.replace(/\{[^{}]+\}/g, '{}');
+  if (pathDup.has(routeShape)) opErrors.push('等价路径重复：' + pathDup.get(routeShape) + ' 与 ' + p);
+  pathDup.set(routeShape, p);
   if (!item || typeof item !== 'object') { opErrors.push('路径项不是对象：' + p); continue; }
   for (const key of Object.keys(item)) {
     if (key === 'parameters' || key === 'summary' || key === 'description' || key === '$ref' || key.startsWith('x-')) continue;
@@ -513,10 +515,10 @@ if (WRITE_JSON) {
   try { companion = JSON.parse(fs.readFileSync(OPENAPI_JSON, 'utf8')); } catch (err) { fail('contracts/openapi.json 不是合法 JSON：' + err.message); }
   if (companion) {
     const diffs = diffPaths(openapi, companion);
-    expect(diffs.length === 0, 'openapi.yaml 与 openapi.json 关键条目不一致：\n    - ' + diffs.slice(0, 20).join('\n    - '));
+    expect(diffs.length === 0, 'openapi.yaml 与 openapi.json 契约不一致：\n    - ' + diffs.slice(0, 20).join('\n    - '));
     const counts = [['paths', Object.keys(openapi.paths || {}).length, Object.keys(companion.paths || {}).length], ['schemas', Object.keys(openapi.components.schemas).length, Object.keys((companion.components && companion.components.schemas) || {}).length]];
     for (const [what, a, b] of counts) expect(a === b, what + ' 数量不一致：yaml=' + a + ' json=' + b);
-    info('openapi.yaml 与 openapi.json 关键条目一致');
+    info('openapi.yaml 与 openapi.json 路由和结构一致');
   }
 }
 
@@ -538,10 +540,17 @@ function diffPaths(a, b) {
     for (const m of ma) {
       const oa = a.paths[p][m];
       const ob = b.paths[p][m];
-      if (oa.operationId !== ob.operationId) diffs.push('operationId 不同 ' + m.toUpperCase() + ' ' + p);
-      if (JSON.stringify(oa.responses && Object.keys(oa.responses)) !== JSON.stringify(ob.responses && Object.keys(ob.responses))) {
-        diffs.push('响应状态不同 ' + m.toUpperCase() + ' ' + p);
+      const id = m.toUpperCase() + ' ' + p;
+      for (const key of ['operationId', 'security', 'parameters', 'requestBody', 'responses']) {
+        if (!isDeepStrictEqual(oa[key], ob[key])) diffs.push(key + ' 不同 ' + id);
       }
+    }
+  }
+  for (const section of ['schemas', 'parameters', 'responses', 'headers', 'securitySchemes']) {
+    const aa = a.components?.[section] ?? {};
+    const bb = b.components?.[section] ?? {};
+    for (const name of new Set([...Object.keys(aa), ...Object.keys(bb)])) {
+      if (!isDeepStrictEqual(aa[name], bb[name])) diffs.push('components.' + section + '.' + name + ' 不同');
     }
   }
   return diffs;

@@ -3,6 +3,7 @@ package performance
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,23 +26,13 @@ type CreateReviewInput struct {
 
 // CreateReview creates a draft review for a participant.
 func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (ReviewView, error) {
+	return s.createReview(ctx, input, nil)
+}
+
+func (s *Service) createReview(ctx context.Context, input CreateReviewInput, reviewers reviewerDirectory) (ReviewView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
 		return ReviewView{}, err
-	}
-	cycle, err := s.store.CycleByID(ctx, actor.TenantID, input.CycleID)
-	if err != nil {
-		return ReviewView{}, apperr.From(err)
-	}
-	if cycle.Status != CycleOpen {
-		return ReviewView{}, apperr.InvalidState.WithDetail("只有进行中的绩效周期可以创建评价。")
-	}
-	template, err := s.store.TemplateByID(ctx, actor.TenantID, input.TemplateID)
-	if err != nil {
-		return ReviewView{}, apperr.From(err)
-	}
-	if template.Status != "active" {
-		return ReviewView{}, apperr.InvalidState.WithDetail("评价模板未启用。")
 	}
 	reviewType := strings.ToLower(strings.TrimSpace(input.ReviewType))
 	if reviewType == "" {
@@ -61,17 +52,25 @@ func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (Re
 		if selfErr != nil {
 			return ReviewView{}, apperr.From(selfErr)
 		}
-		owned := false
-		for _, employmentID := range selfIDs {
-			if employmentID == input.SubjectEmploymentID {
-				owned = true
-				break
-			}
+		if !slices.Contains(selfIDs, input.SubjectEmploymentID) || reviewerID != actor.MembershipID {
+			return ReviewView{}, apperr.PermissionDenied.WithDetail("自评必须由本人创建并承担。")
 		}
-		if !owned {
-			return ReviewView{}, apperr.PermissionDenied.WithDetail("自评只能针对本人用工关系。")
-		}
-		reviewerID = actor.MembershipID
+	} else if err := s.authorizeReviewerAssignment(ctx, actor.TenantID, actor.MembershipID, reviewerID, input.SubjectEmploymentID, reviewers); err != nil {
+		return ReviewView{}, err
+	}
+	cycle, err := s.store.CycleByID(ctx, actor.TenantID, input.CycleID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if cycle.Status != CycleOpen {
+		return ReviewView{}, apperr.InvalidState.WithDetail("只有进行中的绩效周期可以创建评价。")
+	}
+	template, err := s.store.TemplateByID(ctx, actor.TenantID, input.TemplateID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if template.Status != "active" {
+		return ReviewView{}, apperr.InvalidState.WithDetail("评价模板未启用。")
 	}
 	exists, err := s.store.ReviewExists(ctx, actor.TenantID, input.CycleID, input.SubjectEmploymentID, reviewerID, reviewType)
 	if err != nil {
@@ -98,7 +97,11 @@ func (s *Service) CreateReview(ctx context.Context, input CreateReviewInput) (Re
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
 	}
-	return s.GetReview(ctx, id)
+	record, err = s.store.ReviewByID(ctx, actor.TenantID, id)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	return s.reviewView(ctx, record, reviewType == ReviewSelf)
 }
 
 // ListReviews lists reviews with filters.
@@ -107,17 +110,22 @@ func (s *Service) ListReviews(ctx context.Context, cycleID, employmentID uint64,
 	if err != nil {
 		return nil, err
 	}
-	reviewerID := uint64(0)
-	if selfOnly {
-		reviewerID = actor.MembershipID
+	selfIDs, err := s.employment.SelfEmploymentIDs(ctx)
+	if err != nil {
+		return nil, apperr.From(err)
 	}
-	records, err := s.store.Reviews(ctx, actor.TenantID, cycleID, employmentID, reviewerID, status, 100)
+	subjectFilter := selfIDs
+	if selfOnly {
+		subjectFilter = nil
+
+	}
+	records, err := s.store.Reviews(ctx, actor.TenantID, cycleID, employmentID, actor.MembershipID, subjectFilter, status, 100)
 	if err != nil {
 		return nil, apperr.From(err)
 	}
 	views := make([]ReviewView, 0, len(records))
 	for _, record := range records {
-		view, viewErr := s.reviewView(ctx, record)
+		view, viewErr := s.reviewView(ctx, record, slices.Contains(selfIDs, record.SubjectEmploymentID))
 		if viewErr != nil {
 			return nil, viewErr
 		}
@@ -136,10 +144,14 @@ func (s *Service) GetReview(ctx context.Context, reviewID uint64) (ReviewView, e
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
 	}
-	return s.reviewView(ctx, record)
+	subject, err := s.authorizeReviewRead(ctx, record, actor.MembershipID)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	return s.reviewView(ctx, record, subject)
 }
 
-func (s *Service) reviewView(ctx context.Context, record Review) (ReviewView, error) {
+func (s *Service) reviewView(ctx context.Context, record Review, subject bool) (ReviewView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
 		return ReviewView{}, err
@@ -216,7 +228,7 @@ func (s *Service) reviewView(ctx context.Context, record Review) (ReviewView, er
 	if record.Status == ReviewDraft && record.ReviewerMembershipID == actor.MembershipID {
 		view.AllowedActions = append(view.AllowedActions, "submit")
 	}
-	if record.Status == ReviewSubmitted {
+	if record.Status == ReviewSubmitted && subject {
 		view.AllowedActions = append(view.AllowedActions, "acknowledge")
 	}
 	if employments, listErr := s.employment.PayrollEmployments(ctx); listErr == nil {
@@ -268,11 +280,11 @@ func (s *Service) SubmitReview(ctx context.Context, reviewID uint64, input Submi
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
 	}
+	if record.ReviewerMembershipID != actor.MembershipID {
+		return ReviewView{}, apperr.PermissionDenied
+	}
 	if record.Status != ReviewDraft {
 		return ReviewView{}, apperr.InvalidState.WithDetail("该评价已提交，不能重复提交。")
-	}
-	if record.ReviewerMembershipID != actor.MembershipID {
-		return ReviewView{}, apperr.PermissionDenied.WithDetail("只能提交本人负责的评价。")
 	}
 	overall := strings.TrimSpace(input.OverallRating)
 	normalized, ok := ratingLevels[strings.ToLower(overall)]
@@ -376,6 +388,13 @@ func (s *Service) AcknowledgeReview(ctx context.Context, reviewID uint64) (Revie
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
 	}
+	subject, err := s.isReviewSubject(ctx, record)
+	if err != nil {
+		return ReviewView{}, err
+	}
+	if !subject {
+		return ReviewView{}, apperr.PermissionDenied
+	}
 	if record.Status == ReviewAcknowledged {
 		return s.GetReview(ctx, reviewID)
 	}
@@ -409,6 +428,10 @@ func (s *Service) CycleDistribution(ctx context.Context, cycleID uint64) (Distri
 	reviews, err := s.store.ReviewsByCycle(ctx, actor.TenantID, cycleID)
 	if err != nil {
 		return DistributionView{}, apperr.From(err)
+	}
+	reviews, err = s.reviewsInActorScope(ctx, reviews)
+	if err != nil {
+		return DistributionView{}, err
 	}
 	counts := map[string]int{"S": 0, "A": 0, "B": 0, "C": 0, "D": 0}
 	submitted := 0
@@ -445,6 +468,9 @@ func (s *Service) AddGoal(ctx context.Context, reviewID uint64, input AddGoalInp
 	record, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
+	}
+	if record.ReviewerMembershipID != actor.MembershipID {
+		return ReviewView{}, apperr.PermissionDenied
 	}
 	if record.Status != ReviewDraft {
 		return ReviewView{}, apperr.InvalidState.WithDetail("只有草稿状态的评价可以维护目标。")
@@ -510,6 +536,9 @@ func (s *Service) UpdateGoal(ctx context.Context, goalID uint64, input GoalUpdat
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
 	}
+	if record.ReviewerMembershipID != actor.MembershipID {
+		return ReviewView{}, apperr.PermissionDenied
+	}
 	if record.Status != ReviewDraft {
 		return ReviewView{}, apperr.InvalidState.WithDetail("评价已提交,不能再调整目标。")
 	}
@@ -569,15 +598,18 @@ func (s *Service) ConfirmGoal(ctx context.Context, goalID uint64) (ReviewView, e
 	if err != nil {
 		return ReviewView{}, apperr.From(err)
 	}
+	record, err := s.store.ReviewByID(ctx, actor.TenantID, goal.ReviewID)
+	if err != nil {
+		return ReviewView{}, apperr.From(err)
+	}
+	if record.ReviewerMembershipID != actor.MembershipID || record.ReviewType != ReviewManager {
+		return ReviewView{}, apperr.PermissionDenied
+	}
 	if goal.Status == GoalConfirmed {
 		return s.GetReview(ctx, goal.ReviewID)
 	}
 	if goal.Status != GoalDraft {
 		return ReviewView{}, apperr.InvalidState.WithDetail("只有草稿状态的目标可以确认。")
-	}
-	record, err := s.store.ReviewByID(ctx, actor.TenantID, goal.ReviewID)
-	if err != nil {
-		return ReviewView{}, apperr.From(err)
 	}
 	if record.Status != ReviewDraft {
 		return ReviewView{}, apperr.InvalidState.WithDetail("评价已提交,不能再确认目标。")
@@ -626,6 +658,9 @@ func (s *Service) AddInterviewNote(ctx context.Context, reviewID uint64, input I
 	if err != nil {
 		return nil, apperr.From(err)
 	}
+	if review.ReviewerMembershipID != actor.MembershipID {
+		return nil, apperr.PermissionDenied
+	}
 	summary := strings.TrimSpace(input.Summary)
 	agreements := strings.TrimSpace(input.Agreements)
 	nextSteps := strings.TrimSpace(input.NextSteps)
@@ -642,7 +677,7 @@ func (s *Service) AddInterviewNote(ctx context.Context, reviewID uint64, input I
 	}
 	noteID, err := s.store.NewID()
 	if err != nil {
-		return nil, apperr.Validation(apperr.FieldError{Field: "dbg", Code: "X1", Message: "newid failed"})
+		return nil, apperr.Internal
 	}
 	record := InterviewNote{
 		TenantID: actor.TenantID, ID: noteID, ReviewID: review.ID,
@@ -655,12 +690,12 @@ func (s *Service) AddInterviewNote(ctx context.Context, reviewID uint64, input I
 	}
 	if agreements != "" {
 		if record.AgreementsCiphertext, err = s.cipher.EncryptString(agreements); err != nil {
-			return nil, apperr.Validation(apperr.FieldError{Field: "dbg", Code: "X9", Message: "internal site"})
+			return nil, apperr.Internal
 		}
 	}
 	if nextSteps != "" {
 		if record.NextStepsCiphertext, err = s.cipher.EncryptString(nextSteps); err != nil {
-			return nil, apperr.Validation(apperr.FieldError{Field: "dbg", Code: "X9", Message: "internal site"})
+			return nil, apperr.Internal
 		}
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -684,6 +719,9 @@ func (s *Service) ListInterviewNotes(ctx context.Context, reviewID uint64) ([]In
 	review, err := s.store.ReviewByID(ctx, actor.TenantID, reviewID)
 	if err != nil {
 		return nil, apperr.From(err)
+	}
+	if _, err := s.authorizeReviewRead(ctx, review, actor.MembershipID); err != nil {
+		return nil, err
 	}
 	records, err := s.store.InterviewNotesByReview(ctx, actor.TenantID, review.ID)
 	if err != nil {

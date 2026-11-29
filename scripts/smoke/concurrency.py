@@ -91,6 +91,7 @@ with ThreadPoolExecutor(max_workers=5) as pool:
 created_ids = {body.get('requisitionId') for status, body, _ in results if status == 201 and body}
 statuses = [r[0] for r in results]
 expect('并发幂等创建只产生一个资源', len(created_ids) == 1, f'ids={created_ids} statuses={statuses}')
+expect('并发幂等竞争不返回服务端错误', all(status in (201, 409) for status in statuses), f'statuses={statuses}')
 
 # ---------- 3. 事件最终一致性:出站事件应全部投递 ----------
 time.sleep(3)

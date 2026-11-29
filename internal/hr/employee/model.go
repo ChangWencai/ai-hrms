@@ -203,6 +203,7 @@ type OffboardingCase struct {
 	ReasonCode             *string    `gorm:"column:reason_code;size:48"`
 	ReasonCiphertext       []byte     `gorm:"column:reason_ciphertext;type:varbinary(2048)"`
 	ChecklistSnapshotJSON  types.JSON `gorm:"column:checklist_snapshot_json;type:text"`
+	Version                uint64     `gorm:"column:version;not null;default:1"`
 	Status                 string     `gorm:"column:status;size:24;not null;default:draft"`
 	WorkflowInstanceID     *uint64    `gorm:"column:workflow_instance_id"`
 	WorkflowStartErrorCode *string    `gorm:"column:workflow_start_error_code;size:64"`

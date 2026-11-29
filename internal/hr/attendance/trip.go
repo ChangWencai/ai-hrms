@@ -246,31 +246,29 @@ func (s *Service) emitBusinessTripSubmitted(ctx context.Context, tx *gorm.DB, ap
 }
 
 // HandleBusinessTripWorkflowEvent applies approval outcomes to trip requests.
-func (s *Service) handleBusinessTripWorkflowEvent(ctx context.Context, tenantID, applicationID uint64, eventKind string) error {
-	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		application, loadErr := s.store.BusinessTripByIDTx(tx, tenantID, applicationID)
-		if loadErr != nil {
-			return loadErr
-		}
-		switch eventKind {
-		case "started":
-			if application.Status != TripSubmitted {
-				return nil
-			}
+func (s *Service) handleBusinessTripWorkflowEvent(tx *gorm.DB, tenantID, applicationID uint64, eventKind string) error {
+	application, loadErr := s.store.BusinessTripByIDTx(tx, tenantID, applicationID)
+	if loadErr != nil {
+		return loadErr
+	}
+	switch eventKind {
+	case "started":
+		if application.Status != TripSubmitted {
 			return nil
-		case "completed":
-			if application.Status == TripApproved {
-				return nil
-			}
-			return s.store.UpdateBusinessTrip(tx, tenantID, applicationID, map[string]any{"status": TripApproved})
-		case "rejected":
-			if application.Status == TripRejected {
-				return nil
-			}
-			return s.store.UpdateBusinessTrip(tx, tenantID, applicationID, map[string]any{"status": TripRejected})
-		case "cancelled":
-			return s.store.UpdateBusinessTrip(tx, tenantID, applicationID, map[string]any{"status": TripWithdrawn})
 		}
 		return nil
-	})
+	case "completed":
+		if application.Status == TripApproved {
+			return nil
+		}
+		return s.store.UpdateBusinessTrip(tx, tenantID, applicationID, map[string]any{"status": TripApproved})
+	case "rejected":
+		if application.Status == TripRejected {
+			return nil
+		}
+		return s.store.UpdateBusinessTrip(tx, tenantID, applicationID, map[string]any{"status": TripRejected})
+	case "cancelled":
+		return s.store.UpdateBusinessTrip(tx, tenantID, applicationID, map[string]any{"status": TripWithdrawn})
+	}
+	return nil
 }

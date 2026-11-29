@@ -243,10 +243,11 @@ func (h *Handlers) CreateReview(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	view, createErr := h.service.CreateReview(r.Context(), CreateReviewInput{
+	reviewers, _ := h.authorizer.(reviewerDirectory)
+	view, createErr := h.service.createReview(r.Context(), CreateReviewInput{
 		CycleID: cycleID, TemplateID: templateID, SubjectEmploymentID: subjectID,
 		ReviewerMembershipID: reviewerID, ReviewType: body.ReviewType,
-	})
+	}, reviewers)
 	if createErr != nil {
 		httpx.WriteError(w, r, createErr)
 		return

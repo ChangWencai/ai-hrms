@@ -1,14 +1,19 @@
 package app_test
 
 import (
+	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
+
+	"example.com/aihr/hrms/internal/hr/payroll"
+	"example.com/aihr/hrms/internal/platform/ids"
 )
 
 // TestHTTPPayrollFlow covers structures, compensation, calculation, approval
 // and the self-service payslip view.
 func TestHTTPPayrollFlow(t *testing.T) {
-	baseURL, _ := startTestServer(t)
+	baseURL, application := startTestServer(t)
 	client := newHTTPClient(t, baseURL)
 	accessToken, base, _, employmentID := startLeaveTestTenant(t, client, baseURL, "薪酬测试企业", "13800007777")
 
@@ -46,6 +51,20 @@ func TestHTTPPayrollFlow(t *testing.T) {
 		t.Fatalf("create period = %d %v", status, period)
 	}
 	periodID := stringField(t, period, "periodId")
+	status, daily := client.request(http.MethodPost, base+"/attendance/daily-results:calculate", map[string]any{
+		"employmentId": employmentID, "workDate": "2026-03-02",
+	}, accessToken)
+	if status != http.StatusCreated {
+		t.Fatalf("daily attendance = %d %v", status, daily)
+	}
+	status, monthly := client.request(http.MethodPost, base+"/attendance/monthly-summaries:calculate", map[string]any{
+		"year": 2026, "month": 3,
+	}, accessToken)
+	if status != http.StatusCreated || len(monthly["items"].([]any)) != 1 {
+		t.Fatalf("monthly attendance = %d %v", status, monthly)
+	}
+	summaryID := stringField(t, monthly["items"].([]any)[0].(map[string]any), "summaryId")
+	expectedSummary, _ := ids.Decode(ids.AttendanceMonthlySummary, summaryID)
 	status, run := client.request(http.MethodPost, base+"/payroll/periods/"+periodID+"/actions/run", nil, accessToken)
 	if status != http.StatusCreated {
 		t.Fatalf("run calculation = %d %v", status, run)
@@ -54,6 +73,26 @@ func TestHTTPPayrollFlow(t *testing.T) {
 		t.Fatalf("run totals = %v %v", run["totalGross"], run["totalNet"])
 	}
 	runID := stringField(t, run, "runId")
+	tenantID, _ := ids.Decode(ids.Tenant, strings.TrimPrefix(base, "/v1/tenants/"))
+	internalRunID, _ := ids.Decode(ids.PayrollRun, runID)
+	var employeeSnapshot payroll.RunEmployee
+	if err := application.Connections.DB.Where("tenant_id = ? AND payroll_run_id = ?", tenantID, internalRunID).Take(&employeeSnapshot).Error; err != nil {
+		t.Fatal(err)
+	}
+	plaintext, err := application.Cipher.Decrypt(employeeSnapshot.InputSnapshotCiphertext)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot struct {
+		Attendance struct {
+			SummaryID uint64 `json:"summaryId"`
+			Status    string `json:"status"`
+			Version   uint32 `json:"sourceVersion"`
+		} `json:"attendance"`
+	}
+	if err := json.Unmarshal(plaintext, &snapshot); err != nil || snapshot.Attendance.SummaryID != expectedSummary || snapshot.Attendance.Version != 1 || snapshot.Attendance.Status != "draft" {
+		t.Fatalf("wrong attendance snapshot: %+v, %v", snapshot, err)
+	}
 	status, approved := client.request(http.MethodPost, base+"/payroll/runs/"+runID+"/actions/approve", nil, accessToken)
 	if status != http.StatusOK || approved["status"] != "approved" {
 		t.Fatalf("approve run = %d %v", status, approved)

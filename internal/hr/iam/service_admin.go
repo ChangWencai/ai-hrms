@@ -775,13 +775,18 @@ func (s *Service) CreateInvitation(ctx context.Context, input CreateInvitationIn
 	if err != nil {
 		return InvitationView{}, err
 	}
+	publicInvitationID := ids.Encode(ids.Invitation, invitationID)
 	if s.mailer != nil {
-		if sendErr := s.mailer.SendInvitation(ctx, InvitationMessage{TenantName: tenantRecord.Name, Email: email, Token: token, ExpiresAt: expiresAt}); sendErr != nil {
+		message := InvitationMessage{
+			TenantID: ids.Encode(ids.Tenant, actor.TenantID), TenantName: tenantRecord.Name,
+			InvitationID: publicInvitationID, Email: email, Token: token, ExpiresAt: expiresAt,
+		}
+		if sendErr := s.mailer.SendInvitation(ctx, message); sendErr != nil {
 			return InvitationView{}, apperr.DependencyUnavailable.WithDetail("邀请已创建，但邮件发送失败，可稍后重试。")
 		}
 	}
 	view := InvitationView{
-		InvitationID: ids.Encode(ids.Invitation, invitationID),
+		InvitationID: publicInvitationID,
 		Email:        email,
 		RoleID:       ids.Encode(ids.Role, role.ID),
 		Status:       StatusPending,
@@ -1135,10 +1140,16 @@ func (s *Service) platformTenantView(ctx context.Context, record Tenant) (Platfo
 		MemberCount: count,
 		CreatedAt:   record.CreatedAt,
 	}
-	if subscription, plan, subErr := s.store.Subscription(ctx, record.ID); subErr == nil && subscription.ID != 0 {
+	subscription, plan, err := s.store.Subscription(ctx, record.ID)
+	if err != nil {
+		return PlatformTenantView{}, err
+	}
+	if subscription.ID != 0 {
 		view.PlanCode = plan.Code
 		view.PlanName = plan.Name
-		view.TrialEndsAt = subscription.EndsAt
+		if subscription.Status == StatusTrial {
+			view.TrialEndsAt = subscription.EndsAt
+		}
 	}
 	return view, nil
 }
@@ -1167,7 +1178,11 @@ func (s *Service) GetPlatformTenantUsage(ctx context.Context, tenantID uint64) (
 		return PlatformUsageView{}, err
 	}
 	view := PlatformUsageView{TenantID: ids.Encode(ids.Tenant, record.ID), MemberCount: count}
-	if usage, usageErr := s.store.LatestUsage(ctx, record.ID); usageErr == nil && usage != nil {
+	usage, err := s.platformMonthlyUsage(ctx, record.ID)
+	if err != nil {
+		return PlatformUsageView{}, err
+	}
+	if usage != nil {
 		view.PeriodStart = usage.PeriodStart.Format("2006-01-02")
 		view.ActiveEmployees = usage.ActiveEmployees
 		view.AIRuns = usage.AIRuns

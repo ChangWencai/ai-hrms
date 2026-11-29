@@ -135,8 +135,8 @@ MinIO 镜像在本机的公开拉取路径要求注册表登录，因而本地�
 ```sh
 make init       # 创建本地随机密钥
 make up         # 启动基础设施并等待健康检查
-make run-api    # 启动 API 骨架
-make run-worker # 启动未接入消费者的 Worker 骨架
+make run-api    # 启动 API 服务
+make run-worker # 启动事件 Worker 与已注册消费者
 make check      # 格式化、静态分析、测试和 lint
 make security   # 检查 Go 依赖漏洞
 make build      # 构建两个入口
@@ -202,22 +202,15 @@ AI 工具已扩展：在既有制度检索、本人假期余额/预览/提交之
 - 生产库：先应用 `DATABASE_SCHEMA.sql` 基线，再按序应用 `migrations/0002`–`0008`；模型列已通过脚本与基线+迁移逐列核对（当前 0 处差异）。
 - 未在本地执行的部分：MySQL 8.4/Redis/NATS/Qdrant/S3 容器与生产 profile 启动，需要具备容器运行环境后按 `docker compose --profile ai --profile storage` 验证。
 
-后续工作：Mock 演示数据补全、生产容器环境验证。
+后续验收以 `ACCEPTANCE.md` 顶部的当前状态表为准。此处较早的迭代记录保留作历史追溯，不能覆盖当前实现或验收结论。
 
-### 尚未落地的设计项（已知差距）
+### 当前实现与外部验收边界
 
-以下内容在设计文档中有定义，但当前实现尚未覆盖，记录以便后续迭代：
+当前代码已包含内部 gRPC 服务端、身份拦截器、可选监听、OpenAI 兼容网关、混合检索、Qdrant 与 S3 驱动、AI 用量与评测能力，以及由 Worker 承载的 Outbox Relay 和事件消费者。具体验收证据与尚待完成事项以 `ACCEPTANCE.md` 顶部状态表为准。
 
-1. **内部 gRPC 服务**：4 个 proto（Employee/Attendance/Workflow/Knowledge，11 RPC）已生成 stub 并实现服务端、身份拦截器与可选监听；生产仍需 mTLS 终止与 sidecar 注入约定。
-2. **生产模型接入**：OpenAI 兼容 Embedding 与 LLM 网关已实现并支持配置切换与失败降级（Mock），真实模型端到端联调需要外部 API Key。
-3. **向量检索**：片段向量在定稿时持久化，检索采用词法+向量混合评分；外部索引支持 Qdrant 驱动、幂等同步与后台对账，本地默认内嵌实现。
-4. **对象存储**：文件系统（默认）与 S3 兼容驱动（SigV4 无 SDK 依赖、支持预签名下载）均已实现，按凭据自动切换。
-5. **AI 治理与计量**：用量、反馈、护栏事件、评测运行/用例记录与指标聚合均已实现（含界面）；`ai/evaluations:run` 提供基于工具选择的自动评测执行器（不涉及人工标注集）。
-6. **通知渠道**：基线库仅有 `notifications`（站内信），设计未定义渠道偏好/投递表；如需邮件/短信与偏好设置，需新增表结构与迁移。
-7. **生产基础设施验证**：MySQL/Redis/NATS/Qdrant/S3 容器编排、生产 profile 启动与迁移 0002–0016 执行需具备容器运行环境。
-8. **事件消费者归属**：worker 已接入 Outbox 中继，通知/分析消费注册在 API 进程内；生产需明确归属与分区策略。
+尚待外部条件的事项包括真实模型、邮件/短信服务联调，目标环境中的 MySQL/Redis/NATS/Qdrant/S3、生产部署与备份恢复验证，以及 gRPC mTLS 终止和 sidecar 配置确认。站内信已实现，邮件/短信投递没有产品定义的渠道配置契约。
 
 
 员工自助已打通：`POST /v1/user-registrations` 用手机号验证码创建个人账号（无租户成员身份），登录后验证受邀邮箱、接受邀请并把成员关系绑定到员工档案，随后可使用本人假勤、审批待办等自助接口。集成测试覆盖「注册 → 邮箱验证 → 接受邀请 → 额度授予 → 预览 → 提交 → 流程启动 → 撤回 → 额度释放」全链路。
 
-业务身份认证、RBAC / ABAC、HR Repository、业务 REST / gRPC 方法、事件消费者、NATS Stream 与 durable consumer、Outbox Relay、迁移协调器、密钥 KMS、S3 bucket 权限和生产部署均需对应业务阶段实现。它们不由健康检查骨架宣称已完成。
+本文件较早轮次的记录包含实现前状态。业务身份认证、RBAC / ABAC、HR Repository、REST / gRPC、事件消费者、NATS durable consumer、Outbox Relay、迁移协调器与 S3 驱动均应以当前代码及 `ACCEPTANCE.md` 的验收证据核对。生产 KMS、对象存储权限策略和部署约定仍需按目标环境验收。

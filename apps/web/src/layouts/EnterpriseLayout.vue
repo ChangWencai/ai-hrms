@@ -144,6 +144,15 @@ watch(tenantId, loadPending)
       </el-header>
 
       <el-main class="main">
+        <section v-if="route.query.welcome === '1' && tenantId" class="card welcome-card" aria-labelledby="welcome-title">
+          <h2 id="welcome-title">{{ session.activeMembership?.tenantName }}已创建</h2>
+          <p>你已进入企业空间。可以先设置组织架构，或邀请同事加入。</p>
+          <div class="welcome-actions">
+            <el-button v-if="session.can(['org.department.read', 'org.department.write'])" type="primary" @click="navigate('/t/' + tenantId + '/org/departments')">设置组织架构</el-button>
+            <el-button v-if="session.can('tenant.member.write')" @click="navigate('/t/' + tenantId + '/settings/members')">邀请同事</el-button>
+            <el-button text @click="router.replace({ query: { ...route.query, welcome: undefined } })">稍后再说</el-button>
+          </div>
+        </section>
         <router-view />
       </el-main>
     </el-container>
@@ -167,6 +176,11 @@ watch(tenantId, loadPending)
 </template>
 
 <style scoped>
+.welcome-card { margin-bottom: 16px; }
+.welcome-card h2 { font-size: 20px; margin: 0; }
+.welcome-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.welcome-actions .el-button { margin: 0; }
+
 .enterprise-shell {
   min-height: 100vh;
   background: var(--aihr-bg);

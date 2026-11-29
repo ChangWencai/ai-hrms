@@ -7,6 +7,7 @@ import (
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Store provides tenant-scoped recruitment persistence.
@@ -330,6 +331,20 @@ func (s *Store) FeedbackByInterview(ctx context.Context, tenantID, interviewID u
 
 // ---------------------------------------------------------------- offers
 
+const applicationOffersLimit = 50
+
+// OffersByApplication loads only fields needed for the bounded list projection.
+func (s *Store) OffersByApplication(ctx context.Context, tenantID, applicationID uint64) ([]Offer, error) {
+	var records []Offer
+	if err := s.db.WithContext(ctx).
+		Select("id", "application_id", "offer_no", "status", "currency_code", "issued_at", "expires_at", "responded_at", "workflow_instance_id", "created_at").
+		Where("tenant_id = ? AND application_id = ?", tenantID, applicationID).
+		Order("created_at DESC, id DESC").Limit(applicationOffersLimit).Find(&records).Error; err != nil {
+		return nil, errors.New("could not list offers")
+	}
+	return records, nil
+}
+
 // CreateOffer inserts an offer.
 func (s *Store) CreateOffer(tx *gorm.DB, record Offer) error {
 	if err := s.conn(tx).Create(&record).Error; err != nil {
@@ -453,7 +468,6 @@ func (s *Store) EmploymentDocuments(ctx context.Context, tenantID, employmentID 
 	return records, nil
 }
 
-// ExpiringEmploymentDocuments lists active documents expiring before the deadline.
 // EmploymentDocumentByID loads one employment document.
 func (s *Store) EmploymentDocumentByID(ctx context.Context, tenantID, id uint64) (EmploymentDocument, error) {
 	var record EmploymentDocument
@@ -468,18 +482,21 @@ func (s *Store) EmploymentDocumentByID(ctx context.Context, tenantID, id uint64)
 	return record, nil
 }
 
-// UpdateEmploymentDocument applies a partial update.
-func (s *Store) UpdateEmploymentDocument(tx *gorm.DB, tenantID, id uint64, updates map[string]any) error {
-	if len(updates) == 0 {
-		return nil
+// CloseEmploymentDocumentForRenewal claims the active predecessor once.
+func (s *Store) CloseEmploymentDocumentForRenewal(tx *gorm.DB, tenantID, id uint64, validTo time.Time) error {
+	result := s.conn(tx).Model(&EmploymentDocument{}).
+		Where("tenant_id = ? AND id = ? AND status = ?", tenantID, id, DocumentActive).
+		Updates(map[string]any{"status": "renewed", "valid_to": validTo})
+	if result.Error != nil {
+		return errors.New("could not close employment document for renewal")
 	}
-	if err := s.conn(tx).Model(&EmploymentDocument{}).
-		Where("tenant_id = ? AND id = ?", tenantID, id).Updates(updates).Error; err != nil {
-		return errors.New("could not update employment document")
+	if result.RowsAffected != 1 {
+		return apperr.InvalidState.WithDetail("只有生效中的文档可以续签。")
 	}
 	return nil
 }
 
+// ExpiringEmploymentDocuments lists active documents expiring before the deadline.
 func (s *Store) ExpiringEmploymentDocuments(ctx context.Context, tenantID uint64, deadline time.Time) ([]EmploymentDocument, error) {
 	var records []EmploymentDocument
 	if err := s.db.WithContext(ctx).
@@ -493,6 +510,26 @@ func (s *Store) ExpiringEmploymentDocuments(ctx context.Context, tenantID uint64
 // CreateResumeParse inserts a resume parse result.
 func (s *Store) CreateResumeParse(tx *gorm.DB, record ResumeParseResult) error {
 	return s.conn(tx).Create(&record).Error
+}
+
+func (s *Store) lockResumeAttachment(tx *gorm.DB, tenantID, documentID uint64) error {
+	var doc CandidateDocument
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+		Where("tenant_id = ? AND id = ? AND document_type = ?", tenantID, documentID, "resume").Take(&doc).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return apperr.NotFound
+	}
+	return err
+}
+
+func (s *Store) privateResumeParse(db *gorm.DB, tenantID, documentID uint64) (ResumeParseResult, bool, error) {
+	var result ResumeParseResult
+	err := db.Where("tenant_id = ? AND candidate_document_id = ? AND parser_version = ?",
+		tenantID, documentID, resumeExtractorVersion).Order("id DESC").Take(&result).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return ResumeParseResult{}, false, nil
+	}
+	return result, err == nil, err
 }
 
 // ResumeParses lists parse results of one candidate document.

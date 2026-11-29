@@ -7,6 +7,7 @@ import type {
   SubmitLeaveRequest,
   WorkflowInstance,
 } from '@/api/types'
+import type { CaseCreateBodies } from '@/api/cases'
 import { LEAVE_TYPES } from './db'
 import type { MockLeaveDraft, MockWorkflowTask, TenantDataset } from './db'
 import { MockProblem } from './types'
@@ -75,6 +76,75 @@ function syncCaseFromInstance(dataset: TenantDataset, instance: WorkflowInstance
 }
 
 for (const family of CASE_FAMILIES) {
+  define('POST', '/v1/tenants/:tenantId/' + family.path, (ctx) => {
+    const tenant = requireTenant(ctx)
+    requireCapability(tenant, 'employee.lifecycle.manage')
+    const { dataset, membership } = tenant
+    requireIdempotency(ctx)
+    let employeeId: string
+    let employeeName: string
+    let effectiveOn: string
+    let summaryFields: LifecycleCase['summaryFields']
+    if (family.caseType === 'onboarding') {
+      const body = bodyOf<CaseCreateBodies['onboarding']>(ctx)
+      const entity = dataset.legalEntities?.find((item) => item.id === body.legalEntityId && item.status === 'active')
+      const department = dataset.departments.find((item) => item.departmentId === body.departmentId && item.status === 'active')
+      const position = dataset.positions.find((item) => item.positionId === body.positionId && item.status === 'active')
+      if (!entity || !department || !position) {
+        throw new MockProblem(422, 'VALIDATION_FAILED', '请选择有效的法人主体、部门和岗位。')
+      }
+      if ('employeeId' in body) {
+        const existing = dataset.employees.find((item) => item.employeeId === body.employeeId)
+        if (!existing) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '员工不存在。')
+        employeeId = existing.employeeId
+        employeeName = existing.displayName
+      } else {
+        employeeId = createEntityId('emp')
+        employeeName = requireString(body.newEmployee?.displayName, 'newEmployee.displayName')
+      }
+      effectiveOn = requireString(body.targetStartOn, 'targetStartOn')
+      if (body.probationEndsOn && body.probationEndsOn <= effectiveOn) {
+        throw new MockProblem(422, 'VALIDATION_FAILED', '试用期结束日期必须晚于入职日期。')
+      }
+      summaryFields = [
+        { label: '法人主体', value: entity.name }, { label: '部门', value: department.name },
+        { label: '岗位', value: position.name }, { label: '预计入职日', value: effectiveOn },
+      ]
+    } else {
+      const body = bodyOf<CaseCreateBodies['probation'] | CaseCreateBodies['offboarding']>(ctx)
+      const employmentId = requireString(body.employmentId, 'employmentId')
+      const employee = dataset.employees.find((person) => person.employments.some((item) => item.employmentId === employmentId))
+      const employment = employee?.employments.find((item) => item.employmentId === employmentId)
+      if (!employee || !employment) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '用工关系不存在。')
+      employeeId = employee.employeeId
+      employeeName = employee.displayName
+      if ('requestedLastDay' in body) {
+        if (employment.status === 'terminated') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '该用工关系已结束。')
+        effectiveOn = requireString(body.requestedLastDay, 'requestedLastDay')
+        if (effectiveOn < employment.hiredOn) throw new MockProblem(422, 'VALIDATION_FAILED', '离职日不能早于入职日。')
+        summaryFields = [{ label: '申请离职日', value: effectiveOn }, { label: '离职原因', value: body.reasonCode ?? '' }]
+      } else {
+        if (family.caseType === 'offboarding') requireString(undefined, 'requestedLastDay')
+        if (employment.status !== 'probation') throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '该用工关系当前不在试用期。')
+        effectiveOn = body.dueOn ?? nowIso().slice(0, 10)
+        summaryFields = [{ label: '评价截止日期', value: effectiveOn }, { label: '试用期评价', value: body.evaluation ?? '' }]
+      }
+    }
+    const item: LifecycleCase = {
+      caseId: createEntityId({ onboarding: 'onb', probation: 'prb', offboarding: 'off' }[family.caseType]),
+      caseType: family.caseType, status: 'draft', employeeId, employeeName, effectiveOn,
+      ownerName: membership.displayName, workflowInstanceId: null, missingItems: [],
+      checklist: family.caseType === 'offboarding' ? [
+        { code: 'handover', label: '工作交接', done: false, required: true },
+        { code: 'assets_return', label: '资产归还', done: false, required: false },
+        { code: 'account_disable', label: '账号停用', done: false, required: false },
+      ] : [],
+      summaryFields, updatedAt: nowIso(), version: 1, allowedActions: ['update_case', 'submit_workflow'],
+    }
+    dataset.cases.unshift(item)
+    return created(item)
+  })
+
   define('GET', '/v1/tenants/:tenantId/' + family.path, (ctx) => {
     const tenant = requireTenant(ctx)
     requireCapability(tenant, 'employee.lifecycle.read')
@@ -182,6 +252,9 @@ for (const family of CASE_FAMILIES) {
     if (item.status !== 'approved') {
       throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '审批通过后才能完成办理。')
     }
+    if (family.caseType === 'offboarding' && item.checklist.some((entry) => entry.required && !entry.done)) {
+      throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '请先完成必需的离职交接清单。')
+    }
     item.status = 'completed'
     item.version += 1
     item.updatedAt = nowIso()
@@ -206,6 +279,27 @@ for (const family of CASE_FAMILIES) {
     return ok(item)
   })
 }
+
+define('PATCH', '/v1/tenants/:tenantId/offboarding-cases/:caseId/checklist', (ctx) => {
+  const tenant = requireTenant(ctx)
+  requireCapability(tenant, 'employee.lifecycle.manage')
+  const item = findCase(tenant.dataset, ctx.params.caseId, 'offboarding')
+  requireIfMatch(ctx, item.version)
+  if (item.status !== 'approved') {
+    throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '只有审批通过的离职办理可以更新清单。')
+  }
+  const body = bodyOf<{ code?: string; done?: boolean }>(ctx)
+  const code = requireString(body.code, 'code')
+  const checklistItem = item.checklist.find((entry) => entry.code === code)
+  if (!checklistItem || typeof body.done !== 'boolean') {
+    throw new MockProblem(422, 'VALIDATION_FAILED', '请提供有效的清单项目和完成状态。')
+  }
+  checklistItem.done = body.done
+  item.missingItems = item.checklist.filter((entry) => entry.required && !entry.done).map((entry) => entry.label)
+  item.version += 1
+  item.updatedAt = nowIso()
+  return ok(item)
+})
 
 /* --------------------------------- 假勤 --------------------------------- */
 

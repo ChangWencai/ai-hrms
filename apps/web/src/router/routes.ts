@@ -1,8 +1,11 @@
 import type { RouteRecordRaw } from 'vue-router'
+import { captureBrowserInvitation, INVITATION_ENTRY_PATH, INVITATION_ROUTE } from '@/features/invitations/pending'
 import EnterpriseLayout from '@/layouts/EnterpriseLayout.vue'
 import SelfLayout from '@/layouts/SelfLayout.vue'
 import PlatformLayout from '@/layouts/PlatformLayout.vue'
 import MobileLayout from '@/layouts/MobileLayout.vue'
+
+captureBrowserInvitation(import.meta.env.BASE_URL)
 
 // 移动端 H5 路由树(PRD 5.2「支持 PC Web 和移动端 H5」)。
 // 复用同一套会话与 API 层,仅提供员工高频操作的移动视图。
@@ -380,6 +383,12 @@ export const routes: RouteRecordRaw[] = [
     name: 'register',
     component: () => import('@/views/auth/RegisterView.vue'),
     meta: { public: true, layout: 'auth', title: '企业注册' },
+  },
+  {
+    path: INVITATION_ENTRY_PATH,
+    name: INVITATION_ROUTE,
+    component: () => import('@/views/auth/InvitationView.vue'),
+    meta: { public: true, layout: 'auth', title: '加入企业' },
   },
   {
     path: '/select-tenant',

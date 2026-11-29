@@ -237,8 +237,8 @@ func (s *Service) SetStatutoryProfile(ctx context.Context, input SetStatutoryPro
 	if err != nil {
 		return StatutoryProfileView{}, err
 	}
-	if input.EmploymentID == 0 {
-		return StatutoryProfileView{}, apperr.Validation(apperr.FieldError{Field: "employmentId", Code: "REQUIRED", Message: "需要指定用工关系。"})
+	if err := s.requireEmploymentScope(ctx, input.EmploymentID); err != nil {
+		return StatutoryProfileView{}, err
 	}
 	regionCode := strings.TrimSpace(input.RegionCode)
 	if regionCode == "" || len(regionCode) > 32 {
@@ -305,6 +305,9 @@ func (s *Service) GetStatutoryProfile(ctx context.Context, employmentID uint64, 
 	if err != nil {
 		return StatutoryProfileView{}, err
 	}
+	if err := s.requireEmploymentScope(ctx, employmentID); err != nil {
+		return StatutoryProfileView{}, err
+	}
 	date, err := parseDate(onDate)
 	if err != nil {
 		return StatutoryProfileView{}, apperr.Validation(apperr.FieldError{Field: "onDate", Code: "INVALID_DATE", Message: "日期格式应为 YYYY-MM-DD。"})
@@ -330,8 +333,8 @@ func (s *Service) CalculateContributions(ctx context.Context, input CalculateCon
 	if err != nil {
 		return ContributionResult{}, err
 	}
-	if input.EmploymentID == 0 {
-		return ContributionResult{}, apperr.Validation(apperr.FieldError{Field: "employmentId", Code: "REQUIRED", Message: "需要指定用工关系。"})
+	if err := s.requireEmploymentScope(ctx, input.EmploymentID); err != nil {
+		return ContributionResult{}, err
 	}
 	if input.Year < 2000 || input.Year > 2100 || input.Month < 1 || input.Month > 12 {
 		return ContributionResult{}, apperr.Validation(apperr.FieldError{Field: "month", Code: "INVALID_PERIOD", Message: "月份不合法。"})

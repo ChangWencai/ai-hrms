@@ -34,6 +34,7 @@ describe('外部集成订阅', () => {
       integrationApi.createWebhookSubscription(tenantId, {
         name: '坏地址',
         targetUrl: 'ftp://example.test/hooks',
+        secret: 'k1',
         eventTypes: ['*'],
       }),
     ).rejects.toThrow()
@@ -47,6 +48,7 @@ describe('外部集成订阅', () => {
       integrationApi.createWebhookSubscription(tenantId, {
         name: '空事件',
         targetUrl: 'https://example.test/hooks',
+        secret: 'k1',
         eventTypes: [],
       }),
     ).rejects.toThrow()

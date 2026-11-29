@@ -164,6 +164,8 @@ func mustDecode(t *testing.T, prefix, encoded string) uint64 {
 // 新合同以 renewedFrom 指向旧合同,续签链可回溯。
 func TestRenewEmploymentDocumentKeepsChain(t *testing.T) {
 	service, ctx := newTestService(t)
+	service.identity = renewalIdentity{allow: true}
+	service.hire = renewalDirectory{}
 	service.files = stubFiles{}
 	original, err := service.AttachEmploymentDocument(ctx, AttachEmploymentDocumentInput{
 		EmploymentID: testEmploymentID, FileObjectID: 6001, DocumentType: "labor_contract",

@@ -8,7 +8,9 @@ import (
 	"strings"
 	"time"
 
+	"example.com/aihr/hrms/internal/hr/attendance"
 	"example.com/aihr/hrms/internal/hr/employee"
+	"example.com/aihr/hrms/internal/hr/performance"
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/store"
@@ -30,6 +32,9 @@ type CreateCompensationInput struct {
 func (s *Service) CreateCompensation(ctx context.Context, input CreateCompensationInput) (CompensationView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
+		return CompensationView{}, err
+	}
+	if err := s.requireEmploymentScope(ctx, input.EmploymentID); err != nil {
 		return CompensationView{}, err
 	}
 	if len(input.Components) == 0 {
@@ -114,6 +119,9 @@ func (s *Service) CreateCompensation(ctx context.Context, input CreateCompensati
 func (s *Service) ListCompensation(ctx context.Context, employmentID uint64) ([]CompensationView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.requireEmploymentScope(ctx, employmentID); err != nil {
 		return nil, err
 	}
 	records, err := s.store.CompensationForEmployment(ctx, actor.TenantID, employmentID)
@@ -308,15 +316,43 @@ func (s *Service) RunCalculation(ctx context.Context, input RunCalculationInput)
 		}
 		compensationByEmployment[record.EmploymentID] = record
 	}
+	eligible := make([]uint64, 0, len(employments))
+	for _, employment := range employments {
+		if _, hasCompensation := compensationByEmployment[employment.EmploymentID]; hasCompensation && employmentEligible(employment, period) {
+			eligible = append(eligible, employment.EmploymentID)
+		}
+	}
+	var attendanceByEmployment map[uint64]attendance.PayrollMonthlyInput
+	if s.attendance != nil && len(eligible) > 0 {
+		attendanceByEmployment, err = s.attendance.PayrollMonthlyInputs(ctx, int(period.YearNo), int(period.MonthNo), eligible)
+		if err != nil {
+			return RunView{}, apperr.From(err)
+		}
+	}
+	var performanceByEmployment map[uint64]performance.PayrollReviewGrade
+	if s.performance != nil && len(eligible) > 0 {
+		performanceByEmployment, err = s.performance.PayrollReviewGrades(ctx, eligible, int(period.YearNo), time.Month(period.MonthNo))
+		if err != nil {
+			return RunView{}, apperr.From(err)
+		}
+	}
 	now := s.now().UTC()
 	runID, err := s.store.NewID()
 	if err != nil {
 		return RunView{}, apperr.Internal
 	}
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		ruleSetID, ruleErr := s.ensureDefaultRuleSet(ctx, tx, actor.TenantID)
+		ruleSet, ruleErr := s.ensureDefaultRuleSet(ctx, tx, actor.TenantID)
 		if ruleErr != nil {
 			return ruleErr
+		}
+		sealedRun, sealErr := s.sealCalculationSnapshot(calculationSnapshot{
+			CalculatorVersion: fixedCompensationCalculator,
+			RuleSetID:         ruleSet.ID, RuleSetCode: ruleSet.Code, RuleSetVersion: ruleSet.VersionNo,
+			Rules: ruleSet.RulesJSON, Year: period.YearNo, Month: period.MonthNo,
+		})
+		if sealErr != nil {
+			return sealErr
 		}
 		runNo, numberErr := s.store.NextRunNo(ctx, tx, actor.TenantID, period.ID)
 		if numberErr != nil {
@@ -324,7 +360,7 @@ func (s *Service) RunCalculation(ctx context.Context, input RunCalculationInput)
 		}
 		run := Run{
 			TenantID: actor.TenantID, ID: runID, PayrollPeriodID: period.ID, RunNo: runNo,
-			RuleSetID: ruleSetID, CalculatorVersion: "v1", Status: RunQueued,
+			RuleSetID: ruleSet.ID, CalculatorVersion: fixedCompensationCalculator, InputSnapshotCiphertext: sealedRun, Status: RunQueued,
 			StartedAt: &now, CreatedByMembershipID: actor.MembershipID,
 		}
 		if createErr := s.store.CreateRun(tx, run); createErr != nil {
@@ -373,13 +409,24 @@ func (s *Service) RunCalculation(ctx context.Context, input RunCalculationInput)
 			if sealErr != nil {
 				return apperr.Internal
 			}
-			inputSnapshot, _ := json.Marshal(map[string]any{
-				"employmentId": employment.EmploymentID, "employeeName": employment.EmployeeName,
-				"validFrom": compensation.ValidFrom.Format("2006-01-02"),
-			})
-			sealedInput, sealInputErr := s.cipher.Encrypt(inputSnapshot)
+			inputSnapshot := calculationEmployeeSnapshot{
+				EmploymentID: employment.EmploymentID, EmployeeName: employment.EmployeeName, Employment: employment.Status,
+				HiredOn: employment.HiredOn, TerminatedOn: employment.TerminatedOn,
+				CompensationID: compensation.ID, PayStructureID: compensation.PayStructureID, Currency: compensation.CurrencyCode,
+				ValidFrom: compensation.ValidFrom.Format("2006-01-02"), Components: decoded.Components,
+			}
+			if compensation.ValidTo != nil {
+				inputSnapshot.ValidTo = compensation.ValidTo.Format("2006-01-02")
+			}
+			if captured, found := attendanceByEmployment[employment.EmploymentID]; found {
+				inputSnapshot.Attendance = &captured
+			}
+			if captured, found := performanceByEmployment[employment.EmploymentID]; found {
+				inputSnapshot.Performance = &captured
+			}
+			sealedInput, sealInputErr := s.sealCalculationSnapshot(inputSnapshot)
 			if sealInputErr != nil {
-				return apperr.Internal
+				return sealInputErr
 			}
 			employeeRows = append(employeeRows, RunEmployee{
 				TenantID: actor.TenantID, ID: employeeID, PayrollRunID: runID, EmploymentID: employment.EmploymentID,

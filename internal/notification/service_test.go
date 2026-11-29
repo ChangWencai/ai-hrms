@@ -128,6 +128,38 @@ func TestTaskAssignedCreatesNotification(t *testing.T) {
 	}
 }
 
+func TestNotificationRollsBackWhenInboxCheckpointFails(t *testing.T) {
+	service, boxes, ctx := newTestService(t)
+	db := service.store.DB()
+	if err := db.Exec(`CREATE TRIGGER test_inbox_failure
+		BEFORE UPDATE ON event_inbox
+		BEGIN SELECT RAISE(ABORT, 'test inbox update failure'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	message := workflowMessage(t, "com.aihr.workflow.task.assigned.v1", map[string]any{
+		"taskId":               ids.Encode(ids.WorkflowTask, testTaskID),
+		"subjectType":          "leave_application",
+		"assigneeMembershipId": ids.Encode(ids.Membership, testMembershipID),
+	})
+	if err := service.HandleWorkflowEvent(ctx, boxes, message); err == nil {
+		t.Fatal("expected failed inbox checkpoint")
+	}
+	if result, err := service.List(ctx, ListInput{}); err != nil || len(result.Items) != 0 {
+		t.Fatalf("notification survived failed checkpoint: %+v, %v", result, err)
+	}
+	if err := db.Exec("DROP TRIGGER test_inbox_failure").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := service.HandleWorkflowEvent(ctx, boxes, message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if result, err := service.List(ctx, ListInput{}); err != nil || len(result.Items) != 1 {
+		t.Fatalf("expected one notification after retry: %+v, %v", result, err)
+	}
+}
+
 func TestInstanceOutcomeNotifiesInitiator(t *testing.T) {
 	service, boxes, ctx := newTestService(t)
 	events := []struct {

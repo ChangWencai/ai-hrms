@@ -2,6 +2,7 @@ package integration
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -49,7 +50,8 @@ func newEnv(t *testing.T) *env {
 	}
 	service, err := NewService(Options{
 		Store: inStore, Cipher: cipher, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-		Now: func() time.Time { return time.Date(2027, 1, 15, 9, 0, 0, 0, time.UTC) },
+		Client: &http.Client{Timeout: time.Second},
+		Now:    func() time.Time { return time.Date(2027, 1, 15, 9, 0, 0, 0, time.UTC) },
 	})
 	if err != nil {
 		t.Fatalf("NewService: %v", err)
@@ -210,8 +212,11 @@ func nextEventID() uint64 {
 
 func seedEvent(t *testing.T, e *env, eventType string, occurredAt time.Time) {
 	t.Helper()
+	id := nextEventID()
+	eventID := make([]byte, 16)
+	binary.BigEndian.PutUint64(eventID[8:], id)
 	row := map[string]any{
-		"tenant_id": 42, "id": nextEventID(), "event_id": []byte(eventType)[:0:0],
+		"tenant_id": 42, "id": id, "event_id": eventID,
 		"aggregate_type": "employee", "aggregate_id": 7, "aggregate_version": 1,
 		"event_type": eventType, "event_version": 1,
 		"payload_json": "{}", "occurred_at": occurredAt, "published_at": occurredAt,
@@ -219,5 +224,54 @@ func seedEvent(t *testing.T, e *env, eventType string, occurredAt time.Time) {
 	}
 	if err := e.store.db.Table("outbox_events").Create(row).Error; err != nil {
 		t.Fatalf("seed event: %v", err)
+	}
+}
+
+func TestDispatchCheckpointsEqualPublicationTimesAndUnmatchedEvents(t *testing.T) {
+	e := newEnv(t)
+	var calls int
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(server.Close)
+	if _, err := e.service.Create(e.ctx, CreateInput{
+		Name: "employee", TargetURL: server.URL, EventTypes: []string{"employee.*"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stamp := time.Date(2027, 1, 15, 8, 0, 0, 0, time.UTC)
+	seedEvent(t, e, "employee.created", stamp)
+	for range 49 {
+		seedEvent(t, e, "other.event", stamp)
+	}
+	seedEvent(t, e, "employee.updated", stamp)
+	for _, want := range []int{1, 1, 0} {
+		if got, err := e.service.Dispatch(e.ctx, 42); got != want || err != nil {
+			t.Fatalf("dispatch = %d, %v; want %d", got, err, want)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("received %d deliveries; want 2", calls)
+	}
+}
+
+func TestWebhookServiceRequiresApprovedOriginWithoutCustomClient(t *testing.T) {
+	e := newEnv(t)
+	service, err := NewService(Options{Store: e.store, Cipher: e.service.cipher, AllowedOrigins: []string{"https://hooks.example.test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := CreateInput{Name: "employee", TargetURL: "https://other.example.test/employee", EventTypes: []string{"employee.*"}}
+	if _, err := service.Create(e.ctx, input); !apperr.Is(err, "VALIDATION_FAILED") {
+		t.Fatalf("unapproved origin: %v", err)
+	}
+	input.TargetURL = "https://hooks.example.test/employee"
+	if _, err := service.Create(e.ctx, input); !apperr.Is(err, "VALIDATION_FAILED") {
+		t.Fatalf("missing signing key: %v", err)
+	}
+	input.Secret = "test-signing-key"
+	if _, err := service.Create(e.ctx, input); err != nil {
+		t.Fatalf("approved origin: %v", err)
 	}
 }

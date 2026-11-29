@@ -67,14 +67,6 @@ func (s *Store) ListDefinitions(ctx context.Context, tenantID uint64) ([]Definit
 	return definitions, nil
 }
 
-// DeleteInstance removes a blocked instance that never bound a version.
-func (s *Store) DeleteInstance(tx *gorm.DB, tenantID, id uint64) error {
-	if err := s.conn(tx).Where("tenant_id = ? AND id = ?", tenantID, id).Delete(&Instance{}).Error; err != nil {
-		return errors.New("could not delete workflow instance")
-	}
-	return nil
-}
-
 // CreateVersion inserts a published version.
 func (s *Store) CreateVersion(tx *gorm.DB, version Version) error {
 	if err := s.conn(tx).Create(&version).Error; err != nil {
@@ -91,12 +83,16 @@ func (s *Store) LatestPublishedVersion(ctx context.Context, tenantID, definition
 		Order("version_no DESC").
 		First(&version).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return Version{}, apperr.New(409, "WORKFLOW_TEMPLATE_MISSING", "Workflow template missing", "没有已发布的流程模板。")
+		return Version{}, missingTemplate()
 	}
 	if err != nil {
 		return Version{}, errors.New("could not read workflow version")
 	}
 	return version, nil
+}
+
+func missingTemplate() error {
+	return apperr.New(409, "WORKFLOW_TEMPLATE_MISSING", "Workflow template missing", "没有已发布的流程模板。")
 }
 
 // VersionByID loads a version.
@@ -140,9 +136,12 @@ func (s *Store) CreateInstance(tx *gorm.DB, instance Instance) error {
 
 // InstanceBySubject loads the instance bound to a business subject.
 func (s *Store) InstanceBySubject(ctx context.Context, tenantID uint64, subjectType string, subjectID uint64) (Instance, error) {
+	return s.instanceBySubject(s.db.WithContext(ctx), tenantID, subjectType, subjectID)
+}
+
+func (s *Store) instanceBySubject(db *gorm.DB, tenantID uint64, subjectType string, subjectID uint64) (Instance, error) {
 	var instance Instance
-	err := s.db.WithContext(ctx).
-		Where("tenant_id = ? AND subject_type = ? AND subject_id = ?", tenantID, subjectType, subjectID).
+	err := db.Where("tenant_id = ? AND subject_type = ? AND subject_id = ?", tenantID, subjectType, subjectID).
 		Order("created_at DESC").
 		First(&instance).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

@@ -2,9 +2,12 @@ package idempotency
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
+	mysqlDriver "github.com/go-sql-driver/mysql"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -118,5 +121,25 @@ func TestReserveValidatesInput(t *testing.T) {
 	}
 	if _, err := store.Reserve(context.Background(), nil, Request{}); err == nil {
 		t.Fatal("reservation without a transaction must be rejected")
+	}
+}
+
+func TestRetryableReservationRace(t *testing.T) {
+	for _, testCase := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{name: "deadlock", err: &mysqlDriver.MySQLError{Number: 1213}, want: true},
+		{name: "lock wait timeout", err: &mysqlDriver.MySQLError{Number: 1205}, want: true},
+		{name: "duplicate key", err: &mysqlDriver.MySQLError{Number: 1062}, want: false},
+		{name: "wrapped deadlock", err: fmt.Errorf("wrapped: %w", &mysqlDriver.MySQLError{Number: 1213}), want: true},
+		{name: "unrelated error", err: errors.New("connection reset"), want: false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			if got := isRetryableReservationRace(testCase.err); got != testCase.want {
+				t.Fatalf("isRetryableReservationRace() = %t, want %t", got, testCase.want)
+			}
+		})
 	}
 }

@@ -4,6 +4,8 @@ import { useRoute, useRouter } from 'vue-router'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useSessionStore } from '@/stores/session'
 import { defaultLanding } from '@/router/landing'
+import { mockEnabled } from '@/api/client'
+import { INVITATION_ROUTE, readPendingInvitation } from '@/features/invitations/pending'
 
 const router = useRouter()
 const route = useRoute()
@@ -11,7 +13,8 @@ const session = useSessionStore()
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
 
-const form = reactive({ phone: '13800000000', password: 'aihr-demo' })
+const showDemo = mockEnabled()
+const form = reactive({ phone: showDemo ? '13800000000' : '', password: showDemo ? 'aihr-demo' : '' })
 
 const rules: FormRules = {
   phone: [{ required: true, message: '请输入手机号', trigger: 'blur' }],
@@ -33,18 +36,21 @@ function fill(account: { phone: string; password: string }): void {
 function safeRedirect(): string | null {
   const redirect = route.query.redirect
   if (typeof redirect !== 'string') return null
-  if (!redirect.startsWith('/') || redirect.startsWith('//')) return null
-  return redirect
+  if (!redirect.startsWith('/') || /^\/[\/\\]/.test(redirect)) return null
+  const target = router.resolve(redirect)
+  return target.name === INVITATION_ROUTE ? target.path : redirect
 }
 
 async function submit(): Promise<void> {
-  const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (submitting.value) return
   submitting.value = true
   try {
+    const valid = await formRef.value?.validate().catch(() => false)
+    if (!valid) return
     await session.login({ phone: form.phone, password: form.password })
     const redirect = safeRedirect()
-    await router.replace(redirect ?? defaultLanding(session))
+    const fallback = session.activeMembership || session.isPlatform ? defaultLanding(session) : '/select-tenant'
+    await router.replace(redirect ?? (readPendingInvitation() ? { name: INVITATION_ROUTE } : fallback))
   } catch {
     /* 错误由 store.error 展示，保留输入 */
   } finally {
@@ -70,17 +76,20 @@ async function submit(): Promise<void> {
     </el-form>
 
     <p class="switch">
-      还没有企业账号？
+      <router-link :to="{ name: INVITATION_ROUTE }">受邀加入企业</router-link>
+      ·
       <router-link to="/register">创建企业</router-link>
     </p>
 
-    <el-divider>演示账号（mock 数据）</el-divider>
-    <div class="demo-list">
-      <el-button v-for="account in demoAccounts" :key="account.phone" size="small" plain @click="fill(account)">
-        {{ account.label }}
-      </el-button>
-    </div>
-    <p class="muted small demo-hint">密码统一为 aihr-demo；演示账号仅在 VITE_USE_MOCK=true 时有效。</p>
+    <template v-if="showDemo">
+      <el-divider>演示账号（mock 数据）</el-divider>
+      <div class="demo-list">
+        <el-button v-for="account in demoAccounts" :key="account.phone" size="small" plain @click="fill(account)">
+          {{ account.label }}
+        </el-button>
+      </div>
+      <p class="muted small demo-hint">密码统一为 aihr-demo；演示账号仅在 VITE_USE_MOCK=true 时有效。</p>
+    </template>
   </section>
 </template>
 

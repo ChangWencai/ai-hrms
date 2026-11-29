@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { RouterView, useRoute, useRouter } from 'vue-router'
 import { useSessionStore } from '@/stores/session'
 
 const route = useRoute()
@@ -43,7 +43,7 @@ async function logout(): Promise<void> {
     </header>
 
     <main class="m-main">
-      <slot />
+      <RouterView />
     </main>
 
     <nav class="m-tabs">

@@ -35,7 +35,7 @@ describe('招聘面试与 Offer 闭环', () => {
     expect(listed.items.length).toBe(1)
   })
 
-  it('创建→发放→接受 Offer 后申请进入 hired', async () => {
+  it('Offer 草稿与待审批时均不能发放，重新加载仍显示审批状态', async () => {
     freshApp()
     const session = await loginAs('13800000000')
     const tenantId = session.session.activeMembership!.tenantId
@@ -53,17 +53,14 @@ describe('招聘面试与 Offer 闭环', () => {
       expiresAt: '2026-12-31',
     })
     expect(offer.status).toBe('draft')
-
-    const issued = await recruitmentApi.issueOffer(tenantId, offer.offerId)
-    expect(issued.status).toBe('issued')
-    expect(issued.allowedActions).toContain('respond')
-
-    const accepted = await recruitmentApi.respondOffer(tenantId, offer.offerId, true)
-    expect(accepted.status).toBe('accepted')
-
-    const applications = await recruitmentApi.listApplications(tenantId)
-    const hired = applications.items.find((item) => item.applicationId === application.applicationId)
-    expect(hired?.stage).toBe('hired')
+    await expect(recruitmentApi.issueOffer(tenantId, offer.offerId)).rejects.toMatchObject({ status: 409 })
+    const pending = await recruitmentApi.submitOffer(tenantId, offer.offerId)
+    expect(pending).toMatchObject({ status: 'pending_approval', allowedActions: [] })
+    await expect(recruitmentApi.issueOffer(tenantId, offer.offerId)).rejects.toMatchObject({ status: 409 })
+    await expect(recruitmentApi.respondOffer(tenantId, offer.offerId, true)).rejects.toMatchObject({ status: 409 })
+    const { items } = await recruitmentApi.listOffers(tenantId, application.applicationId)
+    expect(items[0]).toMatchObject({ offerId: offer.offerId, status: 'pending_approval', workflowInstanceId: pending.workflowInstanceId })
+    expect(items[0].compensation).toBeUndefined()
   })
 })
 

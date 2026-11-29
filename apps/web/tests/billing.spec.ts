@@ -12,6 +12,14 @@ describe('SaaS 订阅与套餐', () => {
     expect(current.status).toBe('active')
     expect(current.startsOn).toBeTruthy()
     expect(current.allowedActions).toContain('renew')
+    expect(current).toMatchObject({ seatQuota: 100, aiRunsPerMonth: 2000, aiTokenQuota: 5000000 })
+  })
+
+  it('平台套餐目录返回 AI Run 额度', async () => {
+    freshApp()
+    await loginAs('13600000000')
+    const plans = await billingApi.listBillingPlans()
+    expect(plans.items[0]).toMatchObject({ aiRunsPerMonth: 500 })
   })
 
   it('续费后到期日延后', async () => {

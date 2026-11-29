@@ -16,7 +16,7 @@ const tenantId = computed(() => String(route.params.tenantId ?? ''))
  * 外部系统集成(PRD P2「外部系统集成」)。
  *
  * 租户在此配置出站 Webhook:指定回调地址与关注的事件类型,平台在事件发布后
- * 主动推送;配置密钥后请求体附带 HMAC-SHA256 签名,便于接收方校验来源。
+ * 主动推送;请求体附带 HMAC-SHA256 签名,便于接收方校验来源。
  */
 const subscriptions = ref<integrationApi.WebhookSubscription[]>([])
 const loading = ref(false)
@@ -46,6 +46,11 @@ function openDialog(): void {
 
 async function submit(): Promise<void> {
   if (saving.value) return
+  const secret = form.value.secret.trim()
+  if (!secret) {
+    ElMessage.warning('请填写签名密钥')
+    return
+  }
   const eventTypes = form.value.eventTypes
     .split(',')
     .map((item) => item.trim())
@@ -60,7 +65,7 @@ async function submit(): Promise<void> {
     await integrationApi.createWebhookSubscription(tenantId.value, {
       name: form.value.name,
       targetUrl: form.value.targetUrl,
-      secret: form.value.secret || undefined,
+      secret,
       eventTypes,
     })
     ElMessage.success('订阅已创建')
@@ -103,7 +108,7 @@ onMounted(load)
   <div class="integration-view">
     <PageHeader
       title="外部系统集成"
-      description="配置出站 Webhook：平台在业务事件发布后主动推送到你的系统。配置密钥后可用 HMAC-SHA256 校验请求来源。"
+      description="平台将业务事件推送到已获准的 HTTPS 地址。接收方使用签名密钥校验请求。"
     />
 
     <ErrorNotice v-if="localError" :error="localError" @retry="load" />
@@ -151,8 +156,8 @@ onMounted(load)
         <el-form-item label="回调地址" required>
           <el-input v-model="form.targetUrl" placeholder="https://your-system.example/hooks/hrms" />
         </el-form-item>
-        <el-form-item label="签名密钥">
-          <el-input v-model="form.secret" placeholder="选填，用于生成签名" show-password />
+        <el-form-item label="签名密钥" required>
+          <el-input v-model="form.secret" placeholder="用于生成签名" show-password />
         </el-form-item>
         <el-form-item label="事件类型" required>
           <el-input v-model="form.eventTypes" placeholder="多个用逗号分隔，支持 domain.* 与 *" />

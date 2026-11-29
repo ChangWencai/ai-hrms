@@ -39,60 +39,60 @@ func (s *Service) HandleWorkflowEvent(ctx context.Context, boxes *inbox.Store, m
 	default:
 		return nil
 	}
-	recordID, already, err := boxes.Begin(ctx, WorkflowConsumerCode, envelope)
+	input, err := s.workflowNotification(ctx, envelope)
 	if err != nil {
 		return err
 	}
-	if already {
-		return nil
-	}
-	applyErr := s.applyWorkflowEvent(ctx, envelope)
-	if applyErr != nil {
-		_ = boxes.Discard(ctx, envelope.TenantID, recordID)
-		return applyErr
-	}
-	return boxes.Complete(ctx, envelope.TenantID, recordID)
+	return s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, err := boxes.Process(ctx, tx, WorkflowConsumerCode, envelope, func(tx *gorm.DB) error {
+			if input == nil {
+				return nil
+			}
+			return s.Notify(ctx, tx, envelope.TenantID, *input)
+		})
+		return err
+	})
 }
 
-func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Envelope) error {
+func (s *Service) workflowNotification(ctx context.Context, envelope messaging.Envelope) (*NotifyInput, error) {
 	var payload workflowEventPayload
 	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
-		return errors.New("workflow event payload is malformed")
+		return nil, errors.New("workflow event payload is malformed")
 	}
 	subjectLabel := subjectTypeLabel(payload.SubjectType)
 	switch envelope.Type {
 	case "com.aihr.workflow.task.assigned.v1":
 		assignee, err := ids.Decode(ids.Membership, payload.AssigneeMembershipID)
 		if err != nil || assignee == 0 {
-			return nil
+			return nil, nil
 		}
 		var refID *uint64
 		if taskID, decodeErr := ids.Decode(ids.WorkflowTask, payload.TaskID); decodeErr == nil {
 			refID = &taskID
 		}
-		return s.Notify(ctx, nil, envelope.TenantID, NotifyInput{
+		return &NotifyInput{
 			RecipientMembershipID: assignee,
 			TemplateCode:          TemplateTaskAssigned,
 			Title:                 "你有新的审批待办",
 			Body:                  "有一笔" + subjectLabel + "等待你审批，请及时处理。",
 			BusinessRefType:       "workflow_task",
 			BusinessRefID:         refID,
-		})
+		}, nil
 	case "com.aihr.workflow.task.completed.v1":
 		// A completed task is not a user-facing outcome; the instance event
 		// carries the requester-facing result.
-		return nil
+		return nil, nil
 	}
 	instanceID, err := ids.Decode(ids.WorkflowInst, payload.WorkflowInstanceID)
 	if err != nil || instanceID == 0 {
-		return nil
+		return nil, nil
 	}
 	if s.workflow == nil {
-		return nil
+		return nil, nil
 	}
 	initiator, ok := s.workflow.InstanceInitiator(ctx, envelope.TenantID, instanceID)
 	if !ok || initiator == 0 {
-		return nil
+		return nil, nil
 	}
 	var template, title, body string
 	switch envelope.Type {
@@ -109,16 +109,16 @@ func (s *Service) applyWorkflowEvent(ctx context.Context, envelope messaging.Env
 		template, title = TemplateInstanceCancelled, "审批流程已取消"
 		body = "你的" + subjectLabel + "对应的审批流程已取消。"
 	default:
-		return nil
+		return nil, nil
 	}
-	return s.Notify(ctx, nil, envelope.TenantID, NotifyInput{
+	return &NotifyInput{
 		RecipientMembershipID: initiator,
 		TemplateCode:          template,
 		Title:                 title,
 		Body:                  body,
 		BusinessRefType:       "workflow_instance",
 		BusinessRefID:         &instanceID,
-	})
+	}, nil
 }
 
 func subjectTypeLabel(subjectType string) string {
@@ -143,5 +143,3 @@ func (s *Service) SubscribeWorkflowEvents(ctx context.Context, broker messaging.
 		return s.HandleWorkflowEvent(ctx, boxes, message)
 	})
 }
-
-var _ = gorm.ErrRecordNotFound

@@ -4,7 +4,7 @@
 # 且执行时机应与发布解耦(先迁移、验证、再滚动更新)。
 #
 # 首次部署到空库:直接执行即可。
-# 已有数据的环境(此前由 initdb 建好):先跑一次 -baseline 登记版本,之后正常执行。
+# 已有数据的环境(此前由 initdb 建好):先用 -baseline-through 明确已安装的最后版本。
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -22,10 +22,10 @@ spec:
       containers:
         - name: migrate
           image: aihr/hrms-migrate:latest
-          args: ["-dir", "/app/migrations"]
+          args: ["-dir", "/app/migrations", "-initial-schema", "/app/initial-schema.sql"]
           envFrom:
             - configMapRef: { name: hrms-config }
-            - secretRef: { name: hrms-secrets }
+            - secretRef: { name: hrms-migrate-secrets }
           resources:
             requests: { cpu: 50m, memory: 64Mi }
             limits: { cpu: 500m, memory: 256Mi }

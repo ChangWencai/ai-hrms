@@ -134,93 +134,117 @@ func (s *Service) CreateOnboardingCase(ctx context.Context, input CreateOnboardi
 	if err != nil {
 		return LifecycleCaseView{}, err
 	}
-	if input.EmployeeID == 0 && input.NewEmployee == nil {
-		return LifecycleCaseView{}, apperr.Validation(apperr.FieldError{Field: "employee", Code: "REQUIRED", Message: "请选择已有员工或填写新员工资料。"})
+	targetStartOn, err := s.onboardingDate(input)
+	if err != nil {
+		return LifecycleCaseView{}, err
 	}
-	if input.LegalEntityID == 0 || input.DepartmentID == 0 || input.PositionID == 0 {
-		return LifecycleCaseView{}, apperr.Validation(apperr.FieldError{Field: "employment", Code: "REQUIRED", Message: "法人主体、部门和岗位均为必填。"})
-	}
-	targetStartOn := s.now().UTC().Truncate(24 * time.Hour)
-	if strings.TrimSpace(input.TargetStartOn) != "" {
-		parsed, parseErr := parseDate(input.TargetStartOn)
-		if parseErr != nil {
-			return LifecycleCaseView{}, apperr.Validation(apperr.FieldError{Field: "targetStartOn", Code: "INVALID_DATE", Message: "预计入职日期需为 YYYY-MM-DD。"})
-		}
-		targetStartOn = parsed
-	}
-	caseID := uint64(0)
+	var caseID uint64
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var employee Employee
-		if input.EmployeeID == 0 {
-			created, createErr := s.createEmployeeRecord(ctx, tx, actor.TenantID, *input.NewEmployee)
-			if createErr != nil {
-				return createErr
-			}
-			employee = created
-		} else {
-			existing, readErr := s.store.EmployeeByIDTx(tx, actor.TenantID, input.EmployeeID)
-			if readErr != nil {
-				return readErr
-			}
-			employee = existing
+		draft, err := s.createOnboardingDraft(ctx, tx, actor.TenantID, actor.MembershipID, input, targetStartOn, false)
+		if err != nil {
+			return err
 		}
-		employment, assignment, createErr := s.createEmploymentFor(ctx, tx, actor.TenantID, employee, CreateEmploymentInput{
-			EmployeeID:          employee.ID,
-			LegalEntityID:       input.LegalEntityID,
-			EmploymentNo:        input.EmploymentNo,
-			EmploymentType:      input.EmploymentType,
-			HiredOn:             formatDate(targetStartOn),
-			ProbationEndsOn:     input.ProbationEndsOn,
-			DepartmentID:        input.DepartmentID,
-			PositionID:          input.PositionID,
-			JobLevelID:          input.JobLevelID,
-			ManagerEmploymentID: input.ManagerEmploymentID,
-		}, EmploymentPending)
-		if createErr != nil {
-			return createErr
-		}
-		_ = assignment
-		id, idErr := s.store.NewID()
-		if idErr != nil {
-			return idErr
-		}
-		caseID = id
-		checklist, _ := json.Marshal(map[string]any{"items": []string{"employee_profile", "employment_record", "primary_assignment", "employment_contract", "account_provisioning"}})
-		caseRecord := OnboardingCase{
-			TenantID:              actor.TenantID,
-			ID:                    id,
-			EmploymentID:          employment.ID,
-			TargetStartOn:         targetStartOn,
-			Status:                CaseDraft,
-			ChecklistSnapshotJSON: checklist,
-		}
-		if createErr := s.store.CreateOnboardingCase(tx, caseRecord); createErr != nil {
-			return createErr
-		}
-		for _, task := range onboardingChecklistTasks() {
-			taskID, idErr := s.store.NewID()
-			if idErr != nil {
-				return idErr
-			}
-			assignee := actor.MembershipID
-			if createErr := s.store.CreateOnboardingTask(tx, OnboardingTask{
-				TenantID:             actor.TenantID,
-				ID:                   taskID,
-				OnboardingCaseID:     caseID,
-				TaskCode:             task.Code,
-				Title:                task.Label,
-				AssigneeMembershipID: &assignee,
-				Status:               "pending",
-			}); createErr != nil {
-				return createErr
-			}
-		}
+		caseID = draft.caseID
 		return s.recordAudit(ctx, tx, "employee.onboarding.create", "onboarding_case", caseID)
 	})
 	if err != nil {
 		return LifecycleCaseView{}, apperr.From(err)
 	}
 	return s.GetOnboardingCase(ctx, caseID)
+}
+
+func (s *Service) onboardingDate(input CreateOnboardingInput) (time.Time, error) {
+	if input.EmployeeID == 0 && input.NewEmployee == nil {
+		return time.Time{}, apperr.Validation(apperr.FieldError{Field: "employee", Code: "REQUIRED", Message: "请选择已有员工或填写新员工资料。"})
+	}
+	if input.LegalEntityID == 0 || input.DepartmentID == 0 || input.PositionID == 0 {
+		return time.Time{}, apperr.Validation(apperr.FieldError{Field: "employment", Code: "REQUIRED", Message: "法人主体、部门和岗位均为必填。"})
+	}
+	targetStartOn := s.now().UTC().Truncate(24 * time.Hour)
+	if strings.TrimSpace(input.TargetStartOn) != "" {
+		parsed, parseErr := parseDate(input.TargetStartOn)
+		if parseErr != nil {
+			return time.Time{}, apperr.Validation(apperr.FieldError{Field: "targetStartOn", Code: "INVALID_DATE", Message: "预计入职日期需为 YYYY-MM-DD。"})
+		}
+		targetStartOn = parsed
+	}
+	return targetStartOn, nil
+}
+
+type onboardingDraft struct {
+	caseID, employeeID, employmentID uint64
+}
+
+func (s *Service) createOnboardingDraft(ctx context.Context, tx *gorm.DB, tenantID, membershipID uint64, input CreateOnboardingInput, targetStartOn time.Time, orgValidated bool) (onboardingDraft, error) {
+	var employee Employee
+	if input.EmployeeID == 0 {
+		created, createErr := s.createEmployeeRecord(ctx, tx, tenantID, *input.NewEmployee)
+		if createErr != nil {
+			return onboardingDraft{}, createErr
+		}
+		employee = created
+	} else {
+		existing, readErr := s.store.EmployeeByIDTx(tx, tenantID, input.EmployeeID)
+		if readErr != nil {
+			return onboardingDraft{}, readErr
+		}
+		employee = existing
+	}
+	employmentInput := CreateEmploymentInput{
+		EmployeeID:          employee.ID,
+		LegalEntityID:       input.LegalEntityID,
+		EmploymentNo:        input.EmploymentNo,
+		EmploymentType:      input.EmploymentType,
+		HiredOn:             formatDate(targetStartOn),
+		ProbationEndsOn:     input.ProbationEndsOn,
+		DepartmentID:        input.DepartmentID,
+		PositionID:          input.PositionID,
+		JobLevelID:          input.JobLevelID,
+		ManagerEmploymentID: input.ManagerEmploymentID,
+	}
+	createEmployment := s.createEmploymentFor
+	if orgValidated {
+		createEmployment = s.createEmploymentWithOrg
+	}
+	employment, _, createErr := createEmployment(ctx, tx, tenantID, employee, employmentInput, EmploymentPending)
+	if createErr != nil {
+		return onboardingDraft{}, createErr
+	}
+	id, idErr := s.store.NewID()
+	if idErr != nil {
+		return onboardingDraft{}, idErr
+	}
+	checklist, _ := json.Marshal(map[string]any{"items": []string{"employee_profile", "employment_record", "primary_assignment", "employment_contract", "account_provisioning"}})
+	caseRecord := OnboardingCase{
+		TenantID:              tenantID,
+		ID:                    id,
+		EmploymentID:          employment.ID,
+		TargetStartOn:         targetStartOn,
+		Status:                CaseDraft,
+		ChecklistSnapshotJSON: checklist,
+	}
+	if createErr := s.store.CreateOnboardingCase(tx, caseRecord); createErr != nil {
+		return onboardingDraft{}, createErr
+	}
+	for _, task := range onboardingChecklistTasks() {
+		taskID, idErr := s.store.NewID()
+		if idErr != nil {
+			return onboardingDraft{}, idErr
+		}
+		assignee := membershipID
+		if createErr := s.store.CreateOnboardingTask(tx, OnboardingTask{
+			TenantID:             tenantID,
+			ID:                   taskID,
+			OnboardingCaseID:     caseRecord.ID,
+			TaskCode:             task.Code,
+			Title:                task.Label,
+			AssigneeMembershipID: &assignee,
+			Status:               "pending",
+		}); createErr != nil {
+			return onboardingDraft{}, createErr
+		}
+	}
+	return onboardingDraft{caseID: id, employeeID: employee.ID, employmentID: employment.ID}, nil
 }
 
 func onboardingChecklistTasks() []CaseChecklistItem {
@@ -932,12 +956,22 @@ func (s *Service) CreateOffboardingCase(ctx context.Context, input CreateOffboar
 	if err != nil {
 		return LifecycleCaseView{}, apperr.Internal
 	}
+	checklistSnapshot, err := json.Marshal([]CaseChecklistItem{
+		{Code: "handover", Label: "工作交接", Required: true},
+		{Code: "assets_return", Label: "资产归还", Required: false},
+		{Code: "account_disable", Label: "账号停用", Required: false},
+	})
+	if err != nil {
+		return LifecycleCaseView{}, apperr.Internal
+	}
 	caseRecord := OffboardingCase{
-		TenantID:         actor.TenantID,
-		ID:               caseID,
-		EmploymentID:     employment.ID,
-		RequestedLastDay: &lastDay,
-		Status:           CaseDraft,
+		TenantID:              actor.TenantID,
+		ID:                    caseID,
+		EmploymentID:          employment.ID,
+		RequestedLastDay:      &lastDay,
+		ChecklistSnapshotJSON: checklistSnapshot,
+		Version:               1,
+		Status:                CaseDraft,
 	}
 	if input.ReasonCode != "" {
 		reasonCode := input.ReasonCode
@@ -952,6 +986,46 @@ func (s *Service) CreateOffboardingCase(ctx context.Context, input CreateOffboar
 	}
 	if createErr := s.store.CreateOffboardingCase(nil, caseRecord); createErr != nil {
 		return LifecycleCaseView{}, apperr.From(createErr)
+	}
+	return s.GetOffboardingCase(ctx, caseID)
+}
+
+// UpdateOffboardingChecklist updates one checklist item with optimistic version checking.
+func (s *Service) UpdateOffboardingChecklist(ctx context.Context, caseID uint64, code string, done bool, expectedVersion uint64) (LifecycleCaseView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return LifecycleCaseView{}, err
+	}
+	if code != "handover" && code != "assets_return" && code != "account_disable" {
+		return LifecycleCaseView{}, apperr.Validation(apperr.FieldError{Field: "code", Code: "INVALID_VALUE", Message: "清单项目不存在。"})
+	}
+	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		caseRecord, lockErr := s.store.LockOffboardingCase(tx, actor.TenantID, caseID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if caseRecord.Version != expectedVersion {
+			return apperr.VersionConflict
+		}
+		if caseRecord.Status != CaseApproved {
+			return apperr.InvalidState.WithDetail("只有审批通过的离职办理可以更新清单。")
+		}
+		checklist := offboardingChecklist(caseRecord)
+		for i := range checklist {
+			if checklist[i].Code == code {
+				checklist[i].Done = done
+			}
+		}
+		snapshot, marshalErr := json.Marshal(checklist)
+		if marshalErr != nil {
+			return apperr.Internal
+		}
+		return s.store.UpdateOffboardingCase(tx, actor.TenantID, caseID, map[string]any{
+			"checklist_snapshot_json": snapshot,
+		})
+	})
+	if err != nil {
+		return LifecycleCaseView{}, apperr.From(err)
 	}
 	return s.GetOffboardingCase(ctx, caseID)
 }
@@ -984,11 +1058,7 @@ func (s *Service) offboardingView(ctx context.Context, tenantID uint64, caseReco
 	} else if caseRecord.RequestedLastDay != nil {
 		effectiveOn = formatDate(*caseRecord.RequestedLastDay)
 	}
-	checklist := []CaseChecklistItem{
-		{Code: "handover", Label: "工作交接", Done: caseRecord.Status == CaseCompleted, Required: true},
-		{Code: "assets_return", Label: "资产归还", Done: caseRecord.Status == CaseCompleted, Required: false},
-		{Code: "account_disable", Label: "账号停用", Done: caseRecord.Status == CaseCompleted, Required: false},
-	}
+	checklist := offboardingChecklist(caseRecord)
 	missing := []string{}
 	for _, item := range checklist {
 		if item.Required && !item.Done {
@@ -1013,13 +1083,41 @@ func (s *Service) offboardingView(ctx context.Context, tenantID uint64, caseReco
 			{Label: "离职原因", Value: reasonLabel(caseRecord.ReasonCode)},
 		},
 		UpdatedAt:      caseRecord.UpdatedAt,
-		Version:        caseRecord.ID,
+		Version:        caseRecord.Version,
 		AllowedActions: caseAllowedActions(caseRecord.Status),
 	}
 	if caseRecord.WorkflowStartErrorCode != nil {
 		view.WorkflowStartErrorCode = *caseRecord.WorkflowStartErrorCode
 	}
 	return view, nil
+}
+
+func offboardingChecklist(caseRecord OffboardingCase) []CaseChecklistItem {
+	checklist := []CaseChecklistItem{
+		{Code: "handover", Label: "工作交接", Required: true},
+		{Code: "assets_return", Label: "资产归还", Required: false},
+		{Code: "account_disable", Label: "账号停用", Required: false},
+	}
+	if len(caseRecord.ChecklistSnapshotJSON) == 0 {
+		if caseRecord.Status == CaseCompleted {
+			for i := range checklist {
+				checklist[i].Done = true
+			}
+		}
+		return checklist
+	}
+	var saved []CaseChecklistItem
+	if json.Unmarshal(caseRecord.ChecklistSnapshotJSON, &saved) != nil {
+		return checklist
+	}
+	doneByCode := make(map[string]bool, len(saved))
+	for _, item := range saved {
+		doneByCode[item.Code] = item.Done
+	}
+	for i := range checklist {
+		checklist[i].Done = doneByCode[checklist[i].Code]
+	}
+	return checklist
 }
 
 func reasonLabel(code *string) string {
@@ -1132,14 +1230,26 @@ func (s *Service) CompleteOffboardingCase(ctx context.Context, caseID uint64) (L
 	if caseRecord.Status != CaseApproved {
 		return LifecycleCaseView{}, apperr.InvalidState.WithDetail("离职审批通过后才能完成办理。")
 	}
-	lastDay := s.now().UTC().Truncate(24 * time.Hour)
-	if caseRecord.ConfirmedLastDay != nil {
-		lastDay = *caseRecord.ConfirmedLastDay
-	} else if caseRecord.RequestedLastDay != nil {
-		lastDay = *caseRecord.RequestedLastDay
-	}
-	now := s.now().UTC()
 	err = s.store.DB().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		caseRecord, lockErr := s.store.LockOffboardingCase(tx, actor.TenantID, caseID)
+		if lockErr != nil {
+			return lockErr
+		}
+		if caseRecord.Status != CaseApproved {
+			return apperr.InvalidState.WithDetail("离职审批通过后才能完成办理。")
+		}
+		for _, item := range offboardingChecklist(caseRecord) {
+			if item.Required && !item.Done {
+				return apperr.InvalidState.WithDetail("请先完成必需的离职交接清单。")
+			}
+		}
+		lastDay := s.now().UTC().Truncate(24 * time.Hour)
+		if caseRecord.ConfirmedLastDay != nil {
+			lastDay = *caseRecord.ConfirmedLastDay
+		} else if caseRecord.RequestedLastDay != nil {
+			lastDay = *caseRecord.RequestedLastDay
+		}
+		now := s.now().UTC()
 		employment, lockErr := s.store.LockEmployment(tx, actor.TenantID, caseRecord.EmploymentID)
 		if lockErr != nil {
 			return lockErr
@@ -1151,7 +1261,7 @@ func (s *Service) CompleteOffboardingCase(ctx context.Context, caseID uint64) (L
 		}); updateErr != nil {
 			return updateErr
 		}
-		assignments, assignmentErr := s.store.AssignmentsForEmployment(ctx, actor.TenantID, employment.ID)
+		assignments, assignmentErr := s.store.AssignmentsForEmploymentTx(tx, actor.TenantID, employment.ID)
 		if assignmentErr != nil {
 			return assignmentErr
 		}

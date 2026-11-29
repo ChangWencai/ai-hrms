@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import * as caseApi from '@/api/cases'
+import { useSessionStore } from '@/stores/session'
 import { useCursorList } from '@/composables/useCursorList'
 import { formatDate } from '@/utils/format'
 import { CASE_STATUS_META, metaOf } from '@/utils/status'
@@ -9,10 +11,13 @@ import StatusTag from '@/components/StatusTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import CursorPager from '@/components/CursorPager.vue'
+import CaseCreateDialog from '@/features/people/CaseCreateDialog.vue'
 import type { CaseType, LifecycleCase } from '@/api/types'
 
 const route = useRoute()
 const router = useRouter()
+const session = useSessionStore()
+const createVisible = ref(false)
 
 const initialType = typeof route.query.type === 'string' && ['onboarding', 'probation', 'offboarding'].includes(route.query.type)
   ? (route.query.type as CaseType)
@@ -64,8 +69,13 @@ function openCase(item: LifecycleCase): void {
   void router.push({
     name: 'people-case-detail',
     params: { tenantId: tenantId.value, caseId: item.caseId },
-    query: { type: activeType.value },
+    query: { type: item.caseType },
   })
+}
+
+function onCreated(item: LifecycleCase): void {
+  ElMessage.success('办理草稿已创建')
+  openCase(item)
 }
 
 watch([activeType, statusFilter], () => {
@@ -79,9 +89,9 @@ onMounted(reload)
   <div class="page">
     <PageHeader title="入转离办理" description="办理清单、缺失资料、经办人、审批进度与生效日期集中呈现。">
       <template #actions>
-        <el-button v-if="activeType === 'onboarding'" type="primary">发起入职</el-button>
-        <el-button v-else-if="activeType === 'probation'">发起转正</el-button>
-        <el-button v-else>发起离职</el-button>
+        <el-button v-if="session.can('employee.lifecycle.manage')" type="primary" @click="createVisible = true">
+          发起{{ tabs.find((tab) => tab.key === activeType)?.label }}
+        </el-button>
       </template>
     </PageHeader>
 
@@ -126,6 +136,7 @@ onMounted(reload)
       <el-empty v-if="!list.loading.value && list.items.value.length === 0" description="暂无办理记录" :image-size="72" />
       <CursorPager :has-more="list.hasMore.value" :loading="list.loading.value" :loaded="list.loaded.value" @more="list.loadMore" />
     </div>
+    <CaseCreateDialog v-model="createVisible" :tenant-id="tenantId" :type="activeType" @created="onCreated" />
   </div>
 </template>
 

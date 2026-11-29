@@ -116,3 +116,62 @@ export function respondOffer(tenantId: string, offerId: string, accepted: boolea
     { idempotencyKey: createIdempotencyKey() },
   )
 }
+
+export function listOffers(tenantId: string, applicationId: string): Promise<{ items: JobOffer[] }> {
+  return apiGet(tenantPath(tenantId, '/applications/' + encodeURIComponent(applicationId) + '/offers'))
+}
+
+export function submitOffer(tenantId: string, offerId: string): Promise<JobOffer> {
+  return apiPost(tenantPath(tenantId, '/offers/' + encodeURIComponent(offerId) + '/actions/submit'), {}, { idempotencyKey: createIdempotencyKey() })
+}
+
+export interface CandidateResume {
+  documentId: string
+  fileObjectId: string
+  documentType: string
+  createdAt: string
+}
+
+export interface ResumeParse {
+  parseId: string
+  candidateDocumentId: string
+  status: string
+  parsedData?: string
+  evidence?: string
+  reviewedAt?: string
+}
+
+function candidateDocumentsPath(tenantId: string, candidateId: string): string {
+  return tenantPath(tenantId, '/candidates/' + encodeURIComponent(candidateId) + '/documents')
+}
+
+export function listCandidateResumes(tenantId: string, candidateId: string): Promise<{ items: CandidateResume[] }> {
+  return apiGet(candidateDocumentsPath(tenantId, candidateId))
+}
+
+const resumeMimeTypes: Record<string, string> = {
+  pdf: 'application/pdf',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  txt: 'text/plain',
+}
+
+export async function uploadCandidateResume(tenantId: string, candidateId: string, file: File): Promise<CandidateResume> {
+  const mime = resumeMimeTypes[file.name.split('.').pop()?.toLowerCase() ?? '']
+  if (!mime || !file.name.includes('.')) throw new Error('请选择 PDF、DOCX 或 TXT 文件。')
+  if (file.size <= 0 || file.size > 10 * 1024 * 1024) throw new Error('文件不能为空或超过 10 MiB。')
+  return apiPost(candidateDocumentsPath(tenantId, candidateId), await file.arrayBuffer(), {
+    headers: { 'Content-Type': mime }, idempotencyKey: createIdempotencyKey(),
+  })
+}
+
+export function listResumeParses(tenantId: string, candidateDocumentId: string): Promise<{ items: ResumeParse[] }> {
+  return apiGet(tenantPath(tenantId, '/resume-parses'), { params: { candidateDocumentId } })
+}
+
+export function extractResume(tenantId: string, candidateDocumentId: string): Promise<ResumeParse> {
+  return apiPost(tenantPath(tenantId, '/resume-parses'), { candidateDocumentId }, { idempotencyKey: createIdempotencyKey() })
+}
+
+export function reviewResumeParse(tenantId: string, parseId: string): Promise<ResumeParse> {
+  return apiPost(tenantPath(tenantId, '/resume-parses/' + encodeURIComponent(parseId) + '/actions/review'), {}, { idempotencyKey: createIdempotencyKey() })
+}

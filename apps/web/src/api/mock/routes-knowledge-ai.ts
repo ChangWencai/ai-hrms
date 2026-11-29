@@ -5,6 +5,7 @@ import type {
   AiRunSummary,
   Citation,
   KnowledgeDocument,
+  UploadDocumentRequest,
   UploadDocumentResponse,
 } from '@/api/types'
 import type { MockLeaveDraft, MockRun, TenantDataset } from './db'
@@ -26,6 +27,14 @@ import {
 import { buildLeaveApplicationFromDraft } from './routes-cases-leave'
 
 /* -------------------------------- 知识库 -------------------------------- */
+
+const uploads = new WeakMap<KnowledgeDocument, {
+  token: string
+  expiresAt: string
+  mimeType: string
+  byteSize?: number
+  digest?: string
+}>()
 
 function advanceDocument(document: KnowledgeDocument): void {
   if (document.status !== 'queued' && document.status !== 'processing') return
@@ -53,9 +62,9 @@ define('GET', '/v1/tenants/:tenantId/knowledge/bases', (ctx) => {
 define('GET', '/v1/tenants/:tenantId/knowledge/documents', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'knowledge.document.read')
-  const knowledgeBaseId = ctx.query.get('knowledgeBaseId')
+  const knowledgeBaseIds = ctx.query.get('knowledgeBaseIds')?.split(',')
   let documents = tenant.dataset.documents.slice()
-  if (knowledgeBaseId) documents = documents.filter((item) => item.knowledgeBaseId === knowledgeBaseId)
+  if (knowledgeBaseIds) documents = documents.filter((item) => knowledgeBaseIds.includes(item.knowledgeBaseId))
   for (const document of documents) advanceDocument(document)
   documents = documents.sort((left, right) => right.updatedAt.localeCompare(left.updatedAt))
   return ok(paginate(documents, readPage(ctx)))
@@ -65,22 +74,27 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents:upload', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
-  const body = bodyOf<{
-    knowledgeBaseId?: string
-    title?: string
-    fileName?: string
-    fileSize?: number
-    mimeType?: string
-    visibility?: 'all_members' | 'department' | 'roles'
-    effectiveFrom?: string
-  }>(ctx)
+  const body = bodyOf<UploadDocumentRequest>(ctx)
   const knowledgeBaseId = requireString(body.knowledgeBaseId, 'knowledgeBaseId')
   const knowledgeBase = tenant.dataset.knowledgeBases.find((item) => item.knowledgeBaseId === knowledgeBaseId)
   if (!knowledgeBase) throw new MockProblem(422, 'VALIDATION_FAILED', '知识库不存在。')
   const title = requireString(body.title, 'title')
   const documentId = createEntityId('doc')
   const fileObjectId = createEntityId('obj')
-  const visibility = body.visibility ?? 'all_members'
+  const visibility = body.visibility ?? 'tenant'
+  if (visibility !== 'tenant' && visibility !== 'restricted') {
+    throw new MockProblem(422, 'INVALID_VISIBILITY', '可见范围仅支持 tenant 或 restricted。')
+  }
+  const mimeType = requireString(body.mimeType, 'mimeType')
+  if (!['text/plain', 'text/markdown', 'text/x-markdown', 'text/csv'].includes(mimeType)) {
+    throw new MockProblem(422, 'UNSUPPORTED_MIME', '请选择 TXT、Markdown 或 CSV 文件。')
+  }
+  const byteSize = body.byteSize
+  if (!Number.isSafeInteger(byteSize) || byteSize <= 0) {
+    throw new MockProblem(422, 'INVALID_SIZE', '文件大小必须为正数。')
+  }
+  const token = createEntityId('upload')
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString()
   const document: KnowledgeDocument = {
     documentId,
     knowledgeBaseId,
@@ -89,26 +103,50 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents:upload', (ctx) => {
     version: 1,
     status: 'uploading',
     indexStatus: 'pending',
-    aclSummary:
-      visibility === 'all_members' ? '全员可见' : visibility === 'department' ? '指定部门可见' : '指定角色可见',
+    visibility,
+    aclSummary: visibility === 'tenant' ? '全员可见' : '0 条授权',
     effectiveFrom: body.effectiveFrom ?? nowIso().slice(0, 10),
     effectiveTo: null,
     updatedAt: nowIso(),
     failureReason: null,
     allowedActions: [],
     fileObjectId,
-    uploadUrl: 'https://mock-upload.aihr.example/' + fileObjectId,
+    uploadUrl: `/v1/tenants/${encodeURIComponent(ctx.params.tenantId)}/files/${fileObjectId}/content`,
   }
+  uploads.set(document, { token, expiresAt, mimeType })
   tenant.dataset.documents.unshift(document)
   knowledgeBase.documentCount += 1
   const response: UploadDocumentResponse = {
     documentId,
     fileObjectId,
     uploadUrl: document.uploadUrl ?? '',
-    expiresAt: new Date(Date.now() + 15 * 60 * 1000).toISOString(),
-    requiredHeaders: { 'Content-Type': body.mimeType ?? 'application/octet-stream' },
+    expiresAt,
+    requiredHeaders: { 'Content-Type': mimeType, 'X-Upload-Token': token },
   }
   return created(response)
+})
+
+define('PUT', '/v1/tenants/:tenantId/files/:fileObjectId/content', async (ctx) => {
+  const tenant = requireTenant(ctx)
+  const document = tenant.dataset.documents.find((item) => item.fileObjectId === ctx.params.fileObjectId)
+  const session = document && uploads.get(document)
+  if (!session) throw new MockProblem(404, 'RESOURCE_NOT_FOUND', '上传会话不存在。')
+  if (ctx.headers['x-upload-token'] !== session.token || Date.now() >= Date.parse(session.expiresAt)) {
+    throw new MockProblem(403, 'INVALID_UPLOAD_TOKEN', '上传令牌无效或已过期。')
+  }
+  if (Object.prototype.toString.call(ctx.body) !== '[object ArrayBuffer]') {
+    throw new MockProblem(422, 'INVALID_CONTENT', '请上传文件字节。')
+  }
+  const bytes = ctx.body as ArrayBuffer
+  if (!bytes.byteLength) throw new MockProblem(422, 'INVALID_CONTENT', '上传内容不能为空。')
+  const hash = await crypto.subtle.digest('SHA-256', bytes)
+  const digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, '0')).join('')
+  if (session.digest && session.digest !== digest) {
+    throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '该上传会话已完成，不能覆盖内容。')
+  }
+  session.digest = digest
+  session.byteSize = bytes.byteLength
+  return { status: 204 }
 })
 
 define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/finalize', (ctx) => {
@@ -116,12 +154,17 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/fi
   requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
   const document = findDocument(tenant.dataset, ctx.params.documentId)
-  const body = bodyOf<{ contentSha256?: string; mimeType?: string; size?: number }>(ctx)
+  const body = bodyOf<{ contentSha256?: string; mimeType?: string; byteSize?: number }>(ctx)
   if (!body.contentSha256) {
     throw new MockProblem(422, 'VALIDATION_FAILED', 'finalize 需要内容摘要。', {
       errors: [{ field: 'contentSha256', code: 'REQUIRED', message: '缺少文件摘要。' }],
     })
   }
+  const session = uploads.get(document)
+  if (!session?.digest) throw new MockProblem(409, 'INVALID_STATE_TRANSITION', '请先上传文件内容。')
+  if (session.digest !== body.contentSha256) throw new MockProblem(409, 'CONTENT_HASH_MISMATCH', '文件摘要不一致。')
+  if (session.mimeType !== body.mimeType) throw new MockProblem(409, 'MIME_TYPE_MISMATCH', '文件类型不一致。')
+  if (session.byteSize !== body.byteSize) throw new MockProblem(409, 'BYTE_SIZE_MISMATCH', '文件大小不一致。')
   document.status = 'queued'
   document.indexStatus = 'pending'
   document.updatedAt = nowIso()
@@ -129,7 +172,7 @@ define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/fi
   return { status: 202, body: document }
 })
 
-define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId:retry', (ctx) => {
+define('POST', '/v1/tenants/:tenantId/knowledge/documents/:documentId/actions/retry', (ctx) => {
   const tenant = requireTenant(ctx)
   requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
@@ -150,10 +193,8 @@ define('PUT', '/v1/tenants/:tenantId/knowledge/documents/:documentId/acl', (ctx)
   requireCapability(tenant, 'knowledge.document.write')
   requireIdempotency(ctx)
   const document = findDocument(tenant.dataset, ctx.params.documentId)
-  const body = bodyOf<{ subjectType?: string; subjectIds?: string[] }>(ctx)
-  const subjectType = body.subjectType ?? 'members'
-  const count = body.subjectIds?.length ?? 0
-  document.aclSummary = subjectType + ' 共 ' + count + ' 个主体可见'
+  const body = bodyOf<{ grants: { principalType: string; principalId: string }[] }>(ctx)
+  document.aclSummary = `${body.grants.length} 条授权`
   document.version += 1
   document.updatedAt = nowIso()
   return ok(document)

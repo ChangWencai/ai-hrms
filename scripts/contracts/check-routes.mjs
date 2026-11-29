@@ -9,6 +9,11 @@ const app = readFileSync('internal/app/app.go', 'utf8')
 const contract = readFileSync('contracts/openapi.yaml', 'utf8')
 
 const methodNames = { Get: 'get', Post: 'post', Put: 'put', Patch: 'patch', Delete: 'delete' }
+const duplicates = []
+function addOperation(routes, key, source) {
+  if (routes.has(key)) duplicates.push(`${source}: ${key}`)
+  routes.add(key)
+}
 
 function normalise(path) {
   return path
@@ -21,7 +26,7 @@ for (const match of app.matchAll(/http\.Method(Get|Post|Put|Patch|Delete),\s*"([
   const method = methodNames[match[1]]
   const path = normalise(match[2])
   if (!path.startsWith('/v1/')) continue
-  implemented.add(method + ' ' + path)
+  addOperation(implemented, method + ' ' + path, 'implemented')
 }
 
 const documented = new Set()
@@ -33,7 +38,7 @@ for (const line of contract.split('\n')) {
     continue
   }
   const methodMatch = /^    (get|post|put|patch|delete):$/.exec(line)
-  if (methodMatch && currentPath) documented.add(methodMatch[1] + ' ' + currentPath)
+  if (methodMatch && currentPath) addOperation(documented, methodMatch[1] + ' ' + currentPath, 'documented')
 }
 
 const missingInContract = [...implemented].filter((entry) => !documented.has(entry)).sort()
@@ -42,6 +47,10 @@ const missingInCode = [...documented].filter((entry) => !implemented.has(entry))
 console.log(`implemented operations: ${implemented.size}`)
 console.log(`documented operations: ${documented.size}`)
 
+if (duplicates.length > 0) {
+  console.error('\nequivalent operations declared more than once:')
+  for (const entry of duplicates.sort()) console.error('  ' + entry)
+}
 if (missingInContract.length > 0) {
   console.log('\nimplemented but not documented:')
   for (const entry of missingInContract) console.log('  ' + entry)
@@ -51,7 +60,7 @@ if (missingInCode.length > 0) {
   for (const entry of missingInCode) console.log('  ' + entry)
 }
 
-if (missingInContract.length === 0 && missingInCode.length === 0) {
+if (missingInContract.length === 0 && missingInCode.length === 0 && duplicates.length === 0) {
   console.log('\nREST surface matches the contract')
   process.exit(0)
 }

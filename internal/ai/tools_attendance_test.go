@@ -17,9 +17,9 @@ func TestAttendanceToolsAnswerPersonalQueries(t *testing.T) {
 		TenantID: testTenantID, UserID: testUserID, MembershipID: testMembershipID,
 	})
 
-	recordsText, _, err := environment.service.executeTool(ctx,
+	recordsText, _, err := environment.service.dispatchTool(ctx,
 		ToolCall{Code: ToolAttendanceRecords, Arguments: map[string]any{}},
-		ToolSpec{Code: ToolAttendanceRecords}, nil)
+		"")
 	if err != nil {
 		t.Fatalf("records tool: %v", err)
 	}
@@ -27,9 +27,9 @@ func TestAttendanceToolsAnswerPersonalQueries(t *testing.T) {
 		t.Fatalf("records answer = %q", recordsText)
 	}
 
-	exceptionsText, _, err := environment.service.executeTool(ctx,
+	exceptionsText, _, err := environment.service.dispatchTool(ctx,
 		ToolCall{Code: ToolAttendanceExceptions, Arguments: map[string]any{}},
-		ToolSpec{Code: ToolAttendanceExceptions}, nil)
+		"")
 	if err != nil {
 		t.Fatalf("exceptions tool: %v", err)
 	}

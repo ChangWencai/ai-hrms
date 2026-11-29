@@ -2,6 +2,8 @@ package recruitment
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -10,8 +12,12 @@ import (
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/idempotency"
 	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/inbox"
+	"example.com/aihr/hrms/internal/platform/messaging"
+	"example.com/aihr/hrms/internal/platform/outbox"
 	"example.com/aihr/hrms/internal/platform/secrets"
 	"example.com/aihr/hrms/internal/platform/tenant"
+	"example.com/aihr/hrms/internal/workflow"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -37,11 +43,35 @@ func (stubOrg) DepartmentName(context.Context, uint64, uint64) (string, bool) {
 }
 func (stubOrg) PositionExists(context.Context, uint64, uint64) (bool, error) { return true, nil }
 
-type stubHire struct{ calls int }
+type stubHire struct {
+	calls     int
+	fail      bool
+	lastInput employee.HireOnboardingInput
+	created   map[string]employee.HireOnboardingResult
+}
 
 func (s *stubHire) CreateOnboardingFromHire(context.Context, employee.HireOnboardingInput) (employee.HireOnboardingResult, error) {
+	return employee.HireOnboardingResult{}, errors.New("offer must not provision via the HTTP request")
+}
+
+func (s *stubHire) ProvisionOnboardingFromHire(_ context.Context, tenantID, membershipID uint64, input employee.HireOnboardingInput) (employee.HireOnboardingResult, error) {
 	s.calls++
-	return employee.HireOnboardingResult{CaseID: "ob_test", EmployeeID: 9001, EmploymentID: 9002}, nil
+	if tenantID != testTenantID || membershipID != testMembershipID || input.SourceRef == "" {
+		return employee.HireOnboardingResult{}, errors.New("missing trusted hire references")
+	}
+	if s.fail {
+		return employee.HireOnboardingResult{}, errors.New("employee temporarily unavailable")
+	}
+	s.lastInput = input
+	if s.created == nil {
+		s.created = make(map[string]employee.HireOnboardingResult)
+	}
+	result, ok := s.created[input.SourceRef]
+	if !ok {
+		result = employee.HireOnboardingResult{CaseID: "ob_test", EmployeeID: 9001, EmploymentID: 9002}
+		s.created[input.SourceRef] = result
+	}
+	return result, nil
 }
 
 func newTestService(t *testing.T) (*Service, context.Context) {
@@ -55,6 +85,9 @@ func newTestService(t *testing.T) (*Service, context.Context) {
 	sqlDB.SetMaxOpenConns(1)
 	models := append(Models(), audit.Models()...)
 	models = append(models, idempotency.Models()...)
+	models = append(models, outbox.Models()...)
+	models = append(models, inbox.Models()...)
+	models = append(models, workflow.Models()...)
 	if err := db.AutoMigrate(models...); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
@@ -172,9 +205,29 @@ func TestRecruitmentFlow(t *testing.T) {
 		t.Fatalf("offer view = %+v", offer)
 	}
 	offerID, _ := ids.Decode(ids.Offer, offer.OfferID)
+	approveTestOffer(t, ctx, service, offerID)
 	issued, err := service.IssueOffer(ctx, offerID)
 	if err != nil || issued.Status != OfferIssued {
 		t.Fatalf("issue offer = %+v, %v", issued, err)
+	}
+	db := service.store.DB()
+	if err := db.Exec(`CREATE TRIGGER reject_offer_event BEFORE INSERT ON outbox_events
+		BEGIN SELECT RAISE(ABORT, 'outbox unavailable'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.RespondOffer(ctx, offerID, RespondOfferInput{Accepted: true}); err == nil {
+		t.Fatal("acceptance with failed outbox did not roll back")
+	}
+	notAccepted, err := service.store.OfferByID(ctx, testTenantID, offerID)
+	if err != nil || notAccepted.Status != OfferIssued || notAccepted.RespondedAt != nil {
+		t.Fatalf("offer after failed commit = %+v, error = %v", notAccepted, err)
+	}
+	notHired, err := service.store.ApplicationByID(ctx, testTenantID, applicationID)
+	if err != nil || notHired.Status != ApplicationActive || notHired.StageCode != StageOffer {
+		t.Fatalf("application after failed commit = %+v, error = %v", notHired, err)
+	}
+	if err := db.Exec("DROP TRIGGER reject_offer_event").Error; err != nil {
+		t.Fatal(err)
 	}
 	accepted, err := service.RespondOffer(ctx, offerID, RespondOfferInput{Accepted: true})
 	if err != nil || accepted.Status != OfferAccepted {
@@ -184,19 +237,86 @@ func TestRecruitmentFlow(t *testing.T) {
 	if err != nil || finalApplication.Stage != StageHired || finalApplication.Status != ApplicationHired {
 		t.Fatalf("application after accept = %+v, %v", finalApplication, err)
 	}
-	// Accepting the offer creates the onboarding case and records conversion.
-	candidateAfter, profileAfter, lookupErr := service.store.CandidateByID(ctx, testTenantID, candidateID)
-	if lookupErr != nil {
-		t.Fatalf("candidate after hire: %v", lookupErr)
+	if _, err := service.RespondOffer(ctx, offerID, RespondOfferInput{Accepted: true}); err != nil {
+		t.Fatalf("repeating acceptance returned an error: %v", err)
 	}
-	if candidateAfter.Status != CandidateHired || candidateAfter.ConvertedEmployeeID == nil {
-		t.Fatalf("candidate conversion = %+v", candidateAfter)
+	if _, err := service.RespondOffer(ctx, offerID, RespondOfferInput{}); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("conflicting repeat = %v", err)
 	}
-	_ = profileAfter
+	assertOfferOnboardingDelivery(t, service, offer.OfferID, candidateID)
 
 	// A closed application cannot move again.
 	if _, err := service.AdvanceApplication(ctx, applicationID, AdvanceApplicationInput{Stage: StageRejected}); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
 		t.Fatalf("advance after hire error = %v", err)
+	}
+}
+
+func assertOfferOnboardingDelivery(t *testing.T, service *Service, offerRef string, candidateID uint64) {
+	t.Helper()
+	ctx := context.Background() // Broker delivery carries no authenticated actor.
+	db := service.store.DB()
+	hire := service.hire.(*stubHire)
+	if hire.calls != 0 {
+		t.Fatal("acceptance provisioned onboarding inline")
+	}
+	var events []outbox.Event
+	if err := db.Where("tenant_id = ? AND event_type = ?", testTenantID, EventOfferAccepted).Find(&events).Error; err != nil || len(events) != 1 || events[0].EventType != EventOfferAccepted {
+		t.Fatalf("offer events = %+v, error = %v", events, err)
+	}
+	var payload map[string]string
+	if err := json.Unmarshal(events[0].PayloadJSON, &payload); err != nil || len(payload) != 2 ||
+		payload["offerId"] != offerRef || payload["recordedByMembershipId"] != ids.Encode(ids.Membership, testMembershipID) {
+		t.Fatalf("acceptance payload = %+v, error = %v", payload, err)
+	}
+	boxes, err := inbox.NewStore(db, service.store.NewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	broker := messaging.NewMemoryBroker()
+	if err := service.SubscribeOfferEvents(ctx, broker, boxes); err != nil {
+		t.Fatal(err)
+	}
+	relay, err := outbox.NewRelay(db, broker, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hire.fail = true
+	if _, err := relay.RunOnce(ctx); err != nil || hire.calls != 1 {
+		t.Fatalf("temporary employee failure: hire calls = %d, error = %v", hire.calls, err)
+	}
+	var event outbox.Event
+	if err := db.Where("tenant_id = ? AND id = ?", testTenantID, events[0].ID).First(&event).Error; err != nil || event.PublishedAt != nil {
+		t.Fatalf("failed acceptance was marked published: %+v, error = %v", event, err)
+	}
+	hire.fail = false
+	if err := db.Exec(`CREATE TRIGGER reject_completion BEFORE UPDATE OF status ON event_inbox
+		BEGIN SELECT RAISE(ABORT, 'inbox completion unavailable'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if count, err := relay.RunOnce(ctx); err != nil || count != 0 || len(hire.created) != 1 {
+		t.Fatalf("employee committed; inbox failed: published = %d, drafts = %d, error = %v", count, len(hire.created), err)
+	}
+	candidate, _, err := service.store.CandidateByID(ctx, testTenantID, candidateID)
+	if err != nil || candidate.ConvertedEmployeeID != nil || candidate.ConvertedEmploymentID != nil {
+		t.Fatalf("candidate link did not roll back: %+v, error = %v", candidate, err)
+	}
+	if err := db.Exec("DROP TRIGGER reject_completion").Error; err != nil {
+		t.Fatal(err)
+	}
+	if count, err := relay.RunOnce(ctx); err != nil || count != 1 || hire.calls != 3 || len(hire.created) != 1 {
+		t.Fatalf("retry: published = %d, hire calls = %d, drafts = %d, error = %v", count, hire.calls, len(hire.created), err)
+	}
+	candidate, _, err = service.store.CandidateByID(ctx, testTenantID, candidateID)
+	if err != nil || candidate.Status != CandidateHired || candidate.ConvertedEmployeeID == nil || *candidate.ConvertedEmployeeID != 9001 ||
+		candidate.ConvertedEmploymentID == nil || *candidate.ConvertedEmploymentID != 9002 || hire.lastInput.SourceRef != ids.Encode(ids.Candidate, candidateID) {
+		t.Fatalf("candidate conversion = %+v, error = %v", candidate, err)
+	}
+	if err := broker.Publish(ctx, messaging.Envelope{
+		TenantID: testTenantID, EventID: events[0].EventID, Type: EventOfferAccepted, EventVersion: 1,
+		Source: messaging.SourceForType(EventOfferAccepted), Time: events[0].OccurredAt,
+		AggregateVersion: 1, Data: events[0].PayloadJSON,
+	}); err != nil || hire.calls != 3 {
+		t.Fatalf("redelivery after success: hire calls = %d, error = %v", hire.calls, err)
 	}
 }
 

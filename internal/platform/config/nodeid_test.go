@@ -48,3 +48,18 @@ func TestNodeIDsDifferPerProcess(t *testing.T) {
 		t.Fatalf("configured node ids = %d/%d, want 7/8", api.NodeID, worker.NodeID)
 	}
 }
+
+func TestPodOrdinalsReserveDistinctSnowflakeRanges(t *testing.T) {
+	t.Setenv("HR_NODE_ID", "90")
+	t.Setenv("HR_WORKER_NODE_ID", "90")
+	t.Setenv("HR_POD_ORDINAL", "7")
+	api, apiErr := nodeIDFromEnvironment(false)
+	worker, workerErr := nodeIDFromEnvironment(true)
+	if apiErr != nil || workerErr != nil || api != 7 || worker != 519 {
+		t.Fatalf("ordinal node IDs = %d/%d (%v/%v)", api, worker, apiErr, workerErr)
+	}
+	t.Setenv("HR_POD_ORDINAL", "512")
+	if _, err := nodeIDFromEnvironment(false); err == nil {
+		t.Fatal("out-of-range ordinal overlaps worker range")
+	}
+}

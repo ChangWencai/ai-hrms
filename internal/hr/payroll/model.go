@@ -99,20 +99,21 @@ func (Period) TableName() string { return "payroll_periods" }
 
 // Run is one calculation run for a period.
 type Run struct {
-	TenantID               uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_payroll_run_number,priority:1"`
-	ID                     uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
-	PayrollPeriodID        uint64     `gorm:"column:payroll_period_id;not null;uniqueIndex:uq_payroll_run_number,priority:2"`
-	RunNo                  uint32     `gorm:"column:run_no;not null;uniqueIndex:uq_payroll_run_number,priority:3"`
-	RuleSetID              uint64     `gorm:"column:rule_set_id;not null"`
-	CalculatorVersion      string     `gorm:"column:calculator_version;size:64;not null"`
-	Status                 string     `gorm:"column:status;size:24;not null;default:queued"`
-	StartedAt              *time.Time `gorm:"column:started_at"`
-	CompletedAt            *time.Time `gorm:"column:completed_at"`
-	ApprovedByMembershipID *uint64    `gorm:"column:approved_by_membership_id"`
-	ApprovedAt             *time.Time `gorm:"column:approved_at"`
-	CreatedByMembershipID  uint64     `gorm:"column:created_by_membership_id;not null"`
-	CreatedAt              time.Time  `gorm:"column:created_at;autoCreateTime"`
-	UpdatedAt              time.Time  `gorm:"column:updated_at;autoUpdateTime"`
+	TenantID                uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false;uniqueIndex:uq_payroll_run_number,priority:1"`
+	ID                      uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
+	PayrollPeriodID         uint64     `gorm:"column:payroll_period_id;not null;uniqueIndex:uq_payroll_run_number,priority:2"`
+	RunNo                   uint32     `gorm:"column:run_no;not null;uniqueIndex:uq_payroll_run_number,priority:3"`
+	RuleSetID               uint64     `gorm:"column:rule_set_id;not null"`
+	CalculatorVersion       string     `gorm:"column:calculator_version;size:64;not null"`
+	InputSnapshotCiphertext []byte     `gorm:"column:input_snapshot_ciphertext;type:mediumblob"`
+	Status                  string     `gorm:"column:status;size:24;not null;default:queued"`
+	StartedAt               *time.Time `gorm:"column:started_at"`
+	CompletedAt             *time.Time `gorm:"column:completed_at"`
+	ApprovedByMembershipID  *uint64    `gorm:"column:approved_by_membership_id"`
+	ApprovedAt              *time.Time `gorm:"column:approved_at"`
+	CreatedByMembershipID   uint64     `gorm:"column:created_by_membership_id;not null"`
+	CreatedAt               time.Time  `gorm:"column:created_at;autoCreateTime"`
+	UpdatedAt               time.Time  `gorm:"column:updated_at;autoUpdateTime"`
 }
 
 // TableName binds the model to the baseline table.

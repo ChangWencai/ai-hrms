@@ -11,6 +11,7 @@ const CATALOG: AnalyticsMetricDefinition[] = [
   { code: 'workforce.exits', name: '离职人数', description: '期间内离职人数，按月拆分', unit: '人', dimension: 'month', source: 'employments', permission: 'analytics.metric.read' },
   { code: 'attendance.leave_days', name: '请假时长', description: '期间内请假折算天数，按假期类型拆分', unit: '天', dimension: 'leave_type', source: 'leave_applications', permission: 'analytics.metric.read' },
   { code: 'ai.tokens', name: 'AI Token 用量', description: '期间内模型调用消耗的输入与输出 Token，按日拆分', unit: 'Token', dimension: 'day', source: 'ai_usage_records', permission: 'analytics.metric.read' },
+  { code: 'payroll.cost_by_department', name: '部门人力成本', description: '期间内已发布工资单的应发合计，按部门与币种拆分', unit: '各币种', dimension: 'department', source: 'payslips, job_assignments', permission: 'analytics.metric.read' },
   { code: 'attendance.pending_leave', name: '待审批请假', description: '期间内仍待审批的请假申请数', unit: '件', dimension: 'none', source: 'leave_applications', permission: 'analytics.metric.read' },
 ]
 
@@ -97,6 +98,13 @@ define('POST', '/v1/tenants/:tenantId/analytics/queries', (ctx) => {
         code, name: definition.name, unit: '件', dimension: 'none', total: String(pending),
         points: [{ dimension: 'status:pending', dimensionLabel: '待审批', value: String(pending), unit: '件' }],
         calculatedFrom: '企业实时业务数据', caliber: 'leave_applications',
+      })
+    } else if (code === 'payroll.cost_by_department') {
+      results.push({
+        code, name: definition.name, unit: definition.unit, dimension: 'department',
+        total: '按部门与币种分组', points: [],
+        calculatedFrom: '薪酬领域人力成本聚合',
+        caliber: 'Mock 数据未配置已发布工资单',
       })
     }
   }

@@ -6,11 +6,13 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"example.com/aihr/hrms/internal/platform/apperr"
 	"example.com/aihr/hrms/internal/platform/audit"
 	"example.com/aihr/hrms/internal/platform/blob"
+	"example.com/aihr/hrms/internal/platform/documentparser"
 	"example.com/aihr/hrms/internal/platform/embedding"
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/outbox"
@@ -73,12 +75,15 @@ type Service struct {
 	embedding        embedding.Provider
 	vectors          vectorstore.Index
 	vectorCollection string
+	reconcileMu      sync.Mutex
+	reconcileAfter   documentCursor
 	employment       EmploymentDirectory
 	org              OrgDirectory
 	uploadTTL        time.Duration
 	maxUploadBytes   int64
 	log              *slog.Logger
 	now              func() time.Time
+	parseBinary      func(context.Context, string, []byte) ([]documentparser.Section, error)
 }
 
 // NewService builds the knowledge service.
@@ -121,6 +126,7 @@ func NewService(options Options) (*Service, error) {
 		maxUploadBytes:   maxBytes,
 		log:              logger,
 		now:              time.Now,
+		parseBinary:      documentparser.Parse,
 	}, nil
 }
 

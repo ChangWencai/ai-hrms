@@ -11,6 +11,7 @@ import (
 	"example.com/aihr/hrms/internal/hr/payroll"
 	"example.com/aihr/hrms/internal/hr/recruitment"
 	"example.com/aihr/hrms/internal/platform/apperr"
+	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/tenant"
 )
 
@@ -174,6 +175,18 @@ func (s stubPayroll) PayrollCost(context.Context, time.Time, time.Time) (payroll
 	return s.stats, nil
 }
 
+type stubDepartmentPayrollCost struct {
+	report payroll.HumanCapitalCostReport
+	err    error
+	from   string
+	to     string
+}
+
+func (s *stubDepartmentPayrollCost) HumanCapitalCost(_ context.Context, from, to string) (payroll.HumanCapitalCostReport, error) {
+	s.from, s.to = from, to
+	return s.report, s.err
+}
+
 type stubRecruitment struct{ stats recruitment.PipelineStats }
 
 func (s stubRecruitment) RecruitmentPipeline(context.Context) (recruitment.PipelineStats, error) {
@@ -231,6 +244,33 @@ func TestNewMetricsCoverAnalysisAreas(t *testing.T) {
 	// 考勤异常:9 次。
 	if byCode[MetricAttendanceExceptions].Total != "9" {
 		t.Fatalf("exceptions = %q", byCode[MetricAttendanceExceptions].Total)
+	}
+}
+
+func TestDepartmentPayrollCostMetricUsesScopedPayrollAggregate(t *testing.T) {
+	service, _, _, ctx := newTestService(t)
+	departmentID := ids.Encode(ids.Department, testDepartmentID)
+	source := &stubDepartmentPayrollCost{report: payroll.HumanCapitalCostReport{
+		From: "2026-10", To: "2026-11", Caliber: payroll.CostCaliber,
+		Departments: []payroll.DepartmentCost{{DepartmentID: departmentID, Currency: "CNY", Gross: "30000.00"}},
+	}}
+	service.SetDepartmentPayrollCostSource(source)
+
+	result, err := service.Query(ctx, QueryInput{
+		Metrics: []string{MetricDepartmentPayrollCost}, FromDate: "2026-10-01", ToDate: "2026-11-30",
+	})
+	if err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if source.from != "2026-10" || source.to != "2026-11" {
+		t.Fatalf("requested months = %s..%s", source.from, source.to)
+	}
+	cost := result.Results[0]
+	if cost.Total != "按部门与币种分组" || len(cost.Points) != 1 {
+		t.Fatalf("department costs = %+v", cost)
+	}
+	if point := cost.Points[0]; point.DimensionLabel != "研发部 · CNY" || point.Value != "30000.00" || point.Unit != "CNY" {
+		t.Fatalf("department cost point = %+v", point)
 	}
 }
 

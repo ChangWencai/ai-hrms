@@ -9,6 +9,7 @@ import (
 	"example.com/aihr/hrms/internal/platform/ids"
 	"example.com/aihr/hrms/internal/platform/inbox"
 	"example.com/aihr/hrms/internal/platform/messaging"
+	"gorm.io/gorm"
 )
 
 // ConsumerCode identifies the workflow submission consumer in the inbox.
@@ -42,53 +43,56 @@ func (s *Service) HandleEvent(ctx context.Context, boxes *inbox.Store, message m
 		return errors.New("workflow consumer requires an inbox store")
 	}
 	envelope := message.Envelope
-	recordID, already, err := boxes.Begin(ctx, ConsumerCode, envelope)
-	if err != nil {
+	request, decodeErr := submissionRequest(envelope, subjectType)
+	var plan startPlan
+	var prepareErr error
+	if decodeErr == nil {
+		plan, prepareErr = s.prepareStart(ctx, request)
+	}
+	return s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		_, err := boxes.Process(ctx, tx, ConsumerCode, envelope, func(tx *gorm.DB) error {
+			if decodeErr != nil {
+				return decodeErr
+			}
+			// Missing subjects are acknowledged without creating an instance.
+			if apperr.Is(prepareErr, "RESOURCE_NOT_FOUND") {
+				return nil
+			}
+			_, _, err := s.startPrepared(ctx, tx, request, plan, prepareErr)
+			return err
+		})
 		return err
-	}
-	if already {
-		return nil
-	}
-	startErr := s.handleSubmitted(ctx, envelope, subjectType)
-	if startErr != nil {
-		_ = boxes.Discard(ctx, envelope.TenantID, recordID)
-		if apperr.Is(startErr, "RESOURCE_NOT_FOUND") {
-			return nil
-		}
-		return startErr
-	}
-	return boxes.Complete(ctx, envelope.TenantID, recordID)
+	})
 }
 
-func (s *Service) handleSubmitted(ctx context.Context, envelope messaging.Envelope, subjectType string) error {
+func submissionRequest(envelope messaging.Envelope, subjectType string) (StartRequest, error) {
 	var payload submittedPayload
 	if err := json.Unmarshal(envelope.Data, &payload); err != nil {
-		return errors.New("submission event payload is malformed")
+		return StartRequest{}, errors.New("submission event payload is malformed")
 	}
 	if payload.SubjectType != "" {
 		subjectType = payload.SubjectType
 	}
 	subjectID, err := ids.Decode(ids.Reference, payload.SubjectID)
 	if err != nil {
-		return errors.New("submission event subject is malformed")
+		return StartRequest{}, errors.New("submission event subject is malformed")
 	}
 	requesterID := uint64(0)
 	if payload.RequesterMembershipID != "" {
 		decoded, decodeErr := ids.Decode(ids.Membership, payload.RequesterMembershipID)
 		if decodeErr != nil {
-			return errors.New("submission event requester is malformed")
+			return StartRequest{}, errors.New("submission event requester is malformed")
 		}
 		requesterID = decoded
 	}
-	_, _, err = s.Start(ctx, StartRequest{
+	return StartRequest{
 		TenantID:              envelope.TenantID,
 		SubjectType:           subjectType,
 		SubjectID:             subjectID,
 		RequesterMembershipID: requesterID,
 		Variables:             payload.Variables,
 		CorrelationID:         envelope.CorrelationID,
-	})
-	return err
+	}, nil
 }
 
 // Subscribe registers the workflow submission consumer on the broker.

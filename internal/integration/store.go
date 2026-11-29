@@ -106,29 +106,41 @@ func (s *Store) ActiveByTenant(ctx context.Context, tenantID uint64) ([]Subscrip
 	return records, nil
 }
 
-// RecentEvents returns outbox events published after the given cursor.
-func (s *Store) RecentEvents(ctx context.Context, tenantID uint64, after *time.Time, limit int) ([]EventRow, error) {
+func (s *Store) activeBatch(ctx context.Context, afterTenantID, afterID uint64, limit int) ([]Subscription, error) {
+	var records []Subscription
+	err := s.db.WithContext(ctx).Where("status = ? AND (tenant_id > ? OR (tenant_id = ? AND id > ?))",
+		StatusActive, afterTenantID, afterTenantID, afterID).
+		Order("tenant_id, id").Limit(limit).Find(&records).Error
+	return records, err
+}
+
+// RecentEvents returns outbox events in publication order after the cursor.
+func (s *Store) RecentEvents(ctx context.Context, tenantID uint64, subscription Subscription, limit int) ([]EventRow, error) {
 	if limit <= 0 || limit > 200 {
 		limit = 50
 	}
 	query := s.db.WithContext(ctx).Table("outbox_events").
-		Select("event_id, event_type, event_version, aggregate_type, aggregate_id, payload_json, occurred_at").
+		Select("id, event_id, event_type, event_version, aggregate_type, aggregate_id, payload_json, occurred_at, published_at").
 		Where("tenant_id = ? AND published_at IS NOT NULL", tenantID)
-	if after != nil {
-		query = query.Where("occurred_at > ?", *after)
+	if subscription.LastPublishedAt != nil {
+		query = query.Where("(published_at > ? OR (published_at = ? AND id > ?))",
+			*subscription.LastPublishedAt, *subscription.LastPublishedAt, subscription.LastOutboxID)
+	} else if subscription.LastEventAt != nil {
+		// Preserve progress recorded by installations that dispatched manually.
+		query = query.Where("occurred_at > ?", *subscription.LastEventAt)
 	}
 	var rows []EventRow
-	if err := query.Order("occurred_at, id").Limit(limit).Scan(&rows).Error; err != nil {
+	if err := query.Order("published_at, id").Limit(limit).Scan(&rows).Error; err != nil {
 		return nil, errors.New("could not read outbox events")
 	}
 	return rows, nil
 }
 
 // MarkDelivery records the outcome and advances the cursor.
-func (s *Store) MarkDelivery(ctx context.Context, tenantID, id uint64, cursor *time.Time, status, detail string) error {
+func (s *Store) MarkDelivery(ctx context.Context, tenantID, id uint64, cursor *EventRow, status, detail string) error {
 	updates := map[string]any{"last_status": status, "last_delivered_at": time.Now().UTC()}
 	if cursor != nil {
-		updates["last_event_at"] = *cursor
+		setCursor(updates, *cursor)
 	}
 	if status == DeliveryFailed {
 		updates["last_error"] = detail
@@ -140,6 +152,19 @@ func (s *Store) MarkDelivery(ctx context.Context, tenantID, id uint64, cursor *t
 		return errors.New("could not record webhook delivery")
 	}
 	return nil
+}
+
+func (s *Store) Advance(ctx context.Context, tenantID, id uint64, cursor EventRow) error {
+	updates := make(map[string]any, 3)
+	setCursor(updates, cursor)
+	return s.db.WithContext(ctx).Model(&Subscription{}).
+		Where("tenant_id = ? AND id = ? AND status = ?", tenantID, id, StatusActive).Updates(updates).Error
+}
+
+func setCursor(updates map[string]any, event EventRow) {
+	updates["last_event_at"] = event.OccurredAt
+	updates["last_published_at"] = event.PublishedAt
+	updates["last_outbox_id"] = event.ID
 }
 
 func (s *Store) withTx(ctx context.Context, fn func(tx *gorm.DB) error) error {

@@ -14,16 +14,16 @@ import (
 
 // ListPayslips returns the caller's payslips across employments.
 func (s *Service) ListPayslips(ctx context.Context) ([]PayslipView, error) {
+	actor, err := s.actor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	employmentIDs, err := s.employment.SelfEmploymentIDs(ctx)
 	if err != nil {
 		return nil, apperr.From(err)
 	}
 	if len(employmentIDs) == 0 {
 		return []PayslipView{}, nil
-	}
-	actor, err := s.actor(ctx)
-	if err != nil {
-		return nil, err
 	}
 	payslips, employees, err := s.store.PayslipsByEmployments(ctx, actor.TenantID, employmentIDs)
 	if err != nil {
@@ -49,7 +49,7 @@ func (s *Service) ListPayslips(ctx context.Context) ([]PayslipView, error) {
 	return result, nil
 }
 
-// GetPayslip returns one payslip when it belongs to the caller.
+// GetPayslip returns a published payslip when it belongs to the caller.
 func (s *Service) GetPayslip(ctx context.Context, payslipID uint64) (PayslipView, error) {
 	actor, err := s.actor(ctx)
 	if err != nil {
@@ -58,6 +58,9 @@ func (s *Service) GetPayslip(ctx context.Context, payslipID uint64) (PayslipView
 	slip, err := s.store.PayslipByID(ctx, actor.TenantID, payslipID)
 	if err != nil {
 		return PayslipView{}, apperr.From(err)
+	}
+	if slip.Status != PayslipPublished {
+		return PayslipView{}, apperr.NotFound
 	}
 	employee, err := s.store.RunEmployeeByID(ctx, actor.TenantID, slip.PayrollRunEmployeeID)
 	if err != nil {

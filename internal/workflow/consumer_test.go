@@ -1,6 +1,16 @@
 package workflow
 
-import "testing"
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"example.com/aihr/hrms/internal/platform/ids"
+	"example.com/aihr/hrms/internal/platform/inbox"
+	"example.com/aihr/hrms/internal/platform/messaging"
+	"example.com/aihr/hrms/internal/platform/types"
+)
 
 // TestSubmittedEventTypesCoverAttendance documents the trigger contract: every
 // attendance submission event must map to a workflow subject, otherwise the
@@ -42,5 +52,71 @@ func TestSubmittedEventTypesCoverAttendance(t *testing.T) {
 		if !found {
 			t.Fatalf("attendance subject %q has no trigger event", subject)
 		}
+	}
+}
+
+func TestHandleEventRollsBackWorkflowWhenInboxCompletionFails(t *testing.T) {
+	env := newWorkflowEnv(t)
+	db := env.store.db
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool.SetMaxOpenConns(1)
+	if err := db.AutoMigrate(inbox.Models()...); err != nil {
+		t.Fatal(err)
+	}
+	boxes, err := inbox.NewStore(db, env.store.NewID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventID, err := types.NewUUID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(submittedPayload{
+		SubjectID: ids.Encode(ids.Reference, 1009), RequesterMembershipID: ids.Encode(ids.Membership, 5),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	message := messaging.Message{Envelope: messaging.Envelope{
+		TenantID: 7, EventID: eventID, Source: "hrms.attendance",
+		Type: "com.aihr.attendance.leave_application.submitted.v1", Data: payload,
+	}}
+	if err := db.Exec(`CREATE TRIGGER reject_inbox_completion BEFORE UPDATE OF status ON event_inbox
+		BEGIN SELECT RAISE(ABORT, 'inbox completion failed'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := env.service.HandleEvent(ctx, boxes, message); err == nil {
+		t.Fatal("inbox completion failure was not returned")
+	}
+	checkCounts := func(instances, tasks, actions, events, inboxRows int64) {
+		t.Helper()
+		for table, want := range map[string]int64{
+			"workflow_instances": instances, "workflow_tasks": tasks, "workflow_actions": actions,
+			"outbox_events": events, "event_inbox": inboxRows,
+		} {
+			var count int64
+			if err := db.Table(table).Count(&count).Error; err != nil || count != want {
+				t.Fatalf("%s count = %d, want %d, error = %v", table, count, want, err)
+			}
+		}
+	}
+	checkCounts(0, 0, 0, 0, 0)
+	if err := db.Exec("DROP TRIGGER reject_inbox_completion").Error; err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := env.service.HandleEvent(ctx, boxes, message); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkCounts(1, 1, 1, 2, 1)
+	var row inbox.Record
+	if err := db.First(&row).Error; err != nil || row.Status != "processed" || row.ProcessedAt == nil {
+		t.Fatalf("inbox record = %+v, error = %v", row, err)
 	}
 }

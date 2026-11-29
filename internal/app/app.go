@@ -268,6 +268,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 			Addr: cfg.Mail.SMTPAddr, Username: cfg.Mail.Username,
 			Password: cfg.Mail.Password, From: cfg.Mail.From,
 			FromName: cfg.Mail.FromName, UseTLS: cfg.Mail.UseTLS,
+			WebPublicOrigin: cfg.WebPublicOrigin, RequireHTTPSWebOrigin: strings.EqualFold(strings.TrimSpace(cfg.ServiceMode), "pro"),
 		})
 		if mailErr != nil {
 			return nil, mailErr
@@ -317,14 +318,16 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, errors.New("could not initialize the employee store")
 	}
 	employeeService, err := employee.NewService(employee.Options{
-		Store:    employeeStore,
-		Cipher:   cipher,
-		Outbox:   outboxWriter,
-		Audit:    auditStore,
-		Org:      orgService,
-		Identity: iamService,
-		Workflow: workflowService,
-		Log:      log,
+		Store:           employeeStore,
+		Cipher:          cipher,
+		Outbox:          outboxWriter,
+		Audit:           auditStore,
+		Org:             orgService,
+		Identity:        iamService,
+		Workflow:        workflowService,
+		HireIdempotency: idempotencyStore,
+		HireMemberships: iamService,
+		Log:             log,
 	})
 	if err != nil {
 		return nil, err
@@ -428,6 +431,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Knowledge = knowledgeService
+	iamService.SetMonthlyUsageSources(employeeService, knowledgeService)
 	knowledgeHandlers, err := knowledge.NewHandlers(knowledgeService, iamService)
 	if err != nil {
 		return nil, err
@@ -458,11 +462,13 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		UsageRollup:   iamService,
 		ModelProvider: cfg.Model.Provider,
 		ModelCode:     cfg.Model.Name,
+		AISettings:    iamService,
 	})
 	if err != nil {
 		return nil, err
 	}
 	application.AI = aiService
+	aiService.SetWorkflowApprovalReader(workflowService)
 	iamService.AddProvisioner(aiService)
 	aiHandlers, err := ai.NewHandlers(aiService, iamService)
 	if err != nil {
@@ -550,6 +556,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	integrationService, err := integration.NewService(integration.Options{
 		Store: integrationStore, Cipher: cipher, Audit: auditStore, Log: log,
+		AllowedOrigins: cfg.WebhookOrigins,
 	})
 	if err != nil {
 		return nil, err
@@ -572,6 +579,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Identity:    iamService,
 		Org:         orgService,
 		Hire:        employeeService,
+		Workflow:    workflowService,
 		Idempotency: idempotencyStore,
 		Log:         log,
 		Files:       knowledgeService,
@@ -595,6 +603,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		Cipher:     cipher,
 		Audit:      auditStore,
 		Employment: employeeService,
+		Attendance: attendanceService,
 		Log:        log,
 	})
 	if err != nil {
@@ -602,6 +611,12 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	}
 	application.Payroll = payrollService
 	iamService.AddProvisioner(payrollService)
+	humanCapitalCost, err := payroll.NewHumanCapitalCostReader(payrollService, employeeService, iamService)
+	if err != nil {
+		return nil, err
+	}
+	aiService.SetHumanCapitalCostReader(humanCapitalCost)
+	analyticsService.SetDepartmentPayrollCostSource(humanCapitalCost)
 	// PRD 5.1 数据分析细分:人力成本、招聘漏斗、考勤异常。
 	analyticsService.SetMetricSources(payrollService, recruitmentService, attendanceService)
 	payrollHandlers, err := payroll.NewHandlers(payrollService, iamService)
@@ -625,6 +640,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 		return nil, err
 	}
 	application.Performance = performanceService
+	payrollService.SetPerformanceInputReader(performanceService)
 	performanceHandlers, err := performance.NewHandlers(performanceService, iamService)
 	if err != nil {
 		return nil, err
@@ -678,6 +694,7 @@ func New(ctx context.Context, cfg config.Config, log *slog.Logger) (*App, error)
 	// Late wiring avoids construction cycles between the domains.
 	workflowService.SetResolver(employeeService)
 	workflowService.SetDirectory(iamService)
+	workflowService.SetOfferApproverDirectory(iamService)
 	iamService.SetEmployeeDirectory(employeeService)
 
 	if cfg.PlatformBootstrapPhone != "" {
@@ -741,11 +758,16 @@ const (
 	ConsumerRoleBoth   = "both"
 )
 
-func (a *App) RunBackground(ctx context.Context) {
-	go func() {
-		_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
-	}()
-	if a.Knowledge != nil && a.Knowledge.VectorIndexEnabled() {
+func (a *App) RunBackground(ctx context.Context, worker bool) error {
+	if a.consumersEnabled {
+		if err := a.startEventConsumers(ctx); err != nil {
+			return err
+		}
+		go func() {
+			_ = a.Relay.Run(ctx, a.Config.Runtime.OutboxInterval)
+		}()
+	}
+	if a.consumersEnabled && a.Knowledge != nil && a.Knowledge.VectorIndexEnabled() {
 		go func() {
 			ticker := time.NewTicker(30 * time.Second)
 			defer ticker.Stop()
@@ -799,6 +821,12 @@ func (a *App) RunBackground(ctx context.Context) {
 				a.log.Info("grpc server listening", "address", a.Config.GRPCAddress)
 			}
 		}
+	}
+	if !a.consumersEnabled {
+		return nil
+	}
+	if a.Integration != nil && (worker || a.Config.Runtime.ConsumerRole == ConsumerRoleAPI) {
+		go a.Integration.RunDispatcher(ctx, 5*time.Second)
 	}
 	// Retention cleanup: the database design requires expiry cleanup per data
 	// category. Without this loop expired idempotency records, run events, memory
@@ -858,25 +886,33 @@ func (a *App) RunBackground(ctx context.Context) {
 			}
 		}()
 	}
-	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil || a.Attendance == nil {
-		return
-	}
-	if !a.consumersEnabled {
-		return
+	return nil
+}
+
+func (a *App) startEventConsumers(ctx context.Context) error {
+	if a.Broker == nil || a.Inbox == nil || a.Workflow == nil || a.Employee == nil || a.Attendance == nil || a.Notification == nil || a.Recruitment == nil || a.AI == nil {
+		return errors.New("event consumer dependencies are missing")
 	}
 	if err := a.Workflow.Subscribe(ctx, a.Broker, a.Inbox); err != nil {
-		a.log.Error("could not subscribe the workflow consumer", "error", err.Error())
+		return fmt.Errorf("could not subscribe the workflow consumer: %w", err)
 	}
 	if err := a.Employee.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
-		a.log.Error("could not subscribe the employee consumer", "error", err.Error())
+		return fmt.Errorf("could not subscribe the employee consumer: %w", err)
 	}
 	if err := a.Attendance.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
-		a.log.Error("could not subscribe the attendance consumer", "error", err.Error())
+		return fmt.Errorf("could not subscribe the attendance consumer: %w", err)
 	}
 	if err := a.Notification.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
-		a.log.Error("could not subscribe the notification consumer", "error", err.Error())
+		return fmt.Errorf("could not subscribe the notification consumer: %w", err)
+	}
+	if err := a.Recruitment.SubscribeOfferEvents(ctx, a.Broker, a.Inbox); err != nil {
+		return fmt.Errorf("could not subscribe the offer onboarding consumer: %w", err)
+	}
+	if err := a.AI.SubscribeWorkflowEvents(ctx, a.Broker, a.Inbox); err != nil {
+		return fmt.Errorf("could not subscribe the AI workflow approval consumer: %w", err)
 	}
 	a.consumersReady = true
+	return nil
 }
 
 // ConsumersReady reports whether background consumers are registered.
@@ -926,6 +962,7 @@ func (a *App) Routes() []rest.Route {
 		"/v1/tenants/:tenantId/attendance-adjustments":                {},
 		"/v1/tenants/:tenantId/attendance/punches":                    {},
 		"/v1/tenants/:tenantId/ai/conversations/:conversationId/runs": {},
+		"/v1/tenants/:tenantId/requisitions":                          {},
 	}
 	idempotencyMiddleware := httpx.Idempotent(a.Idempotency, a.Connections.DB, nil)
 	// 所有有副作用的租户请求都要经过审计边界:契约中 211 条路由声明 x-audited,
@@ -1038,6 +1075,7 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases", a.EmployeeHandlers.CreateOffboardingCase),
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/offboarding-cases/:caseId", a.EmployeeHandlers.GetOffboardingCase),
 		tenant(http.MethodPatch, "/v1/tenants/:tenantId/offboarding-cases/:caseId", a.EmployeeHandlers.UpdateOffboardingCase),
+		tenant(http.MethodPatch, "/v1/tenants/:tenantId/offboarding-cases/:caseId/checklist", a.EmployeeHandlers.UpdateOffboardingChecklist),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases/:caseId/actions/submit", a.EmployeeHandlers.SubmitOffboardingCase),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offboarding-cases/:caseId/actions/complete", a.EmployeeHandlers.CompleteOffboardingCase),
 
@@ -1148,7 +1186,9 @@ func (a *App) Routes() []rest.Route {
 		tenant(http.MethodGet, "/v1/tenants/:tenantId/resume-parses", a.RecruitmentHandlers.ListResumeParses),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/resume-parses", a.RecruitmentHandlers.RecordResumeParse),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/resume-parses/:parseId/actions/review", a.RecruitmentHandlers.ReviewResumeParse),
+		tenant(http.MethodGet, "/v1/tenants/:tenantId/applications/:applicationId/offers", a.RecruitmentHandlers.ListOffers),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/applications/:applicationId/offers", a.RecruitmentHandlers.CreateOffer),
+		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/submit", a.RecruitmentHandlers.SubmitOffer),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/issue", a.RecruitmentHandlers.IssueOffer),
 		tenant(http.MethodPost, "/v1/tenants/:tenantId/offers/:offerId/actions/respond", a.RecruitmentHandlers.RespondOffer),
 
@@ -1247,10 +1287,7 @@ func (a *App) Routes() []rest.Route {
 
 // Ready reports whether the process has registered all required consumers.
 func (a *App) Ready(worker bool) bool {
-	if !worker {
-		return true
-	}
-	return a.consumersReady
+	return (!worker && !a.consumersEnabled) || a.consumersReady
 }
 
 var _ = apperr.Internal

@@ -32,10 +32,12 @@ type Mailer interface {
 
 // InvitationMessage is an outbound tenant invitation.
 type InvitationMessage struct {
-	TenantName string
-	Email      string
-	Token      string
-	ExpiresAt  time.Time
+	TenantID     string
+	TenantName   string
+	InvitationID string
+	Email        string
+	Token        string
+	ExpiresAt    time.Time
 }
 
 // VerificationMessage is an outbound email verification code.
@@ -106,6 +108,9 @@ type Service struct {
 	employees     EmployeeDirectory
 	log           *slog.Logger
 	now           func() time.Time
+
+	usageWorkforce ActiveEmployeeUsageSource
+	usageDocuments DocumentUsageSource
 }
 
 // NewService builds the IAM service.
@@ -184,6 +189,7 @@ type PermissionSummary struct {
 
 // SessionResponse is returned by registration, login, refresh and tenant switch.
 type SessionResponse struct {
+	IdentityType     string              `json:"identityType"`
 	User             UserSummary         `json:"user"`
 	ActiveMembership *MembershipSummary  `json:"activeMembership"`
 	Memberships      []MembershipSummary `json:"memberships"`
@@ -596,6 +602,13 @@ func (s *Service) Login(ctx context.Context, input LoginInput) (SessionResponse,
 	if err := s.store.TouchLogin(nil, user.ID, now); err != nil {
 		return SessionResponse{}, err
 	}
+	platformCodes, operator, err := s.store.PlatformCapabilities(ctx, user.ID)
+	if err != nil {
+		return SessionResponse{}, err
+	}
+	if operator {
+		return s.openPlatformSession(ctx, user, memberships, platformCodes)
+	}
 	active := s.firstActiveMembership(memberships)
 	if active == nil {
 		// Users without an accepted membership can still verify an invited email
@@ -637,6 +650,20 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string) (SessionResp
 	user, err := s.store.UserByID(ctx, session.UserID)
 	if err != nil || user.Status != StatusActive {
 		return SessionResponse{}, apperr.AuthenticationRequired
+	}
+	if session.Platform {
+		memberships, err := s.store.MembershipsForUser(ctx, user.ID)
+		if err != nil {
+			return SessionResponse{}, err
+		}
+		codes, operator, err := s.store.PlatformCapabilities(ctx, user.ID)
+		if err != nil {
+			return SessionResponse{}, err
+		}
+		if !operator {
+			return SessionResponse{}, apperr.PermissionDenied
+		}
+		return s.openPlatformSession(ctx, user, memberships, codes)
 	}
 	var (
 		membership *TenantMembership
@@ -711,6 +738,7 @@ func (s *Service) Session(ctx context.Context) (SessionResponse, error) {
 		return SessionResponse{}, err
 	}
 	return SessionResponse{
+		IdentityType:     "member",
 		User:             UserSummary{ID: ids.Encode(ids.User, user.ID), DisplayName: user.DisplayName},
 		ActiveMembership: membershipSummary(membership, tenantRecord.Name, roles[membership.ID]),
 		Memberships:      membershipSummaries(memberships, map[uint64][]string{membership.ID: roles[membership.ID]}),
@@ -730,8 +758,9 @@ func (s *Service) SessionForUser(ctx context.Context, userID uint64) (SessionRes
 		return SessionResponse{}, err
 	}
 	return SessionResponse{
-		User:        UserSummary{ID: ids.Encode(ids.User, user.ID), DisplayName: user.DisplayName},
-		Memberships: membershipSummaries(memberships, map[uint64][]string{}),
+		IdentityType: "user",
+		User:         UserSummary{ID: ids.Encode(ids.User, user.ID), DisplayName: user.DisplayName},
+		Memberships:  membershipSummaries(memberships, map[uint64][]string{}),
 	}, nil
 }
 
@@ -779,6 +808,54 @@ func (s *Service) openSession(ctx context.Context, user User, membership TenantM
 func (s *Service) openUserSession(ctx context.Context, user User, memberships []MembershipView) (SessionResponse, error) {
 	response, _, err := s.buildAndStoreSession(ctx, user, memberships, nil, "")
 	return response, err
+}
+
+func (s *Service) SessionForPlatform(ctx context.Context, userID uint64) (SessionResponse, error) {
+	user, err := s.store.UserByID(ctx, userID)
+	if err != nil || user.Status != StatusActive {
+		return SessionResponse{}, apperr.AuthenticationRequired
+	}
+	codes, operator, err := s.store.PlatformCapabilities(ctx, userID)
+	if err != nil {
+		return SessionResponse{}, err
+	}
+	if !operator {
+		return SessionResponse{}, apperr.PermissionDenied
+	}
+	memberships, err := s.store.MembershipsForUser(ctx, userID)
+	if err != nil {
+		return SessionResponse{}, err
+	}
+	return platformSessionView(user, memberships, codes), nil
+}
+
+func platformSessionView(user User, memberships []MembershipView, codes []string) SessionResponse {
+	return SessionResponse{
+		IdentityType: "platform",
+		User:         UserSummary{ID: ids.Encode(ids.User, user.ID), DisplayName: user.DisplayName},
+		Memberships:  membershipSummaries(memberships, nil),
+		Permissions:  &PermissionSummary{Codes: codes, PolicyVersion: "platform"},
+	}
+}
+
+func (s *Service) openPlatformSession(ctx context.Context, user User, memberships []MembershipView, codes []string) (SessionResponse, error) {
+	response := platformSessionView(user, memberships, codes)
+	access, expires, err := s.issuer.IssuePlatform(user.ID, response.Permissions.PolicyVersion)
+	if err != nil {
+		return SessionResponse{}, apperr.Internal
+	}
+	refresh, hash, err := auth.NewRefreshToken()
+	if err != nil {
+		return SessionResponse{}, apperr.Internal
+	}
+	now := s.now().UTC()
+	if err := s.sessions.Save(ctx, hash, auth.Session{
+		UserID: user.ID, Platform: true, CreatedAt: now, ExpiresAt: now.Add(s.security.RefreshTokenTTL),
+	}); err != nil {
+		return SessionResponse{}, apperr.DependencyUnavailable
+	}
+	response.AccessToken, response.RefreshToken, response.ExpiresAt = access, refresh, &expires
+	return response, nil
 }
 
 func (s *Service) finishSession(ctx context.Context, user User, memberships []MembershipView, membership *TenantMembership, tenantName string) (SessionResponse, error) {
@@ -842,6 +919,7 @@ func (s *Service) buildAndStoreSession(ctx context.Context, user User, membershi
 		permissions = &PermissionSummary{Codes: codes, PolicyVersion: policyCode}
 	}
 	response := SessionResponse{
+		IdentityType:     "user",
 		User:             UserSummary{ID: ids.Encode(ids.User, user.ID), DisplayName: user.DisplayName},
 		ActiveMembership: activeSummary,
 		Memberships:      membershipSummaries(memberships, rolesByMembership),
@@ -849,6 +927,9 @@ func (s *Service) buildAndStoreSession(ctx context.Context, user User, membershi
 		AccessToken:      accessToken,
 		RefreshToken:     refreshToken,
 		ExpiresAt:        &expiresAt,
+	}
+	if membership != nil {
+		response.IdentityType = "member"
 	}
 	return response, refreshHash, nil
 }

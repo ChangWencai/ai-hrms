@@ -55,15 +55,16 @@ type Directory interface {
 
 // Service is the workflow engine and query surface.
 type Service struct {
-	store     *Store
-	cipher    *secrets.Cipher
-	outbox    *outbox.Writer
-	audit     *audit.Store
-	resolver  AssigneeResolver
-	checker   AssigneeChecker
-	directory Directory
-	log       *slog.Logger
-	now       func() time.Time
+	store          *Store
+	cipher         *secrets.Cipher
+	outbox         *outbox.Writer
+	audit          *audit.Store
+	resolver       AssigneeResolver
+	offerApprovers OfferApproverDirectory
+	checker        AssigneeChecker
+	directory      Directory
+	log            *slog.Logger
+	now            func() time.Time
 }
 
 // NewService builds the workflow service.
@@ -132,174 +133,155 @@ func (s *Service) Start(ctx context.Context, request StartRequest) (Instance, bo
 	if request.TenantID == 0 || request.SubjectType == "" || request.SubjectID == 0 {
 		return Instance{}, false, errors.New("workflow start request is incomplete")
 	}
-	if existing, err := s.store.InstanceBySubject(ctx, request.TenantID, request.SubjectType, request.SubjectID); err == nil {
-		return existing, false, nil
-	} else if !apperr.Is(err, "RESOURCE_NOT_FOUND") {
+	if existing, err := s.store.InstanceBySubject(ctx, request.TenantID, request.SubjectType, request.SubjectID); !apperr.Is(err, "RESOURCE_NOT_FOUND") {
+		return existing, false, err
+	}
+	plan, prepareErr := s.prepareStart(ctx, request)
+	var instance Instance
+	var created bool
+	err := s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		instance, created, err = s.startPrepared(ctx, tx, request, plan, prepareErr)
+		return err
+	})
+	if err != nil {
 		return Instance{}, false, err
 	}
+	return instance, created, nil
+}
 
-	definition, err := s.store.DefinitionByCode(ctx, request.TenantID, request.SubjectType)
-	if err != nil {
-		if apperr.Is(err, "RESOURCE_NOT_FOUND") {
-			return s.storeBlocked(ctx, request, ReasonTemplateMissing)
-		}
-		return Instance{}, false, err
+type startPlan struct {
+	versionID uint64
+	variables instanceVariables
+}
+
+// prepareStart reads the template and resolves assignees before opening the
+// write transaction. The resolver uses other domains' read interfaces and may
+// need the same database pool, including on a single-connection SQLite store.
+func (s *Service) prepareStart(ctx context.Context, request StartRequest) (startPlan, error) {
+	plan := startPlan{variables: instanceVariables{
+		SubjectType:           request.SubjectType,
+		SubjectID:             request.SubjectID,
+		RequesterMembershipID: request.RequesterMembershipID,
+		Extra:                 request.Variables,
+	}}
+	version, template, err := s.startTemplate(ctx, request.TenantID, request.SubjectType)
+	if apperr.Is(err, "WORKFLOW_TEMPLATE_MISSING") {
+		plan.variables.BlockedReason = ReasonTemplateMissing
+		return plan, nil
 	}
-	version, err := s.store.LatestPublishedVersion(ctx, request.TenantID, definition.ID)
 	if err != nil {
-		return s.storeBlocked(ctx, request, ReasonTemplateMissing)
+		return startPlan{}, err
+	}
+	plan.versionID = version.ID
+	plan.variables.Nodes = template.Nodes
+	plan.variables.Assignees, err = s.resolveStartAssignees(ctx, plan.variables, request.TenantID)
+	if err != nil {
+		return startPlan{}, err
+	}
+	for _, node := range template.Nodes {
+		if plan.variables.Assignees[node.Code] == 0 {
+			plan.variables.BlockedReason = ReasonNoQualifiedApprover
+			break
+		}
+	}
+	return plan, nil
+}
+
+func (s *Service) startTemplate(ctx context.Context, tenantID uint64, subjectType string) (Version, TemplateDefinition, error) {
+	definition, err := s.store.DefinitionByCode(ctx, tenantID, subjectType)
+	if apperr.Is(err, "RESOURCE_NOT_FOUND") {
+		return Version{}, TemplateDefinition{}, missingTemplate()
+	}
+	if err != nil {
+		return Version{}, TemplateDefinition{}, err
+	}
+	version, err := s.store.LatestPublishedVersion(ctx, tenantID, definition.ID)
+	if err != nil {
+		return Version{}, TemplateDefinition{}, err
 	}
 	var template TemplateDefinition
 	if err := json.Unmarshal(version.DefinitionJSON, &template); err != nil {
-		return Instance{}, false, errors.New("workflow version definition is malformed")
+		return Version{}, TemplateDefinition{}, errors.New("workflow version definition is malformed")
 	}
-	if err := template.Validate(); err != nil {
-		return Instance{}, false, err
-	}
-
-	assignees := map[string]uint64{}
-	blockedReason := ""
-	if s.resolver == nil {
-		blockedReason = ReasonNoQualifiedApprover
-	} else {
-		resolved, resolveErr := s.resolver.ResolveAssignees(ctx, request.TenantID, request.SubjectType, request.SubjectID, template.Nodes, request.RequesterMembershipID)
-		if resolveErr != nil {
-			return Instance{}, false, resolveErr
-		}
-		assignees = resolved
-		for _, node := range template.Nodes {
-			if assignees[node.Code] == 0 {
-				blockedReason = ReasonNoQualifiedApprover
-				break
-			}
-		}
-	}
-
-	variables := instanceVariables{
-		SubjectType:           request.SubjectType,
-		SubjectID:             request.SubjectID,
-		RequesterMembershipID: request.RequesterMembershipID,
-		Nodes:                 template.Nodes,
-		Assignees:             assignees,
-		Extra:                 request.Variables,
-		BlockedReason:         blockedReason,
-	}
-	encrypted, err := s.cipher.Encrypt(mustJSON(variables))
-	if err != nil {
-		return Instance{}, false, errors.New("could not encrypt workflow variables")
-	}
-
-	now := s.now().UTC()
-	var created Instance
-	err = s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		instanceID, idErr := s.store.NewID()
-		if idErr != nil {
-			return idErr
-		}
-		created = Instance{
-			TenantID:            request.TenantID,
-			ID:                  instanceID,
-			WorkflowVersionID:   version.ID,
-			SubjectType:         request.SubjectType,
-			SubjectID:           request.SubjectID,
-			Status:              InstanceRunning,
-			VariablesCiphertext: encrypted,
-			Version:             1,
-			StartedAt:           now,
-			CreatedAt:           now,
-			UpdatedAt:           now,
-		}
-		if request.RequesterMembershipID != 0 {
-			requester := request.RequesterMembershipID
-			created.StartedByMembershipID = &requester
-		}
-		if blockedReason != "" {
-			created.Status = InstanceBlocked
-			finished := now
-			created.CompletedAt = &finished
-		} else {
-			currentNode := template.Nodes[0].Code
-			created.CurrentNodeCode = &currentNode
-		}
-		if err := s.store.CreateInstance(tx, created); err != nil {
-			return err
-		}
-		if err := s.appendAction(tx, request.TenantID, created, nil, ActionStart, 0, map[string]any{
-			"subjectType": request.SubjectType,
-			"subjectId":   request.SubjectID,
-			"status":      created.Status,
-		}); err != nil {
-			return err
-		}
-		if blockedReason != "" {
-			if err := s.appendAction(tx, request.TenantID, created, nil, ActionBlocked, 0, map[string]any{"reasonCode": blockedReason}); err != nil {
-				return err
-			}
-			return s.emitInstanceBlocked(tx, created, blockedReason)
-		}
-		if err := s.emitInstanceStarted(tx, created, version.ID); err != nil {
-			return err
-		}
-		return s.createNodeTask(ctx, tx, created, template.Nodes[0], assignees[template.Nodes[0].Code], now)
-	})
-	if err != nil {
-		if appError, ok := apperr.As(err); ok {
-			return Instance{}, false, appError
-		}
-		return Instance{}, false, err
-	}
-	return created, true, nil
+	return version, template, template.Validate()
 }
 
-func (s *Service) storeBlocked(ctx context.Context, request StartRequest, reason string) (Instance, bool, error) {
-	now := s.now().UTC()
-	variables := instanceVariables{
-		SubjectType:           request.SubjectType,
-		SubjectID:             request.SubjectID,
-		RequesterMembershipID: request.RequesterMembershipID,
-		Extra:                 request.Variables,
-		BlockedReason:         reason,
+func (s *Service) resolveStartAssignees(ctx context.Context, variables instanceVariables, tenantID uint64) (map[string]uint64, error) {
+	if variables.SubjectType == SubjectOffer {
+		return s.resolveOfferAssignees(ctx, tenantID, variables.Nodes, variables.RequesterMembershipID)
 	}
+	if s.resolver == nil {
+		return nil, nil
+	}
+	return s.resolver.ResolveAssignees(ctx, tenantID, variables.SubjectType, variables.SubjectID, variables.Nodes, variables.RequesterMembershipID)
+}
+
+func (s *Service) startPrepared(ctx context.Context, tx *gorm.DB, request StartRequest, plan startPlan, prepareErr error) (Instance, bool, error) {
+	if existing, err := s.store.instanceBySubject(tx, request.TenantID, request.SubjectType, request.SubjectID); !apperr.Is(err, "RESOURCE_NOT_FOUND") {
+		return existing, false, err
+	}
+	if prepareErr != nil {
+		return Instance{}, false, prepareErr
+	}
+	variables := plan.variables
 	encrypted, err := s.cipher.Encrypt(mustJSON(variables))
 	if err != nil {
 		return Instance{}, false, errors.New("could not encrypt workflow variables")
 	}
-	var created Instance
-	err = s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		instanceID, idErr := s.store.NewID()
-		if idErr != nil {
-			return idErr
-		}
-		created = Instance{
-			TenantID:            request.TenantID,
-			ID:                  instanceID,
-			WorkflowVersionID:   0,
-			SubjectType:         request.SubjectType,
-			SubjectID:           request.SubjectID,
-			Status:              InstanceBlocked,
-			VariablesCiphertext: encrypted,
-			Version:             1,
-			StartedAt:           now,
-			CompletedAt:         &now,
-			CreatedAt:           now,
-			UpdatedAt:           now,
-		}
-		if request.RequesterMembershipID != 0 {
-			requester := request.RequesterMembershipID
-			created.StartedByMembershipID = &requester
-		}
-		if err := s.store.CreateInstance(tx, created); err != nil {
-			return err
-		}
-		if err := s.appendAction(tx, request.TenantID, created, nil, ActionBlocked, 0, map[string]any{"reasonCode": reason}); err != nil {
-			return err
-		}
-		return s.emitInstanceBlocked(tx, created, reason)
-	})
+	instanceID, err := s.store.NewID()
 	if err != nil {
 		return Instance{}, false, err
 	}
-	return created, true, nil
+	now := s.now().UTC()
+	instance := Instance{
+		TenantID: request.TenantID,
+		ID:       instanceID,
+
+		SubjectType:         request.SubjectType,
+		SubjectID:           request.SubjectID,
+		Status:              InstanceRunning,
+		VariablesCiphertext: encrypted,
+		Version:             1,
+		StartedAt:           now,
+		CreatedAt:           now,
+		UpdatedAt:           now,
+	}
+	if plan.versionID != 0 {
+		instance.WorkflowVersionID = &plan.versionID
+	}
+	if request.RequesterMembershipID != 0 {
+		requester := request.RequesterMembershipID
+		instance.StartedByMembershipID = &requester
+	}
+	if variables.BlockedReason != "" {
+		instance.Status = InstanceBlocked
+		instance.CompletedAt = &now
+	} else {
+		instance.CurrentNodeCode = &variables.Nodes[0].Code
+	}
+	if err := s.store.CreateInstance(tx, instance); err != nil {
+		return Instance{}, false, err
+	}
+	if plan.versionID != 0 {
+		if err := s.appendAction(tx, request.TenantID, instance, nil, ActionStart, 0, map[string]any{
+			"subjectType": request.SubjectType,
+			"subjectId":   request.SubjectID,
+			"status":      instance.Status,
+		}); err != nil {
+			return Instance{}, false, err
+		}
+	}
+	if variables.BlockedReason != "" {
+		if err := s.appendAction(tx, request.TenantID, instance, nil, ActionBlocked, 0, map[string]any{"reasonCode": variables.BlockedReason}); err != nil {
+			return Instance{}, false, err
+		}
+		return instance, true, s.emitInstanceBlocked(tx, instance, variables.BlockedReason)
+	}
+	if err := s.emitInstanceStarted(tx, instance, plan.versionID); err != nil {
+		return Instance{}, false, err
+	}
+	return instance, true, s.createNodeTask(ctx, tx, instance, variables.Nodes[0], variables.Assignees[variables.Nodes[0].Code], now)
 }
 
 // ActRequest is a decision on a pending task.
@@ -339,6 +321,9 @@ func (s *Service) Act(ctx context.Context, request ActRequest) (Task, error) {
 		instance, lockErr := s.store.LockInstance(tx, request.TenantID, task.WorkflowInstanceID)
 		if lockErr != nil {
 			return lockErr
+		}
+		if instance.SubjectType == SubjectOffer && (instance.StartedByMembershipID == nil || *instance.StartedByMembershipID == request.ActorMembershipID) {
+			return apperr.PermissionDenied.WithDetail("不能处理自己提交的 Offer 审批。")
 		}
 		if request.ExpectedInstanceVersion != 0 && instance.Version != request.ExpectedInstanceVersion {
 			return apperr.VersionConflict
@@ -522,35 +507,45 @@ func (s *Service) RetryStart(ctx context.Context, tenantID uint64, subjectType s
 	if err := s.decryptVariables(instance, &variables); err != nil {
 		return Instance{}, err
 	}
-	if len(variables.Nodes) == 0 {
-		// The template was missing at the original attempt; retry from scratch.
-		if err := s.store.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			return s.store.DeleteInstance(tx, tenantID, instance.ID)
-		}); err != nil {
-			return Instance{}, err
+	versionID := instance.WorkflowVersionID
+	// Older embedded databases stored zero for a missing template.
+	if versionID == nil || *versionID == 0 {
+		version, template, templateErr := s.startTemplate(ctx, tenantID, subjectType)
+		if templateErr != nil {
+			return Instance{}, templateErr
 		}
-		started, _, startErr := s.Start(ctx, StartRequest{
-			TenantID:              tenantID,
-			SubjectType:           subjectType,
-			SubjectID:             subjectID,
-			RequesterMembershipID: variables.RequesterMembershipID,
-			Variables:             variables.Extra,
-		})
-		return started, startErr
+		versionID = &version.ID
+		variables.Nodes = template.Nodes
 	}
-	if s.resolver == nil {
+	if subjectType != SubjectOffer && s.resolver == nil {
 		return Instance{}, apperr.DependencyUnavailable
 	}
-	assignees, err := s.resolver.ResolveAssignees(ctx, tenantID, subjectType, subjectID, variables.Nodes, variables.RequesterMembershipID)
+	var pendingNodes []NodeDefinition
+	for _, node := range variables.Nodes {
+		if instance.CurrentNodeCode == nil || node.Code == *instance.CurrentNodeCode || len(pendingNodes) > 0 {
+			pendingNodes = append(pendingNodes, node)
+		}
+	}
+	if len(pendingNodes) == 0 {
+		return Instance{}, apperr.InvalidState.WithDetail("找不到待恢复的审批节点。")
+	}
+	resolution := variables
+	resolution.Nodes = pendingNodes
+	assignees, err := s.resolveStartAssignees(ctx, resolution, tenantID)
 	if err != nil {
 		return Instance{}, err
 	}
-	for _, node := range variables.Nodes {
-		if assignees[node.Code] == 0 {
+	if variables.Assignees == nil {
+		variables.Assignees = make(map[string]uint64)
+	}
+	for _, node := range pendingNodes {
+		if instance.CurrentNodeCode == nil || variables.Assignees[node.Code] == 0 {
+			variables.Assignees[node.Code] = assignees[node.Code]
+		}
+		if variables.Assignees[node.Code] == 0 {
 			return Instance{}, apperr.InvalidState.WithDetail("审批人仍未配置齐全，无法重试启动。")
 		}
 	}
-	variables.Assignees = assignees
 	variables.BlockedReason = ""
 	encrypted, err := s.cipher.Encrypt(mustJSON(variables))
 	if err != nil {
@@ -563,8 +558,12 @@ func (s *Service) RetryStart(ctx context.Context, tenantID uint64, subjectType s
 		if lockErr != nil {
 			return lockErr
 		}
-		currentNode := variables.Nodes[0].Code
+		if locked.Status != InstanceBlocked || locked.Version != instance.Version {
+			return apperr.VersionConflict
+		}
+		currentNode := pendingNodes[0].Code
 		if err := s.store.UpdateInstance(tx, tenantID, locked.ID, locked.Version, map[string]any{
+			"workflow_version_id":  *versionID,
 			"status":               InstanceRunning,
 			"current_node_code":    currentNode,
 			"variables_ciphertext": encrypted,
@@ -575,16 +574,17 @@ func (s *Service) RetryStart(ctx context.Context, tenantID uint64, subjectType s
 		if err := s.appendAction(tx, tenantID, locked, nil, ActionStart, 0, map[string]any{"retried": true}); err != nil {
 			return err
 		}
+		locked.WorkflowVersionID = versionID
 		locked.Status = InstanceRunning
 		locked.CurrentNodeCode = &currentNode
 		locked.VariablesCiphertext = encrypted
 		locked.CompletedAt = nil
 		locked.Version++
-		if err := s.emitInstanceStarted(tx, locked, locked.WorkflowVersionID); err != nil {
+		if err := s.emitInstanceStarted(tx, locked, *versionID); err != nil {
 			return err
 		}
 		updated = locked
-		return s.createNodeTask(ctx, tx, locked, variables.Nodes[0], assignees[variables.Nodes[0].Code], now)
+		return s.createNodeTask(ctx, tx, locked, pendingNodes[0], variables.Assignees[currentNode], now)
 	})
 	if err != nil {
 		return Instance{}, apperr.From(err)

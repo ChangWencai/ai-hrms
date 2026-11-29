@@ -73,7 +73,7 @@ func (s *Store) Execute(ctx context.Context, event Event, operation func(*gorm.D
 			return err
 		}
 		event.Outcome = "succeeded"
-		return s.append(tx, actor, event)
+		return s.append(tx, "user", actor, event)
 	})
 	if err == nil {
 		return nil
@@ -86,7 +86,7 @@ func (s *Store) Execute(ctx context.Context, event Event, operation func(*gorm.D
 	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
 	auditErr := s.db.WithContext(auditCtx).Transaction(func(tx *gorm.DB) error {
-		return s.append(tx, actor, event)
+		return s.append(tx, "user", actor, event)
 	})
 	if auditErr != nil {
 		return errors.Join(err, errors.New("failed to persist audit event"))
@@ -94,7 +94,7 @@ func (s *Store) Execute(ctx context.Context, event Event, operation func(*gorm.D
 	return err
 }
 
-func (s *Store) append(tx *gorm.DB, actor tenant.Context, event Event) error {
+func (s *Store) append(tx *gorm.DB, actorType string, actor tenant.Context, event Event) error {
 	id, err := s.nextID()
 	if err != nil {
 		return err
@@ -105,7 +105,7 @@ func (s *Store) append(tx *gorm.DB, actor tenant.Context, event Event) error {
 	row := record{
 		TenantID:             actor.TenantID,
 		ID:                   id,
-		ActorType:            "user",
+		ActorType:            actorType,
 		ActorID:              actor.UserID,
 		ActorMembershipID:    actor.MembershipID,
 		ActionCode:           event.ActionCode,

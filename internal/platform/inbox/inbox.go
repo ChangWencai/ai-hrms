@@ -52,7 +52,8 @@ func NewStore(db *gorm.DB, nextID func() (uint64, error)) (*Store, error) {
 
 // Process stores the inbox record and runs the handler in the caller's
 // transaction. The boolean result reports whether the handler ran; false means
-// the event had already been processed by this consumer.
+// a row already exists for this consumer and event. Return any error from the
+// enclosing transaction callback to roll back both the inbox and handler writes.
 func (s *Store) Process(ctx context.Context, tx *gorm.DB, consumerCode string, envelope messaging.Envelope, handler func(tx *gorm.DB) error) (bool, error) {
 	if tx == nil {
 		return false, errors.New("inbox processing requires a transaction")

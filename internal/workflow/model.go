@@ -70,7 +70,7 @@ func (Version) TableName() string { return "workflow_versions" }
 type Instance struct {
 	TenantID              uint64     `gorm:"column:tenant_id;primaryKey;autoIncrement:false"`
 	ID                    uint64     `gorm:"column:id;primaryKey;autoIncrement:false"`
-	WorkflowVersionID     uint64     `gorm:"column:workflow_version_id;not null"`
+	WorkflowVersionID     *uint64    `gorm:"column:workflow_version_id"`
 	SubjectType           string     `gorm:"column:subject_type;size:48;not null"`
 	SubjectID             uint64     `gorm:"column:subject_id;not null"`
 	Status                string     `gorm:"column:status;size:24;not null;default:running"`

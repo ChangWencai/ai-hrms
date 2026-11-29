@@ -134,7 +134,7 @@ flowchart LR
 | 审计 | `GET /audit/events` | 按时间、操作者、动作、结果和类别查询授权范围内的脱敏记录 |
 | 通知 | `GET /notifications`、`POST /notifications/{notificationId}/actions/mark-read`、`POST /notifications/actions/mark-all-read` | 查询当前成员通知、未读计数与已读标记 |
 | 平台运营 | `GET /v1/platform/tenants`、`GET /v1/platform/tenants/{tenantId}`、`GET /v1/platform/tenants/{tenantId}/usage` | 以独立平台身份查看租户状态和基础用量 |
-| 套餐与订阅 | `GET/POST /v1/platform/plans`、`PATCH /v1/platform/plans/{planId}`、`PUT /v1/platform/tenants/{tenantId}/subscription`、`GET /v1/platform/subscriptions:expiring`、`GET /subscription`、`GET /subscription/history`、`POST /subscription/actions/renew` | 套餐目录维护、租户订阅设置与续费、到期订阅查询，历史订阅期保留 |
+| 套餐与订阅 | `GET/POST /v1/platform/plans`、`PATCH /v1/platform/plans/{planId}`、`PUT /v1/platform/tenants/{tenantId}/subscription`、`GET /v1/platform/subscriptions:expiring`、`GET /subscription`、`GET /subscription/history`、`POST /subscription/actions/renew` | 套餐目录维护（席位、每月 AI Run 次数与 Token 额度分别配置）、租户订阅设置与续费、到期订阅查询，历史订阅期保留 |
 | SaaS 账单 | `GET /invoices`、`GET /v1/platform/tenants/{tenantId}/invoices`、`POST /v1/platform/tenants/{tenantId}/invoices` | 租户查看本人账单；平台按租户出账与查询 |
 | 外部集成 | `GET/POST /webhook-subscriptions`、`DELETE /webhook-subscriptions/{subscriptionId}` | 出站 Webhook 订阅维护（HMAC 签名投递） |
 
@@ -146,8 +146,8 @@ flowchart LR
 | 用工关系 | `GET/POST /employments`、`GET /employments/{id}`、`POST /employments/{employmentId}/assignments` | 入职与用工关系查询；办理任职变动 |
 | 入职 | `GET/POST /onboarding-cases`、`GET/PATCH /onboarding-cases/{caseId}`、`POST /onboarding-cases/{caseId}/actions/submit`、`POST /onboarding-cases/{caseId}/actions/complete`、`POST /onboarding-cases/{caseId}/actions/retry-workflow-start` | 创建、补充、提交和完成入职办理；流程启动失败后可重试 |
 | 转正 | `GET/POST /probation-reviews`、`GET/PATCH /probation-reviews/{reviewId}`、`POST /probation-reviews/{reviewId}/actions/submit`、`POST /probation-reviews/{reviewId}/actions/complete` | 记录试用期评价、审批结果和生效决定 |
-| 离职 | `GET/POST /offboarding-cases`、`GET/PATCH /offboarding-cases/{caseId}`、`POST /offboarding-cases/{caseId}/actions/submit`、`POST /offboarding-cases/{caseId}/actions/complete` | 创建、提交和完成离职办理 |
-| 招聘 | `GET/POST /requisitions`、`GET /requisitions/{requisitionId}`、`POST /requisitions/{requisitionId}/actions/submit`、`GET/POST /candidates`、`GET /candidates/{candidateId}`、`GET/POST /applications`、`GET /applications/{applicationId}`、`POST /applications/{applicationId}/actions/advance`、`GET/POST /applications/{applicationId}/interviews`、`POST /interviews/{interviewId}/feedback`、`POST /applications/{applicationId}/offers`、`POST /offers/{offerId}/actions/issue`、`POST /offers/{offerId}/actions/respond`、`GET/POST /candidates/{candidateId}/documents`、`GET/POST /employment-documents`、`GET /employment-documents:expiring`、`POST /employment-documents/{documentId}/actions/renew`、`GET/POST /resume-parses`、`POST /resume-parses/{parseId}/actions/review` | 招聘需求与发布、候选人（联系方式加密）、申请阶段流转、面试与评价、Offer 发放与答复；候选人附件、员工档案附件（含到期提醒）与简历解析复核 |
+| 离职 | `GET/POST /offboarding-cases`、`GET/PATCH /offboarding-cases/{caseId}`、`PATCH /offboarding-cases/{caseId}/checklist`、`POST /offboarding-cases/{caseId}/actions/submit`、`POST /offboarding-cases/{caseId}/actions/complete` | 创建、提交离职办理，审批通过后按版本更新交接清单，必需项完成后办结 |
+| 招聘 | `GET/POST /requisitions`、`GET /requisitions/{requisitionId}`、`POST /requisitions/{requisitionId}/actions/submit`、`GET/POST /candidates`、`GET /candidates/{candidateId}`、`GET/POST /applications`、`GET /applications/{applicationId}`、`POST /applications/{applicationId}/actions/advance`、`GET/POST /applications/{applicationId}/interviews`、`POST /interviews/{interviewId}/feedback`、`GET/POST /applications/{applicationId}/offers`、`POST /offers/{offerId}/actions/submit`、`POST /offers/{offerId}/actions/issue`、`POST /offers/{offerId}/actions/respond`、`GET/POST /candidates/{candidateId}/documents`、`GET/POST /employment-documents`、`GET /employment-documents:expiring`、`POST /employment-documents/{documentId}/actions/renew`、`GET/POST /resume-parses`、`POST /resume-parses/{parseId}/actions/review` | 招聘需求与发布、候选人（联系方式加密）、申请阶段流转、面试与评价、Offer 审批、发放与答复；候选人附件、员工档案附件（含到期提醒）与简历解析复核 |
 | 考勤 | `GET /attendance/records`、`POST /attendance/punches`、`GET /attendance/policies` | 打卡流水查询、本人打卡与适用规则查询 |
 | 假勤 | `GET /leave-accounts`、`GET /leave-applications`、`GET /leave-applications/{applicationId}`、`POST /leave-applications:preview`、`POST /leave-applications`、`POST /leave-applications/{applicationId}:withdraw`、`POST /leave-applications/{applicationId}:retry-workflow-start`、`GET /overtime-applications`、`GET /overtime-applications/{applicationId}`、`POST /overtime-applications`、`GET /business-trip-applications`、`GET /business-trip-applications/{applicationId}`、`POST /business-trip-applications`、`GET /attendance-adjustments`、`GET /attendance-adjustments/{adjustmentId}`、`POST /attendance-adjustments`、`GET /shifts`、`POST /shifts`、`GET /shift-schedules`、`POST /shift-schedules`、`GET /attendance/daily-results`、`POST /attendance/daily-results:calculate`、`GET /attendance/monthly-summaries`、`POST /attendance/monthly-summaries:calculate` | 余额、申请预览、提交、查询、撤回及授权的流程启动恢复；加班、出差与补卡申请的提交、查询与审批联动；班次定义、批量排班、日考勤结果与月度汇总 |
 | 薪酬 | `GET/POST /payroll/pay-structures`、`POST /payroll/pay-structures/{structureId}/actions/activate`、`GET/POST /payroll/compensation-records`、`GET/POST /payroll/periods`、`POST /payroll/periods/{periodId}/actions/run`、`GET /payroll/runs/{runId}`、`POST /payroll/runs/{runId}/actions/approve`、`GET /payroll/payslips`、`GET /payroll/payslips/{payslipId}`、`GET/POST /payroll/contribution-rules`、`POST /payroll/statutory-profiles`、`GET /payroll/statutory-profiles:effective`、`POST /payroll/contributions:calculate` | 薪酬结构与版本、有效期薪酬档案（金额密文）、核算批次与结果项、审批后发布工资单、本人工资单查询；地区法定缴费规则版本、员工法定缴费档案（密文）与当月法定缴费计算 |
@@ -156,13 +156,25 @@ flowchart LR
 | Workflow | `GET /workflows/instances/{id}`、`GET /workflows/instances/{id}/actions`、`GET /workflows/tasks`、`POST /workflows/tasks/{id}:act`、`GET /workflows/templates`、`GET/PUT /workflows/templates/{templateCode}`、`POST /workflows/instances/actions/retry-start` | 查询流程、审批动作历史并处理待办；查看与配置审批模板（保存即发布新版本）并重试流程启动 |
 | 知识库 | `GET/POST /knowledge/bases`、`GET /knowledge/documents`、`POST /knowledge/documents:upload`、`POST /knowledge/documents/{documentId}/actions/finalize`、`POST /knowledge/documents/{documentId}/actions/retry`、`GET /knowledge/documents/{documentId}`、`PUT /knowledge/documents/{documentId}/acl`、`POST /knowledge/search`、`GET /knowledge/citations/{citationId}`、`PUT /files/{fileObjectId}/content` | 知识库、上传与定稿、ACL、生效与权限内检索 |
 | AI | `GET/POST /ai/conversations`、`GET /ai/conversations/{conversationId}/messages`、`POST /ai/conversations/{conversationId}/runs`、`GET /ai/runs`、`GET /ai/runs/{runId}`、`GET /ai/runs/{runId}/events`、`POST /ai/runs/{runId}/actions/cancel`、`POST /ai/runs/{runId}/confirmations/{requestId}/actions/decide`、`GET/POST /ai/memory`、`PATCH/DELETE /ai/memory/{memoryId}`、`GET /ai/guardrails`、`GET /ai/tool-invocations`、`POST /ai/conversations/{conversationId}/feedback`、`GET/POST /ai/evaluations`、`POST /ai/evaluations:run` | 会话、异步 Run、可续传事件流、确认与用户偏好记忆；护栏事件与工具调用审计；回答反馈与评测记录 |
-| 分析 | `GET /analytics/catalog`、`POST /analytics/queries` | 固定指标目录及授权范围聚合；查询返回 `from`/`to`、每个指标的 `total`、`points`（维度键与标签）、`caliber` 口径说明 |
+| 分析 | `GET /analytics/catalog`、`POST /analytics/queries` | 固定指标目录及授权范围聚合；查询返回 `from`/`to`、每个指标的 `total`、`points`（维度键、标签、数值与单位）、`calculatedFrom` 数据来源和 `caliber` 口径说明。`payroll.cost` 按月返回已发布工资单应发总额；`payroll.cost_by_department` 按部门与币种返回授权聚合，不同币种不得合并为单一金额 |
 | 风险提醒 | `GET /risk/insights` | 主动风险提醒：离职率异常与考勤异常集中，每项附证据与不确定性说明 |
 
 
 除本人自助 API 外，含员工、候选人和薪酬资源的接口都执行对象级与字段级权限校验。列表接口不能通过任意员工 ID 参数绕过服务端数据范围。
 
+离职清单由案件创建时的快照初始化，包含必需的工作交接及可选的资产归还、账号停用。`PATCH /offboarding-cases/{caseId}/checklist` 请求体为 `{"code":"handover","done":true}`，必须携带 `If-Match`，仅审批通过的案件可更新；只有工作交接完成后才允许办结。
+
+**私有简历附件与自动提取（REC-004）。** `POST /candidates/{candidateId}/documents` 保留关联既有文件的 JSON 请求，同时接受以原始文件为请求体的 `application/pdf`、`application/vnd.openxmlformats-officedocument.wordprocessingml.document` 和 UTF-8 `text/plain`，最大 10 MiB（还受部署配置限制）。原件加密存储并绑定租户和候选人，不发布到知识库。随后向 `POST /resume-parses` 发送 `{"candidateDocumentId":"cdoc_…"}`，从该原件本地提取可核对字段；`parsedData` 和 `evidence` 是 JSON 字符串，后者提供字段、分段、行号及适用时的 PDF 页码。相同附件及解析器版本重试返回同一条记录。解析不调用外部模型、不猜测缺失字段、不更新候选人档案；招聘人员通过复核接口确认结果。扫描件须先转换为可搜索文本，旧附件和显式人工导入仍保留原有流程。
+
+薪酬档案查询和创建、法定缴费档案设置和查询、当月法定缴费计算，均按 `employmentId` 对应员工校验数据范围。查询和计算需要 `payroll.record.read`，创建或设置需要 `payroll.manage`。用工关系不存在、属于其他租户或超出当前员工数据范围时统一返回 `404 RESOURCE_NOT_FOUND`。
+
 **自定义动作路径的实现说明。** 表中 `{id}:action` 形式表示对资源执行受控动作。当前 Go 路由框架只支持路径段开头的参数，因此当动作跟在参数段之后时，实现统一使用 `/{id}/actions/{action}` 形式，例如 `POST /v1/tenants/{tenantId}/leave-applications/{applicationId}/actions/withdraw`、`POST /v1/tenants/{tenantId}/knowledge/documents/{documentId}/actions/finalize`、`POST /v1/tenants/{tenantId}/workflows/tasks/{taskId}/actions/act`、`POST /v1/tenants/{tenantId}/ai/runs/{runId}/actions/cancel`、`POST /v1/tenants/{tenantId}/ai/runs/{runId}/confirmations/{requestId}/actions/decide`、`POST /v1/tenants/{tenantId}/notifications/{notificationId}/actions/mark-read`。动作语义、请求体、幂等与版本校验要求与表中定义一致；路径段内为静态资源名的动作（例如 `/leave-applications:preview`）保持原形式。
+
+**敏感业务对象权限。** 评价列表、正文和面谈记录仅向评价对象和指定评价人开放。指定评价人负责提交评价和录入面谈；指定的主管评价人确认目标，评价对象确认最终结果。工资单自助只列出、读取本人已发布的工资单，未发布和非本人的单据不改变阅读状态。合同续签要求 `employee.contract.write`，并校验旧合同所属用工关系的数据范围；已被续签的合同不能再次续签。
+
+**知识库上传。** `POST /knowledge/documents:upload` 接收 `mimeType` 和 `byteSize`，返回短时会话，包含 `uploadUrl`、`requiredHeaders` 和 `expiresAt`。按响应 `PUT` 文件字节；API 文件服务使用 `X-Upload-Token`。上传成功后才调用 `/knowledge/documents/{documentId}/actions/finalize`，提交实际计算的十六进制 `contentSha256`、`mimeType` 和 `byteSize`。当前已验证 UTF-8 的 TXT、Markdown、CSV。
+
+**出站 Webhook。** 仅允许平台通过 `HR_WEBHOOK_ALLOWED_ORIGINS` 配置的公开 HTTPS 来源，并要求签名密钥。发送方不跟随跳转；消费进程按发布顺序和事件 ID 推进投递游标，暂时失败保留游标供后续重试。接收方验证 `X-Webhook-Signature`，并按 `X-Webhook-Id` 去重。
 
 员工档案以 `employeeId` 标识自然人，不能隐式选取“主用工关系”。个人级详情 `GET /employees/{employeeId}` 返回人员资料和有效用工关系列表；员工编号、法人主体、部门、岗位及入职日期等关系级字段只在请求带 `employmentId` 时返回，例如 `GET /employees/{employeeId}?employmentId={employmentId}`。`GET /employees` 的目录行以用工关系为单位，同一自然人可能对应多行，每行携带 `employeeId` 与 `employmentId`。员工有多个有效用工关系时，自助业务在提交前要求本人选择，用于审批的经理关系也从所选用工关系的有效主任职记录解析。`EmploymentSummary.isPrimary` 不属于数据库字段，响应不暴露该字段。日期字段使用 `YYYY-MM-DD`，`hiredOn` 对应 `employments.hired_on`，不转成时间戳。`genderCode` 是可选字段，只有字段授权通过时才返回。
 
@@ -188,11 +200,13 @@ AI API 的完整 MVP 路由如下。它们都相对于 `/v1/tenants/{tenantId}`�
 
 #### P0 身份与租户开通
 
-`POST /v1/tenant-registrations` 接收 `tenantName`、`ownerName`、`phone`、`password` 和 `verificationCode`。服务端先验证手机号验证码，再在单一事务中创建租户、首个法人主体、全局用户、租户成员关系、默认角色及订阅试用记录。创建失败时不得留下部分租户数据。响应包含 `tenantId`、`membershipId`、短期 `accessToken`、轮换用 `refreshToken` 及 `expiresAt`。
+企业注册页先调用 `POST /v1/session/phone-verifications`，请求体为 `{"phone":"13800001111","purpose":"tenant_registration"}`。`202` 表示已受理；受邀人个人开户使用 `user_registration` 用途。
+
+`POST /v1/tenant-registrations` 接收 `tenantName`、`ownerName`、`phone`、`password` 和 `verificationCode`。服务端先验证手机号验证码，再在单一事务中创建租户、首个法人主体、全局用户、租户成员关系、默认角色及订阅试用记录。创建失败时不得留下部分租户数据。`201` 响应中 `user`、`memberships`、`activeMembership`、`permissions` 与 `accessToken`、`refreshToken`、`expiresAt` 同级，没有 `session` 包装；`tenantId`、`membershipId` 从 `activeMembership` 读取。手机号重复时用原账号登录，不重复开户。
 
 `POST /v1/session/login` 接收 `{"phone":"...","password":"..."}`，返回同一会话令牌结构和可切换成员摘要。`POST /v1/session/refresh` 使用轮换的 refresh token 更新令牌，旧 refresh token 立即失效。`POST /v1/session/logout` 撤销当前 refresh token，重复调用成功返回。访问令牌不写入普通日志或审计详情。
 
-`GET /v1/session` 返回 `user`、`activeMembership`、当前用户可切换的 `memberships` 和活动成员的权限摘要。每个成员项包含 `tenantId`、`membershipId`、显示名称和状态。权限摘要包含功能码、模块开关及 `policyVersion`，只供界面门控和缓存失效使用。平台身份仅返回平台身份和平台能力，不合并租户成员权限。
+`GET /v1/session` 返回 `user`、`activeMembership`、当前用户可切换的 `memberships` 和活动成员的权限摘要。每个成员项包含 `tenantId`、`membershipId`、显示名称和状态。租户权限摘要使用 `permissions.codes` 和 `permissions.policyVersion`，只供界面门控和缓存失效使用；无活动成员时可不返回权限摘要。平台身份仅返回平台身份和平台能力，不合并租户成员权限。
 
 #### P0 权限、租户设置与审计
 
@@ -356,6 +370,8 @@ Run 状态为 `queued`、`running`、`awaiting_confirmation`、`awaiting_approva
 
 `decision` 为 `confirmed` 或 `rejected`。令牌只在创建确认请求的响应中返回，数据库只存其哈希。服务端确认当前成员可作出该确认，再校验动作哈希、参数、资源版本、成员状态和有效期。用户拒绝或 Workflow 审批未通过时，Run 以 `rejected` 结束并返回业务结果，不使用 `failed` 表示拒绝。
 
+`pendingConfirmation.toolCode` 标识原注册工具。确认接口按原工具派发，重新校验当前权限和工具绑定；提交 `expectedActionHash` 时还会检查客户端显示的动作是否与持久化动作一致。请假和补卡确认都只授权提交申请，业务审批仍由 Workflow 负责。
+
 独立 Workflow 审批通过 Workflow API 完成。审批结果以内部事件返回 Runtime，不允许此确认接口代替审批人执行 Workflow 决策。
 
 #### Run SSE 事件流
@@ -387,6 +403,14 @@ data: {"requestId":"apr_01...","confirmationToken":"one-time-secret","actionHash
 内嵌开发配置没有对象存储，上传地址指回 API 自身的 `PUT /files/{fileObjectId}/content`：上传会话在 `requiredHeaders` 中返回短时 `X-Upload-Token`，服务端校验令牌、大小与内容哈希后才落盘，`finalize` 再次校验哈希、MIME 与大小一致。P0 在 `finalize` 请求内同步完成文本切分、加密与索引（返回 `202` 与 `processingStatus=indexed`），解析失败返回明确错误码；接入隔离解析 Worker 后改为异步索引。
 
 `POST /knowledge/search` 接收 `query`、可选 `knowledgeBaseIds` 和 `topK`。租户、成员 ACL、文档状态、生效期和分类过滤由服务端强制追加。返回内容含 `citationId`、文档标题、版本、页码及有限的引用片段。打开引用需调用 `GET /knowledge/citations/{citationId}`，服务端再次授权。
+
+#### Offer 审批与发放
+
+- `GET /applications/{applicationId}/offers` 需要 `recruitment.candidate.read`，返回 `{ "items": [...] }`，最多 50 条并按创建时间、ID 倒序排列。申请存在但没有 Offer 时返回空数组；申请不存在或不属于当前租户时返回 `404`。列表包含当前 Offer 状态、可用动作和已关联的流程标识，不包含薪资或附件引用。
+- `POST /offers/{offerId}/actions/submit` 不需要请求体，需要 `recruitment.candidate.write`。首次提交返回 `200`，响应包括 `status: pending_approval`、`workflowInstanceId`；重复提交返回同一 Offer 的当前状态和流程引用，不生成新的审批实例。Offer 必须关联仍处于 Offer 阶段的活动申请。
+- 根据租户的 `offer` 模板分派审批。默认审批人必须是非提交者的有效租户成员，且具备 `recruitment.requisition.write` 和 `workflow.task.act`。没有合格成员时流程进入 `blocked`；修复配置后用现有流程恢复操作重试同一实例。受派成员通过 Workflow 待办执行批准或驳回，驳回必须填写理由。
+- Recruitment 核验并消费已提交的 Workflow 结果，将 Offer 从 `pending_approval` 变为 `approved`、`rejected` 或 `cancelled`。审批通过后、结果同步前仍不能发放。`POST /offers/{offerId}/actions/issue` 只允许首次发放 `approved` Offer；不符合状态返回 `409`。`allowedActions` 分别为草稿 `submit`、审批通过 `issue`、已发放 `respond`，其余状态无动作。
+- `POST /offers/{offerId}/actions/respond` 仅登记已发放 Offer 的答复；重复登记同一答复返回当前状态。接受时申请和接受事件同时提交，并异步创建入职草稿。申请不能通过通用阶段推进直接进入 `hired`。升级前已发放的 Offer 仍可登记答复。
 
 ### 3.5 REST 版本和兼容性
 
@@ -679,6 +703,7 @@ NATS subject 使用低基数名称，例如 `hr.v1.attendance.leave_application.
 | `com.aihr.workflow.task.completed.v1` | Workflow | `workflowTaskCompletedV1` | Workflow | Notification、AI Runtime 与任务界面投影 | Task ID、Instance ID、动作代码及当前 Instance 状态；业务域只消费 Instance 终态事件 |
 | `com.aihr.employee.employment.started.v1` | Employee | `employmentStartedV1` | Employee | Payroll、Attendance、Notification | Employee ID、Employment ID、生效日 |
 | `com.aihr.employee.employment.ended.v1` | Employee | `employmentEndedV1` | Employee | Payroll、Attendance、IAM | Employee ID、Employment ID、离职生效日 |
+| `com.aihr.recruitment.offer.accepted.v1` | Recruitment | `offerAcceptedV1` | Recruitment | Recruitment | 已接受的 Offer ID、登记成员引用；消费方请求 Employee 创建入职草稿 |
 | `com.aihr.ai.run.awaiting_confirmation.v1` | AI Runtime | `aiRunAwaitingConfirmationV1` | AI Runtime | Notification、AI UI gateway | Run ID、请求 ID、过期时间 |
 | `com.aihr.ai.run.completed.v1` | AI Runtime | `aiRunCompletedV1` | AI Runtime | AI UI gateway、Usage | Run ID、结果消息 ID、最终状态 |
 | `com.aihr.ai.run.rejected.v1` | AI Runtime | `aiRunRejectedV1` | AI Runtime | AI UI gateway、Usage | Run ID、拒绝类型、结果消息 ID |

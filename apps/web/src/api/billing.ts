@@ -9,6 +9,7 @@ export interface BillingPlan {
   monthlyPriceCents: number
   currency: string
   seatQuota?: number
+  aiRunsPerMonth?: number
   aiTokenQuota?: number
   status: string
 }
@@ -20,11 +21,12 @@ export interface TenantSubscription {
   planId: string
   planCode?: string
   planName?: string
+  seatQuota?: number
+  aiRunsPerMonth?: number
+  aiTokenQuota?: number
   status: string
   startsOn: string
   endsOn?: string
-  seatCount?: number
-  aiTokenQuota?: number
   renewalMode: string
   version: number
   allowedActions: string[]
@@ -44,6 +46,7 @@ export function createBillingPlan(body: {
   monthlyPriceCents?: number
   currency?: string
   seatQuota?: number
+  aiRunsPerMonth?: number
   aiTokenQuota?: number
 }): Promise<BillingPlan> {
   return apiPost<BillingPlan>('/v1/platform/plans', body)
@@ -52,7 +55,7 @@ export function createBillingPlan(body: {
 /** 平台:维护套餐 */
 export function updateBillingPlan(
   planId: string,
-  body: { name?: string; description?: string; monthlyPriceCents?: number; seatQuota?: number; aiTokenQuota?: number; status?: string },
+  body: { name?: string; description?: string; monthlyPriceCents?: number; seatQuota?: number; aiRunsPerMonth?: number; aiTokenQuota?: number; status?: string },
 ): Promise<BillingPlan> {
   return apiPatch<BillingPlan>('/v1/platform/plans/' + encodeURIComponent(planId), body)
 }
@@ -75,7 +78,7 @@ export function renewTenantSubscription(tenantId: string, months: number): Promi
 /** 平台:设置租户订阅 */
 export function assignTenantSubscription(
   tenantId: string,
-  body: { planId: string; startsOn?: string; endsOn?: string; seatCount?: number; aiTokenQuota?: number; renewalMode?: string },
+  body: { planId: string; startsOn?: string; endsOn?: string; renewalMode?: string },
 ): Promise<TenantSubscription> {
   return apiPut<TenantSubscription>('/v1/platform/tenants/' + encodeURIComponent(tenantId) + '/subscription', body)
 }

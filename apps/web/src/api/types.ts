@@ -98,7 +98,7 @@ export interface Department {
   name: string
   code: string
   managerName: string | null
-  headcount: number
+  headcount: number | null
   status: RecordStatus
   path: string
   version: number
@@ -266,7 +266,7 @@ export interface LeavePreviewRequest {
   leaveTypeCode: string
   startAt: string
   endAt: string
-  reason: string
+  reason?: string
   employmentId?: string
 }
 
@@ -401,6 +401,7 @@ export interface KnowledgeDocument {
   version: number
   status: DocumentStatus
   indexStatus: IndexStatus
+  visibility?: 'tenant' | 'restricted'
   aclSummary: string
   effectiveFrom: string
   effectiveTo: string | null
@@ -414,10 +415,9 @@ export interface KnowledgeDocument {
 export interface UploadDocumentRequest {
   knowledgeBaseId: string
   title: string
-  fileName: string
-  fileSize: number
+  byteSize: number
   mimeType: string
-  visibility: 'all_members' | 'department' | 'roles'
+  visibility: 'tenant' | 'restricted'
   effectiveFrom: string
 }
 
@@ -665,11 +665,11 @@ export type PlatformTenantStatus = 'active' | 'trial' | 'suspended'
 export interface PlatformTenant {
   tenantId: string
   name: string
-  plan: string
-  status: PlatformTenantStatus
+  plan: string | null
+  status: string
   createdAt: string
   memberCount: number
-  employeeCount: number
+  employeeCount: number | null
   trialEndsOn: string | null
 }
 
@@ -677,15 +677,15 @@ export interface PlatformUsageMetric {
   metric: string
   label: string
   used: number
-  limit: number
+  limit: number | null
   unit: string
 }
 
 export interface PlatformUsage {
   tenantId: string
-  tenantName: string
-  period: string
-  capturedAt: string
+  tenantName: string | null
+  period: string | null
+  capturedAt: string | null
   metrics: PlatformUsageMetric[]
   series: { label: string; value: number }[]
 }
@@ -932,6 +932,7 @@ export interface JobOffer {
   offerId: string
   offerNo: string
   applicationId: string
+  workflowInstanceId?: string
   status: string
   compensation?: string
   currency: string

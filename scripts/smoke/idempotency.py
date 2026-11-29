@@ -68,6 +68,7 @@ with ThreadPoolExecutor(max_workers=5) as pool:
 ids = {body.get('requisitionId') for status, body in results if status in (200, 201) and body}
 statuses = [r[0] for r in results]
 expect('并发相同幂等键只产生一个需求', len(ids) == 1, f'ids={ids} statuses={statuses}')
+expect('并发重复请求不返回服务端错误', all(status in (200, 201, 409) for status in statuses), f'statuses={statuses}')
 
 # 顺序重试同样应重放
 status, replay = call('POST', base + '/requisitions', {

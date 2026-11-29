@@ -19,7 +19,7 @@ const error = ref<ApiError | null>(null)
 const dialogVisible = ref(false)
 const editing = ref<Department | null>(null)
 const saving = ref(false)
-const form = reactive({ name: '', code: '', parentId: null as string | null, managerName: '' })
+const form = reactive({ name: '', code: '', parentId: null as string | null })
 
 const tenantId = computed(() => {
   const value = route.params.tenantId
@@ -41,7 +41,6 @@ function buildTree(items: Department[]): DepartmentNode[] {
 }
 
 const tree = computed(() => buildTree(departments.value))
-const peopleInDepartment = computed(() => selected.value?.headcount ?? 0)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -61,7 +60,7 @@ async function load(): Promise<void> {
 
 function openCreate(): void {
   editing.value = null
-  Object.assign(form, { name: '', code: '', parentId: selectedId.value, managerName: '' })
+  Object.assign(form, { name: '', code: '', parentId: selectedId.value })
   dialogVisible.value = true
 }
 
@@ -72,7 +71,6 @@ function openEdit(): void {
     name: selected.value.name,
     code: selected.value.code,
     parentId: selected.value.parentId,
-    managerName: selected.value.managerName ?? '',
   })
   dialogVisible.value = true
 }
@@ -88,7 +86,7 @@ async function save(): Promise<void> {
       const updated = await orgApi.updateDepartment(
         tenantId.value,
         editing.value.departmentId,
-        { name: form.name, managerName: form.managerName || null },
+        { name: form.name },
         editing.value.version,
       )
       departments.value = departments.value.map((item) =>
@@ -100,7 +98,6 @@ async function save(): Promise<void> {
         name: form.name,
         code: form.code,
         parentId: form.parentId,
-        managerName: form.managerName || null,
       })
       departments.value = [...departments.value, created]
       selectedId.value = created.departmentId
@@ -130,7 +127,7 @@ async function toggleStatus(): Promise<void> {
   try {
     await ElMessageBox.confirm(
       actionText +
-        '「' + selected.value.name + '」将影响 ' + selected.value.headcount + ' 名成员的部门归属展示与审批范围，请确认影响范围后再操作。',
+        '「' + selected.value.name + '」将影响部门成员的归属展示与审批范围，请确认后再操作。',
       actionText + '部门？',
       { confirmButtonText: '确认' + actionText, cancelButtonText: '取消', type: 'warning' },
     )
@@ -184,7 +181,7 @@ onMounted(load)
           <template #default="{ data }">
             <span class="tree-node">
               <span>{{ data.name }}</span>
-              <span class="muted small">{{ data.headcount }} 人</span>
+              <span v-if="data.headcount != null" class="muted small">{{ data.headcount }} 人</span>
             </span>
           </template>
         </el-tree>
@@ -204,8 +201,8 @@ onMounted(load)
           <dl class="detail-grid">
             <div><dt>部门编码</dt><dd>{{ selected.code }}</dd></div>
             <div><dt>上级部门</dt><dd>{{ departments.find((item) => item.departmentId === selected?.parentId)?.name ?? '—' }}</dd></div>
-            <div><dt>负责人</dt><dd>{{ selected.managerName ?? '未设置' }}</dd></div>
-            <div><dt>在岗人数</dt><dd>{{ peopleInDepartment }} 人</dd></div>
+            <div><dt>负责人</dt><dd>{{ selected.managerName ?? '—' }}</dd></div>
+            <div><dt>在岗人数</dt><dd>{{ selected.headcount == null ? '—' : selected.headcount + ' 人' }}</dd></div>
             <div><dt>状态</dt><dd>{{ selected.status === 'active' ? '启用中' : '已停用' }}</dd></div>
             <div><dt>路径</dt><dd>{{ selected.path }}</dd></div>
           </dl>
@@ -225,11 +222,10 @@ onMounted(load)
         <el-form-item label="部门名称"><el-input v-model="form.name" maxlength="30" /></el-form-item>
         <el-form-item label="部门编码"><el-input v-model="form.code" :disabled="Boolean(editing)" maxlength="20" /></el-form-item>
         <el-form-item label="上级部门">
-          <el-select v-model="form.parentId" clearable placeholder="不选则为顶级部门" style="width: 100%">
+          <el-select v-model="form.parentId" :disabled="Boolean(editing)" clearable placeholder="不选则为顶级部门" style="width: 100%">
             <el-option v-for="item in departments" :key="item.departmentId" :label="item.name" :value="item.departmentId" />
           </el-select>
         </el-form-item>
-        <el-form-item label="负责人"><el-input v-model="form.managerName" maxlength="20" /></el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>

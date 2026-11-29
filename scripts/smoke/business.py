@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """业务链路深度验证：招聘→入职、绩效评价、薪酬核算审批。
 
-Prerequisites: running gateway; source .env first.
+Prerequisites: running gateway with development mail logging; source .env first.
+Set HR_SMOKE_LOG to the gateway log path (default: /tmp/api.log).
 """
 import json, os, sys, time, urllib.request, urllib.error
+from pathlib import Path
 
 BASE = os.environ.get('HR_SMOKE_BASE_URL', 'http://127.0.0.1:18080')
 DEV_CODE = os.environ.get('HR_DEV_VERIFICATION_CODE', '')
@@ -32,6 +34,38 @@ def call(method, path, body=None, token=None, headers=None):
         except Exception:
             payload = {'raw': raw[:200].decode(errors='replace')}
         return err.code, payload
+
+def wait_for(check, message, timeout=15):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        value = check()
+        if value is not None:
+            return value
+        time.sleep(0.25)
+    raise SystemExit(message)
+
+
+def mail_value(email, message, field):
+    log_path = Path(os.environ.get('HR_SMOKE_LOG', '/tmp/api.log'))
+
+    def read_value():
+        try:
+            lines = log_path.read_text(errors='replace').splitlines()
+        except FileNotFoundError:
+            return None
+        for line in reversed(lines):
+            if email not in line or message not in line:
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if record.get('email') == email and record.get(field):
+                return record[field]
+        return None
+
+    return wait_for(read_value, f'Missing {message} in HR_SMOKE_LOG ({log_path})')
+
 
 failures = 0
 def expect(name, condition, detail=''):
@@ -100,12 +134,66 @@ status, offer = call('POST', base + '/applications/' + application_id + '/offers
     'compensation': '25000', 'currency': 'CNY', 'expiresAt': '2027-12-31',
 }, token=token)
 expect('创建 Offer', status == 201, f'{status} {offer}')
-status, issued = call('POST', base + '/offers/' + offer['offerId'] + '/actions/issue', {}, token=token)
+offer_actions = base + '/offers/' + offer['offerId'] + '/actions/'
+status, _ = call('POST', offer_actions + 'issue', {}, token=token)
+expect('未审批不能发放 Offer', status == 409, status)
+
+# Provision an independent HR approver through the development mailbox.
+status, roles = call('GET', base + '/roles', token=token)
+approver_role = next(role for role in roles['items'] if role['code'] == 'hr_admin')
+approver_email = f'offer-approver-{time.time_ns()}@example.com'
+status, invitation = call('POST', base + '/invitations', {
+    'email': approver_email, 'roleId': approver_role['id'],
+}, token=token)
+expect('邀请独立审批人', status == 201, f'{status} {invitation}')
+invitation_token = mail_value(approver_email, 'development invitation delivered', 'token')
+approver_phone = '133' + phone[3:]
+call('POST', '/v1/session/phone-verifications', {'phone': approver_phone, 'purpose': 'user_registration'})
+status, _ = call('POST', '/v1/user-registrations', {
+    'displayName': 'Offer 审批人', 'phone': approver_phone,
+    'password': 'Biz-pass-2026', 'verificationCode': DEV_CODE,
+})
+expect('注册审批人', status == 201, status)
+status, approver_login = call('POST', '/v1/session/login', {'phone': approver_phone, 'password': 'Biz-pass-2026'})
+approver_login_token = approver_login['accessToken']
+status, _ = call('POST', '/v1/session/email-verifications', {'email': approver_email}, token=approver_login_token)
+expect('请求审批人邮箱验证码', status == 202, status)
+mail_code = mail_value(approver_email, 'development verification code delivered', 'code')
+status, _ = call('POST', '/v1/session/email-verifications:confirm', {'email': approver_email, 'code': mail_code}, token=approver_login_token)
+expect('确认审批人邮箱', status in (200, 204), status)
+status, approver = call('POST', '/v1/invitations/' + invitation['invitationId'] + '/actions/accept', {
+    'tenantId': login['activeMembership']['tenantId'], 'token': invitation_token,
+}, token=approver_login_token)
+expect('审批人加入租户', status == 200, status)
+approver_token = approver['accessToken']
+
+status, pending = call('POST', offer_actions + 'submit', {}, token=token)
+expect('提交 Offer 审批', status == 200 and pending.get('status') == 'pending_approval', f'{status} {pending}')
+status, tasks = call('GET', base + '/workflows/tasks', token=approver_token)
+task = next(task for task in tasks['items'] if task['instanceId'] == pending['workflowInstanceId'])
+status, decision = call('POST', base + '/workflows/tasks/' + task['taskId'] + '/actions/act', {
+    'actionCode': 'approve',
+}, token=approver_token)
+expect('独立审批人批准 Offer', status == 200 and decision.get('status') == 'approved', f'{status} {decision}')
+
+
+def issue_approved_offer():
+    status, result = call('POST', offer_actions + 'issue', {}, token=token)
+    return None if status == 409 else (status, result)
+
+
+status, issued = wait_for(issue_approved_offer, 'Offer approval was not applied')
 expect('发放 Offer', status == 200, f'{status} {issued}')
-status, accepted = call('POST', base + '/offers/' + offer['offerId'] + '/actions/respond', {'accepted': True}, token=token)
+status, accepted = call('POST', offer_actions + 'respond', {'accepted': True}, token=token)
 expect('候选人接受 Offer', status == 200 and accepted.get('status') == 'accepted', f'{status} {accepted}')
-status, cases = call('GET', base + '/onboarding-cases', token=token)
-expect('生成入职单据', status == 200 and len(cases['items']) >= 1, f'{status} {cases}')
+
+
+def onboarding_created():
+    status, cases = call('GET', base + '/onboarding-cases', token=token)
+    return cases['items'] if status == 200 and cases['items'] else None
+
+
+expect('生成入职单据', bool(wait_for(onboarding_created, 'Offer onboarding was not delivered')))
 
 # ---------- 薪酬：结构 → 档案 → 核算 → 审批 ----------
 status, structure = call('POST', base + '/payroll/pay-structures', {

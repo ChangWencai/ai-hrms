@@ -348,3 +348,47 @@ func TestConfigureWorkflowTemplateRejectsInvalidNodes(t *testing.T) {
 		t.Fatalf("empty nodes error = %v", err)
 	}
 }
+
+func TestWorkflowMissingTemplateResumesSameInstance(t *testing.T) {
+	env := newWorkflowEnv(t)
+	ctx := context.Background()
+	const subjectID = 1010
+	// An unpublished version represents a definition with no usable template.
+	versionQuery := env.store.db.Model(&Version{}).Where("tenant_id = ? AND id = ?", 7, env.version)
+	if err := versionQuery.Update("published_at", nil).Error; err != nil {
+		t.Fatal(err)
+	}
+	blocked, created := env.start(t, subjectID)
+	if !created || blocked.Status != InstanceBlocked || blocked.WorkflowVersionID != nil {
+		t.Fatalf("missing template instance = %+v, created = %v", blocked, created)
+	}
+	if _, err := env.service.RetryStart(ctx, 7, SubjectLeaveApplication, subjectID); !apperr.Is(err, "WORKFLOW_TEMPLATE_MISSING") {
+		t.Fatalf("retry with missing template error = %v", err)
+	}
+	if err := versionQuery.Update("published_at", time.Now().UTC()).Error; err != nil {
+		t.Fatal(err)
+	}
+	env.resolver.assignees = nil
+	if _, err := env.service.RetryStart(ctx, 7, SubjectLeaveApplication, subjectID); !apperr.Is(err, "INVALID_STATE_TRANSITION") {
+		t.Fatalf("retry without assignees error = %v", err)
+	}
+	env.resolver.assignees = map[string]uint64{"manager": 101, "hr": 202}
+	retried, err := env.service.RetryStart(ctx, 7, SubjectLeaveApplication, subjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if retried.ID != blocked.ID || retried.Version != blocked.Version+1 || retried.Status != InstanceRunning ||
+		retried.WorkflowVersionID == nil || *retried.WorkflowVersionID != env.version {
+		t.Fatalf("retried instance = %+v; blocked instance = %+v", retried, blocked)
+	}
+	tasks, err := env.store.PendingTasksForInstance(ctx, 7, blocked.ID)
+	if err != nil || len(tasks) != 1 || tasks[0].NodeCode != "manager" {
+		t.Fatalf("retry tasks = %+v, error = %v", tasks, err)
+	}
+	var actions []Action
+	if err := env.store.db.Where("tenant_id = ? AND workflow_instance_id = ?", 7, blocked.ID).
+		Order("id").Find(&actions).Error; err != nil || len(actions) != 2 ||
+		actions[0].ActionCode != ActionBlocked || actions[1].ActionCode != ActionStart {
+		t.Fatalf("instance actions = %+v, error = %v", actions, err)
+	}
+}
