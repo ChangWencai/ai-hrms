@@ -46,17 +46,19 @@ async function logout(): Promise<void> {
           {{ link.label }}
         </router-link>
       </nav>
-      <el-dropdown v-if="memberships.length" :disabled="switching" @command="enterTenant">
-        <el-button text>进入企业</el-button>
-        <template #dropdown>
-          <el-dropdown-menu>
-            <el-dropdown-item v-for="member in memberships" :key="member.membershipId" :command="member.tenantId">
-              {{ member.tenantName }}
-            </el-dropdown-item>
-          </el-dropdown-menu>
-        </template>
-      </el-dropdown>
-      <el-button text @click="logout">退出</el-button>
+      <div class="platform-actions">
+        <el-dropdown v-if="memberships.length" :disabled="switching" @command="enterTenant">
+          <el-button text>进入企业</el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="member in memberships" :key="member.membershipId" :command="member.tenantId">
+                {{ member.tenantName }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button text @click="logout">退出</el-button>
+      </div>
     </header>
     <main class="platform-main">
       <p class="muted small platform-note">
@@ -69,20 +71,25 @@ async function logout(): Promise<void> {
 
 <style scoped>
 .platform-shell {
+  --platform-header: #101828;
+  --platform-header-hover: #1d2939;
+  --platform-header-muted: #d0d5dd;
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
+  background: var(--ui-bg);
 }
 
 .platform-header {
   display: flex;
   align-items: center;
   gap: 16px;
-  padding: 12px 20px;
-  background: #0f172a;
-  color: #e2e8f0;
+  min-height: 64px;
+  padding: 10px 20px;
+  background: var(--platform-header);
+  color: #f2f4f7;
   flex-wrap: wrap;
+  box-shadow: 0 1px 2px rgb(16 24 40 / 12%);
 }
 
 .brand {
@@ -92,27 +99,62 @@ async function logout(): Promise<void> {
 }
 
 .badge {
-  background: #334155;
+  color: #dbeafe;
+  background: rgb(37 99 235 / 22%);
+  border: 1px solid rgb(147 197 253 / 24%);
   border-radius: 6px;
-  padding: 2px 8px;
+  padding: 3px 8px;
   font-size: 12px;
+  font-weight: 600;
 }
 
 .links {
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
 }
 
+.platform-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
 .link {
-  color: #cbd5e1;
-  padding: 4px 10px;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 12px;
+  color: var(--platform-header-muted);
+  border: 1px solid transparent;
   border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.link:hover {
+  color: #ffffff;
+  background: var(--platform-header-hover);
 }
 
 .link.active {
-  background: #1e293b;
-  color: #fff;
+  color: #ffffff;
+  background: rgb(37 99 235 / 20%);
+  border-color: rgb(147 197 253 / 25%);
+}
+
+.platform-header :deep(.el-button) {
+  min-height: 40px;
+  color: #e4e7ec;
+  border-radius: 8px;
+}
+
+.platform-header :deep(.el-button:hover),
+.platform-header :deep(.el-button:focus-visible) {
+  color: #ffffff;
+  background: var(--platform-header-hover);
 }
 
 .platform-main {
@@ -125,5 +167,40 @@ async function logout(): Promise<void> {
 
 .platform-note {
   margin-bottom: 12px;
+}
+
+@media (max-width: 640px) {
+  .platform-header {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .brand {
+    flex: 1 1 100%;
+  }
+
+  .links {
+    order: 1;
+    flex: 1 1 auto;
+    margin-left: 0;
+  }
+
+  .platform-actions {
+    order: 2;
+    justify-content: flex-end;
+  }
+
+  .link {
+    min-height: 44px;
+    padding-inline: 10px;
+  }
+
+  .platform-header :deep(.el-button) {
+    min-height: 44px;
+  }
+
+  .platform-main {
+    padding: 12px;
+  }
 }
 </style>

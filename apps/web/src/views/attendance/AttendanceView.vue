@@ -3,21 +3,38 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as attendanceApi from '@/api/attendance'
+import { useEmploymentDirectory } from '@/composables/useEmploymentDirectory'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
+import { formatDate, formatDateTime, localDateString } from '@/utils/format'
+import { attendanceRequestStatusMeta, ATTENDANCE_STATUS_META, metaOf } from '@/utils/status'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
+const {
+  canReadDirectory,
+  employments,
+  loading: employeeLoading,
+  unavailable: employeeLookupUnavailable,
+  load: loadEmployments,
+} = useEmploymentDirectory(tenantId)
+const employmentLabels = computed(() => Object.fromEntries(
+  employments.value.map((item) => [item.employmentId, item.label]),
+))
 
 const activeTab = ref<'results' | 'requests' | 'adjustments' | 'schedules'>('results')
 const loading = ref(false)
 const saving = ref(false)
 const localError = ref<ApiError | null>(null)
 
-const month = ref(new Date().toISOString().slice(0, 7))
+const currentMonth = new Date()
+const month = ref(
+  `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}`,
+)
 const dailyResults = ref<attendanceApi.AttendanceDailyResult[]>([])
 const monthlySummaries = ref<attendanceApi.AttendanceMonthlySummary[]>([])
 const overtime = ref<attendanceApi.OvertimeApplication[]>([])
@@ -29,7 +46,8 @@ const schedules = ref<attendanceApi.ShiftSchedule[]>([])
 const shiftDialog = ref(false)
 const shiftForm = ref({ code: '', name: '', startLocalTime: '09:00', endLocalTime: '18:00', breakMinutes: 60 })
 const scheduleDialog = ref(false)
-const scheduleForm = ref({ shiftId: '', employmentIds: '', fromDate: '', toDate: '' })
+const scheduleForm = ref({ shiftId: '', employmentIds: [] as string[], fromDate: '', toDate: '' })
+const employmentIdsText = ref('')
 
 const monthRange = computed(() => {
   const [year, monthNumber] = month.value.split('-').map(Number)
@@ -103,11 +121,16 @@ async function recalculateMonthly(): Promise<void> {
 }
 
 async function createShift(): Promise<void> {
+  if (saving.value) return
+  if (!shiftForm.value.code.trim() || !shiftForm.value.name.trim()) {
+    ElMessage.warning('请填写班次代码和名称')
+    return
+  }
   saving.value = true
   try {
     await attendanceApi.createShift(tenantId.value, {
-      code: shiftForm.value.code,
-      name: shiftForm.value.name,
+      code: shiftForm.value.code.trim(),
+      name: shiftForm.value.name.trim(),
       startLocalTime: shiftForm.value.startLocalTime,
       endLocalTime: shiftForm.value.endLocalTime,
       breakMinutes: Number(shiftForm.value.breakMinutes) || 0,
@@ -122,13 +145,44 @@ async function createShift(): Promise<void> {
   }
 }
 
+function startBatchAssign(): void {
+  const from = new Date()
+  const to = new Date()
+  to.setDate(to.getDate() + 6)
+  scheduleForm.value = {
+    shiftId: shifts.value.find((shift) => shift.status === 'active')?.shiftId ?? '',
+    employmentIds: [],
+    fromDate: localDateString(from),
+    toDate: localDateString(to),
+  }
+  employmentIdsText.value = ''
+  scheduleDialog.value = true
+  if (canReadDirectory.value) void loadEmployments()
+}
+
 async function assignSchedules(): Promise<void> {
+  if (saving.value) return
+  const employmentIds = canReadDirectory.value && !employeeLookupUnavailable.value
+    ? scheduleForm.value.employmentIds
+    : employmentIdsText.value.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean)
+  if (!scheduleForm.value.shiftId) {
+    ElMessage.warning('请选择班次')
+    return
+  }
+  if (!employmentIds.length) {
+    ElMessage.warning('请选择至少一名员工')
+    return
+  }
+  if (!scheduleForm.value.fromDate || !scheduleForm.value.toDate) {
+    ElMessage.warning('请选择排班起止日期')
+    return
+  }
+  if (scheduleForm.value.toDate < scheduleForm.value.fromDate) {
+    ElMessage.warning('结束日期不能早于开始日期')
+    return
+  }
   saving.value = true
   try {
-    const employmentIds = scheduleForm.value.employmentIds
-      .split(/[\s,]+/)
-      .map((item) => item.trim())
-      .filter(Boolean)
     await attendanceApi.assignSchedules(tenantId.value, {
       shiftId: scheduleForm.value.shiftId,
       employmentIds,
@@ -150,14 +204,15 @@ function minutesToHours(minutes: number): string {
   return (minutes / 60).toFixed(1)
 }
 
-function statusTagType(status: string): 'success' | 'warning' | 'danger' | 'info' {
-  if (status === 'normal' || status === 'approved' || status === 'scheduled') return 'success'
-  if (status === 'late' || status === 'early_leave' || status === 'pending' || status === 'submitted') return 'warning'
-  if (status === 'absent' || status === 'rejected') return 'danger'
-  return 'info'
+function viewSchedules(): void {
+  activeTab.value = 'schedules'
+  void load()
 }
 
-onMounted(load)
+onMounted(() => {
+  void load()
+  if (canReadDirectory.value) void loadEmployments()
+})
 </script>
 
 <template>
@@ -175,45 +230,60 @@ onMounted(load)
 
           <ErrorNotice v-if="localError" :error="localError" @retry="load" />
 
-          <el-table v-loading="loading" :data="monthlySummaries" empty-text="本月暂无汇总">
-            <el-table-column prop="employmentId" label="员工" min-width="160" />
-            <el-table-column label="出勤(小时)" width="120">
-              <template #default="{ row }">{{ minutesToHours(row.workedMinutes) }}</template>
-            </el-table-column>
-            <el-table-column label="加班(小时)" width="120">
-              <template #default="{ row }">{{ minutesToHours(row.overtimeMinutes) }}</template>
-            </el-table-column>
-            <el-table-column label="请假(小时)" width="120">
-              <template #default="{ row }">{{ minutesToHours(row.leaveMinutes) }}</template>
-            </el-table-column>
-            <el-table-column prop="exceptionDays" label="异常天数" width="110" />
-            <el-table-column label="状态" width="100">
-              <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)">{{ row.status }}</el-tag>
-              </template>
-            </el-table-column>
-          </el-table>
+          <template v-if="loading || monthlySummaries.length > 0 || dailyResults.length > 0">
+            <el-table v-loading="loading" :data="monthlySummaries" empty-text="本月暂无汇总">
+              <el-table-column label="员工" min-width="180">
+                <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+              </el-table-column>
+              <el-table-column label="出勤(小时)" width="120">
+                <template #default="{ row }">{{ minutesToHours(row.workedMinutes) }}</template>
+              </el-table-column>
+              <el-table-column label="加班(小时)" width="120">
+                <template #default="{ row }">{{ minutesToHours(row.overtimeMinutes) }}</template>
+              </el-table-column>
+              <el-table-column label="请假(小时)" width="120">
+                <template #default="{ row }">{{ minutesToHours(row.leaveMinutes) }}</template>
+              </el-table-column>
+              <el-table-column prop="exceptionDays" label="异常天数" width="110" />
+              <el-table-column label="状态" width="100">
+                <template #default="{ row }">
+                  <StatusTag :meta="metaOf(ATTENDANCE_STATUS_META, row.status)" size="small" />
+                </template>
+              </el-table-column>
+            </el-table>
 
-          <el-divider content-position="left">日结果</el-divider>
-          <el-table v-loading="loading" :data="dailyResults" empty-text="本月暂无日结果">
-            <el-table-column prop="employmentId" label="员工" min-width="160" />
-            <el-table-column prop="workDate" label="日期" width="120" />
-            <el-table-column label="应出勤" width="100">
-              <template #default="{ row }">{{ minutesToHours(row.scheduledMinutes) }}h</template>
-            </el-table-column>
-            <el-table-column label="实际" width="100">
-              <template #default="{ row }">{{ minutesToHours(row.workedMinutes) }}h</template>
-            </el-table-column>
-            <el-table-column prop="lateMinutes" label="迟到(分)" width="110" />
-            <el-table-column prop="earlyLeaveMinutes" label="早退(分)" width="110" />
-            <el-table-column prop="absenceMinutes" label="缺勤(分)" width="110" />
-            <el-table-column label="状态" width="110">
-              <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)">{{ row.status }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="correctionNo" label="修正版本" width="100" />
-          </el-table>
+            <el-divider content-position="left">日结果</el-divider>
+            <el-table v-loading="loading" :data="dailyResults" empty-text="本月暂无日结果">
+              <el-table-column label="员工" min-width="180">
+                <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+              </el-table-column>
+              <el-table-column label="日期" width="130">
+                <template #default="{ row }">{{ formatDate(row.workDate) }}</template>
+              </el-table-column>
+              <el-table-column label="应出勤" width="100">
+                <template #default="{ row }">{{ minutesToHours(row.scheduledMinutes) }}h</template>
+              </el-table-column>
+              <el-table-column label="实际" width="100">
+                <template #default="{ row }">{{ minutesToHours(row.workedMinutes) }}h</template>
+              </el-table-column>
+              <el-table-column prop="lateMinutes" label="迟到(分)" width="110" />
+              <el-table-column prop="earlyLeaveMinutes" label="早退(分)" width="110" />
+              <el-table-column prop="absenceMinutes" label="缺勤(分)" width="110" />
+              <el-table-column label="状态" width="110">
+                <template #default="{ row }">
+                  <StatusTag :meta="metaOf(ATTENDANCE_STATUS_META, row.status)" size="small" />
+                </template>
+              </el-table-column>
+              <el-table-column prop="correctionNo" label="修正版本" width="100" />
+            </el-table>
+          </template>
+
+          <EmptyState
+            v-else-if="!localError"
+            description="本月暂无考勤数据，可先完成排班与打卡，再执行日结果计算"
+            action-label="查看排班"
+            @action="viewSchedules"
+          />
         </el-card>
       </el-tab-pane>
 
@@ -223,16 +293,22 @@ onMounted(load)
           <el-divider content-position="left">加班申请</el-divider>
           <el-table v-loading="loading" :data="overtime" empty-text="暂无加班申请">
             <el-table-column prop="applicationNo" label="单号" width="160" />
-            <el-table-column prop="employmentId" label="员工" min-width="150" />
-            <el-table-column prop="startsAt" label="开始" min-width="170" />
-            <el-table-column prop="endsAt" label="结束" min-width="170" />
+            <el-table-column label="员工" min-width="180">
+              <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+            </el-table-column>
+            <el-table-column label="开始" min-width="170">
+              <template #default="{ row }">{{ formatDateTime(row.startsAt) }}</template>
+            </el-table-column>
+            <el-table-column label="结束" min-width="170">
+              <template #default="{ row }">{{ formatDateTime(row.endsAt) }}</template>
+            </el-table-column>
             <el-table-column label="申请时长" width="110">
               <template #default="{ row }">{{ minutesToHours(row.requestedMinutes) }}h</template>
             </el-table-column>
             <el-table-column prop="compensationType" label="补偿" width="100" />
             <el-table-column label="状态" width="110">
               <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)">{{ row.status }}</el-tag>
+                <StatusTag :meta="attendanceRequestStatusMeta(row.status)" size="small" />
               </template>
             </el-table-column>
           </el-table>
@@ -240,13 +316,19 @@ onMounted(load)
           <el-divider content-position="left">出差申请</el-divider>
           <el-table v-loading="loading" :data="trips" empty-text="暂无出差申请">
             <el-table-column prop="applicationNo" label="单号" width="160" />
-            <el-table-column prop="employmentId" label="员工" min-width="150" />
+            <el-table-column label="员工" min-width="180">
+              <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+            </el-table-column>
             <el-table-column prop="destination" label="目的地" min-width="130" />
-            <el-table-column prop="startsAt" label="开始" min-width="170" />
-            <el-table-column prop="endsAt" label="结束" min-width="170" />
+            <el-table-column label="开始" min-width="170">
+              <template #default="{ row }">{{ formatDateTime(row.startsAt) }}</template>
+            </el-table-column>
+            <el-table-column label="结束" min-width="170">
+              <template #default="{ row }">{{ formatDateTime(row.endsAt) }}</template>
+            </el-table-column>
             <el-table-column label="状态" width="110">
               <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)">{{ row.status }}</el-tag>
+                <StatusTag :meta="attendanceRequestStatusMeta(row.status)" size="small" />
               </template>
             </el-table-column>
           </el-table>
@@ -257,13 +339,15 @@ onMounted(load)
         <el-card shadow="never">
           <ErrorNotice v-if="localError" :error="localError" @retry="load" />
           <el-table v-loading="loading" :data="adjustments" empty-text="暂无补卡申请">
-            <el-table-column prop="employmentId" label="员工" min-width="160" />
+            <el-table-column label="员工" min-width="180">
+              <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+            </el-table-column>
             <el-table-column prop="requestedPunchType" label="类型" width="90" />
             <el-table-column prop="requestedPunchAt" label="补卡时间" min-width="180" />
             <el-table-column prop="reason" label="原因" min-width="180" show-overflow-tooltip />
             <el-table-column label="状态" width="110">
               <template #default="{ row }">
-                <el-tag :type="statusTagType(row.status)">{{ row.status }}</el-tag>
+                <StatusTag :meta="attendanceRequestStatusMeta(row.status)" size="small" />
               </template>
             </el-table-column>
           </el-table>
@@ -276,7 +360,7 @@ onMounted(load)
             <el-date-picker v-model="month" type="month" value-format="YYYY-MM" placeholder="选择月份" />
             <el-button :loading="loading" @click="load">查询</el-button>
             <el-button @click="shiftDialog = true">新建班次</el-button>
-            <el-button type="primary" @click="scheduleDialog = true">批量排班</el-button>
+            <el-button type="primary" @click="startBatchAssign">批量排班</el-button>
           </div>
 
           <ErrorNotice v-if="localError" :error="localError" @retry="load" />
@@ -294,16 +378,30 @@ onMounted(load)
             <el-table-column label="工作时长" width="110">
               <template #default="{ row }">{{ minutesToHours(row.workMinutes) }}h</template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="100" />
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">
+                <StatusTag :meta="metaOf(ATTENDANCE_STATUS_META, row.status)" size="small" />
+              </template>
+            </el-table-column>
           </el-table>
 
           <el-divider content-position="left">排班明细</el-divider>
           <el-table v-loading="loading" :data="schedules" empty-text="本月暂无排班">
-            <el-table-column prop="workDate" label="日期" width="130" />
-            <el-table-column prop="employmentId" label="员工" min-width="160" />
-            <el-table-column prop="shiftId" label="班次" min-width="140" />
+            <el-table-column label="日期" width="130">
+              <template #default="{ row }">{{ formatDate(row.workDate) }}</template>
+            </el-table-column>
+            <el-table-column label="员工" min-width="180">
+              <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+            </el-table-column>
+            <el-table-column label="班次" min-width="140">
+              <template #default="{ row }">{{ shifts.find((shift) => shift.shiftId === row.shiftId)?.name ?? row.shiftId }}</template>
+            </el-table-column>
             <el-table-column prop="slot" label="时段" width="100" />
-            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">
+                <StatusTag :meta="metaOf(ATTENDANCE_STATUS_META, row.status)" size="small" />
+              </template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-tab-pane>
@@ -313,8 +411,24 @@ onMounted(load)
       <el-form label-width="100px">
         <el-form-item label="代码"><el-input v-model="shiftForm.code" /></el-form-item>
         <el-form-item label="名称"><el-input v-model="shiftForm.name" /></el-form-item>
-        <el-form-item label="上班时间"><el-input v-model="shiftForm.startLocalTime" placeholder="09:00" /></el-form-item>
-        <el-form-item label="下班时间"><el-input v-model="shiftForm.endLocalTime" placeholder="18:00" /></el-form-item>
+        <el-form-item label="上班时间">
+          <el-time-picker
+            v-model="shiftForm.startLocalTime"
+            format="HH:mm"
+            value-format="HH:mm"
+            placeholder="选择上班时间"
+            style="width: 100%"
+          />
+        </el-form-item>
+        <el-form-item label="下班时间">
+          <el-time-picker
+            v-model="shiftForm.endLocalTime"
+            format="HH:mm"
+            value-format="HH:mm"
+            placeholder="选择下班时间"
+            style="width: 100%"
+          />
+        </el-form-item>
         <el-form-item label="休息(分钟)">
           <el-input-number v-model="shiftForm.breakMinutes" :min="0" :max="480" />
         </el-form-item>
@@ -333,18 +447,56 @@ onMounted(load)
           </el-select>
         </el-form-item>
         <el-form-item label="员工">
-          <el-input
+          <el-select
+            v-if="canReadDirectory && !employeeLookupUnavailable"
             v-model="scheduleForm.employmentIds"
-            type="textarea"
-            :rows="3"
-            placeholder="用工关系标识，多个用逗号或换行分隔"
-          />
+            multiple
+            filterable
+            collapse-tags
+            collapse-tags-tooltip
+            :loading="employeeLoading"
+            :disabled="employeeLoading"
+            placeholder="搜索姓名、工号或部门后选择"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in employments"
+              :key="item.employmentId"
+              :label="item.label"
+              :value="item.employmentId"
+            />
+          </el-select>
+          <template v-else>
+            <el-input
+              v-model="employmentIdsText"
+              type="textarea"
+              :rows="3"
+              placeholder="输入用工关系编号，多个用逗号或换行分隔"
+            />
+            <p v-if="employeeLookupUnavailable && canReadDirectory" class="dialog-hint">
+              员工列表暂不可用，可手动输入用工关系编号。
+            </p>
+          </template>
         </el-form-item>
         <el-form-item label="开始日期">
-          <el-input v-model="scheduleForm.fromDate" placeholder="2026-01-01" />
+          <el-date-picker
+            v-model="scheduleForm.fromDate"
+            type="date"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            placeholder="选择开始日期"
+            style="width: 100%"
+          />
         </el-form-item>
         <el-form-item label="结束日期">
-          <el-input v-model="scheduleForm.toDate" placeholder="2026-01-31" />
+          <el-date-picker
+            v-model="scheduleForm.toDate"
+            type="date"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            placeholder="选择结束日期"
+            style="width: 100%"
+          />
         </el-form-item>
       </el-form>
       <template #footer>
@@ -352,11 +504,6 @@ onMounted(load)
         <el-button type="primary" :loading="saving" @click="assignSchedules">保存</el-button>
       </template>
     </el-dialog>
-
-    <EmptyState
-      v-if="!loading && !localError && dailyResults.length === 0 && monthlySummaries.length === 0 && activeTab === 'results'"
-      description="本月暂无考勤数据，可先完成排班与打卡，再执行日结果计算"
-    />
   </div>
 </template>
 
@@ -366,11 +513,9 @@ onMounted(load)
   flex-direction: column;
   gap: 16px;
 }
-.toolbar {
-  display: flex;
-  gap: 12px;
-  align-items: center;
-  margin-bottom: 12px;
-  flex-wrap: wrap;
+.dialog-hint {
+  margin: 6px 0 0;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
 }
 </style>

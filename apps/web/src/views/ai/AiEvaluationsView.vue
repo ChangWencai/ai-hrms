@@ -6,9 +6,11 @@ import * as aiApi from '@/api/ai'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
+import { AI_RUN_STATUS_META, metaOf } from '@/utils/status'
 import type { AiEvaluationRun } from '@/api/types'
 
 const route = useRoute()
@@ -103,7 +105,11 @@ onMounted(load)
         <el-table-column label="通过率" width="100">
           <template #default="{ row }">{{ passRate(row) }}</template>
         </el-table-column>
-        <el-table-column prop="status" label="状态" width="110" />
+        <el-table-column label="状态" width="130">
+          <template #default="{ row }">
+            <StatusTag :meta="metaOf(AI_RUN_STATUS_META, row.status)" size="small" />
+          </template>
+        </el-table-column>
       </el-table>
     </el-card>
 

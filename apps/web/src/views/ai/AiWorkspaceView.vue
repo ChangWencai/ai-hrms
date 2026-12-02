@@ -396,12 +396,12 @@ watch(
 }
 
 .conversation-item:hover {
-  background: #f8fafc;
+  background: #f8f9fc;
 }
 
 .conversation-item.active {
-  background: #f1efeb;
-  border-color: var(--ui-line-strong);
+  background: var(--ui-accent-soft);
+  border-color: #bfdbfe;
 }
 
 .conversation-item .title {
@@ -412,9 +412,9 @@ watch(
 }
 
 .chat-panel {
-  background: #fff;
-  border: 1px solid var(--aihr-border);
-  border-radius: var(--aihr-radius);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -427,7 +427,7 @@ watch(
   align-items: flex-start;
   gap: 12px;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--aihr-border);
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .messages {
@@ -453,7 +453,7 @@ watch(
   width: 24px;
   height: 24px;
   border-radius: 4px;
-  background: #ecebe7;
+  background: #f2f4f7;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -480,7 +480,7 @@ watch(
 }
 
 .run-block {
-  border: 1px solid var(--aihr-border);
+  border: 1px solid var(--ui-line);
   border-radius: 10px;
   padding: 12px;
   display: flex;
@@ -533,7 +533,7 @@ watch(
   gap: 8px;
   align-items: flex-end;
   padding: 12px 16px;
-  border-top: 1px solid var(--aihr-border);
+  border-top: 1px solid var(--ui-line);
 }
 
 .compose-error {
@@ -621,8 +621,8 @@ watch(
 }
 
 .context-citation:hover {
-  border-color: var(--ui-line-strong);
-  background: #f7f6f3;
+  border-color: #bfdbfe;
+  background: #f8f9fc;
 }
 
 .context-citation span {

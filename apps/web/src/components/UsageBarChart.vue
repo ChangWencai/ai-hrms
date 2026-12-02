@@ -28,13 +28,13 @@ const option = computed(() => ({
   xAxis: {
     type: 'category',
     data: props.labels,
-    axisLine: { lineStyle: { color: '#e5e7eb' } },
-    axisLabel: { color: '#6b7280' },
+    axisLine: { lineStyle: { color: '#e4e7ec' } },
+    axisLabel: { color: '#667085' },
   },
   yAxis: {
     type: 'value',
-    splitLine: { lineStyle: { color: '#f1f5f9' } },
-    axisLabel: { color: '#6b7280' },
+    splitLine: { lineStyle: { color: '#f2f4f7' } },
+    axisLabel: { color: '#667085' },
   },
   series: [
     {

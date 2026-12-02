@@ -53,6 +53,7 @@ async function logout(): Promise<void> {
         type="button"
         class="m-tabs__item"
         :class="{ 'm-tabs__item--active': activeName === tab.name }"
+        :aria-current="activeName === tab.name ? 'page' : undefined"
         @click="go(tab.to)"
       >
         {{ tab.label }}
@@ -66,7 +67,7 @@ async function logout(): Promise<void> {
   display: flex;
   flex-direction: column;
   min-height: 100vh;
-  background: #f5f6f8;
+  background: var(--ui-bg);
 }
 
 .m-header {
@@ -77,8 +78,8 @@ async function logout(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
-  background: #ffffff;
-  border-bottom: 1px solid #eceef2;
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-line);
 }
 
 .m-header__identity {
@@ -88,22 +89,30 @@ async function logout(): Promise<void> {
 }
 
 .m-header__tenant {
-  font-size: 12px;
-  color: #8a92a6;
+  font-size: 13px;
+  color: var(--ui-ink-soft);
 }
 
 .m-header__logout {
+  min-height: 44px;
   padding: 6px 12px;
   font-size: 13px;
-  color: #4a5468;
-  background: #f2f4f7;
-  border: none;
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
+  border: 1px solid transparent;
   border-radius: 16px;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.m-header__logout:hover {
+  color: var(--ui-accent-deep);
+  background: #dbeafe;
 }
 
 .m-main {
   flex: 1;
-  padding: 12px 12px 76px;
+  padding: 12px 12px calc(72px + env(safe-area-inset-bottom, 0px));
 }
 
 .m-tabs {
@@ -112,22 +121,48 @@ async function logout(): Promise<void> {
   left: 0;
   right: 0;
   display: flex;
-  background: #ffffff;
-  border-top: 1px solid #eceef2;
+  background: var(--ui-surface);
+  border-top: 1px solid var(--ui-line);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }
 
 .m-tabs__item {
+  position: relative;
   flex: 1;
-  padding: 10px 0 12px;
-  font-size: 12px;
-  color: #8a92a6;
+  min-height: 52px;
+  padding: 12px 4px 10px;
+  font-size: 13px;
+  color: var(--ui-ink-soft);
   background: transparent;
   border: none;
+  cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.m-tabs__item::before {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 24px;
+  height: 3px;
+  border-radius: 0 0 3px 3px;
+  background: transparent;
+  content: '';
+  transform: translateX(-50%);
+  transition: background-color 160ms ease;
+}
+
+.m-tabs__item:hover {
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
 }
 
 .m-tabs__item--active {
-  color: #2f6fed;
+  color: var(--ui-accent-deep);
   font-weight: 600;
+}
+
+.m-tabs__item--active::before {
+  background: var(--ui-accent);
 }
 </style>

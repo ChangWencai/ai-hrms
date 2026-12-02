@@ -6,6 +6,7 @@ import * as leaveApi from '@/api/leave'
 import { createIdempotencyKey } from '@/utils/id'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
+import { localDateString } from '@/utils/format'
 import type { ApiError } from '@/utils/apiError'
 import type { LeavePreview } from '@/api/types'
 
@@ -32,7 +33,7 @@ const canPreview = computed(() =>
 function today(offsetDays = 0): string {
   const value = new Date()
   value.setDate(value.getDate() + offsetDays)
-  return value.toISOString().slice(0, 10)
+  return localDateString(value)
 }
 
 function invalidatePreview(): void {

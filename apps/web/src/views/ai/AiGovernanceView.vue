@@ -9,6 +9,8 @@ import ErrorNotice from '@/components/ErrorNotice.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
+import StatusTag from '@/components/StatusTag.vue'
+import { metaOf, TOOL_INVOCATION_STATUS_META } from '@/utils/status'
 import type { AnalyticsMetricResult, GuardrailEvent, ToolInvocation } from '@/api/types'
 
 const route = useRoute()
@@ -119,7 +121,9 @@ onMounted(load)
             <el-table-column prop="permissionCode" label="权限码" width="220" />
             <el-table-column prop="permissionDecision" label="授权" width="100" />
             <el-table-column prop="riskLevel" label="风险" width="90" />
-            <el-table-column prop="status" label="状态" width="140" />
+            <el-table-column label="状态" width="140">
+              <template #default="{ row }"><StatusTag :meta="metaOf(TOOL_INVOCATION_STATUS_META, row.status)" size="small" /></template>
+            </el-table-column>
             <el-table-column prop="errorCode" label="错误码" />
           </el-table>
         </el-card>

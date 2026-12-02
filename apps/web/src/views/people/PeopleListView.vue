@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { Search } from '@element-plus/icons-vue'
 import * as employeeApi from '@/api/employees'
 import * as orgApi from '@/api/org'
 import { useCursorList } from '@/composables/useCursorList'
@@ -26,6 +27,7 @@ const departments = ref<Department[]>([])
 const wide = ref(false)
 const selected = ref<EmployeeDirectoryItem | null>(null)
 let wideQuery: MediaQueryList | null = null
+let keywordTimer: ReturnType<typeof setTimeout> | null = null
 
 function handleWideChange(event: MediaQueryListEvent): void {
   wide.value = event.matches
@@ -92,6 +94,16 @@ async function reload(): Promise<void> {
   await list.loadFirst()
 }
 
+function cancelKeywordSearch(): void {
+  if (keywordTimer !== null) clearTimeout(keywordTimer)
+  keywordTimer = null
+}
+
+function searchNow(): void {
+  cancelKeywordSearch()
+  void reload()
+}
+
 function openRow(row: EmployeeDirectoryItem): void {
   if (wide.value) {
     selected.value = row
@@ -116,9 +128,22 @@ function openProfile(row: EmployeeDirectoryItem): void {
   })
 }
 
-watch([keyword, departmentId, status], () => {
-  void reload()
+watch(keyword, () => {
+  cancelKeywordSearch()
+  keywordTimer = setTimeout(() => {
+    keywordTimer = null
+    void reload()
+  }, 250)
 })
+
+watch([departmentId, status], searchNow)
+
+function clearFilters(): void {
+  cancelKeywordSearch()
+  keyword.value = ''
+  departmentId.value = ''
+  status.value = ''
+}
 
 onMounted(async () => {
   wideQuery = window.matchMedia('(min-width: 1600px)')
@@ -135,6 +160,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  cancelKeywordSearch()
   wideQuery?.removeEventListener('change', handleWideChange)
 })
 </script>
@@ -149,65 +175,128 @@ onBeforeUnmount(() => {
     </PageHeader>
 
     <div class="people-layout">
-    <div class="card">
-      <div class="filters">
-        <el-input v-model="keyword" placeholder="搜索姓名或工号" clearable style="max-width: 220px" />
-        <el-select v-model="departmentId" placeholder="部门" clearable style="max-width: 180px">
-          <el-option v-for="item in departments" :key="item.departmentId" :label="item.name" :value="item.departmentId" />
-        </el-select>
-        <el-select v-model="status" placeholder="用工状态" style="max-width: 160px">
-          <el-option v-for="option in statusOptions" :key="option.value" :label="option.label" :value="option.value" />
-        </el-select>
+    <div class="card filter-panel">
+      <div class="filters filter-grid">
+        <div class="filter-field filters__search">
+          <label for="people-search">姓名或工号</label>
+          <el-input
+            id="people-search"
+            v-model="keyword"
+            aria-label="搜索姓名或工号"
+            placeholder="输入姓名或工号"
+            clearable
+            @keyup.enter="searchNow"
+          >
+            <template #prefix><el-icon><Search /></el-icon></template>
+          </el-input>
+        </div>
+        <div class="filter-field filters__department">
+          <label for="people-department">部门</label>
+          <el-select id="people-department" v-model="departmentId" aria-label="按部门筛选" placeholder="全部部门" clearable>
+            <el-option v-for="item in departments" :key="item.departmentId" :label="item.name" :value="item.departmentId" />
+          </el-select>
+        </div>
+        <div class="filter-field filters__status">
+          <label for="people-status">用工状态</label>
+          <el-select id="people-status" v-model="status" aria-label="按用工状态筛选" placeholder="全部用工状态">
+            <el-option v-for="option in statusOptions" :key="option.value" :label="option.label" :value="option.value" />
+          </el-select>
+        </div>
       </div>
 
       <ErrorNotice :error="list.error.value" :on-retry="reload" />
 
-      <div class="table-scroll">
-        <el-table
-          :data="list.items.value"
+      <div v-if="list.items.value.length > 0 || list.loading.value" class="people-results">
+        <div class="people-table table-scroll">
+          <el-table
+            :data="list.items.value"
+            v-loading="list.loading.value"
+            size="small"
+            row-key="employmentId"
+            :row-class-name="rowClassName"
+            @row-click="openRow"
+          >
+            <el-table-column label="姓名" min-width="150">
+              <template #default="{ row }">
+                <span class="name-cell">
+                  <span>{{ row.displayName }}</span>
+                  <el-tag v-if="row.duplicateName" size="small" type="info">姓名相同</el-tag>
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="employeeNumber" label="工号" width="110" />
+            <el-table-column prop="legalEntityName" label="法人主体" min-width="180" />
+            <el-table-column label="部门" min-width="120">
+              <template #default="{ row }">{{ row.departmentName ?? '—' }}</template>
+            </el-table-column>
+            <el-table-column label="岗位" min-width="120">
+              <template #default="{ row }">{{ row.positionName ?? '—' }}</template>
+            </el-table-column>
+            <el-table-column label="用工状态" width="110">
+              <template #default="{ row }">
+                <StatusTag :meta="metaOf(EMPLOYMENT_STATUS_META, row.employmentStatus)" />
+              </template>
+            </el-table-column>
+            <el-table-column label="入职日" width="110">
+              <template #default="{ row }">{{ formatDate(row.hiredOn) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="90" fixed="right">
+              <template #default="{ row }">
+                <el-button text type="primary" size="small" @click="openRow(row)">查看</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <div
+          class="people-mobile-list"
+          :class="{ 'is-loading': list.loading.value }"
+          aria-label="员工列表"
           v-loading="list.loading.value"
-          size="small"
-          row-key="employmentId"
-          :row-class-name="rowClassName"
-          @row-click="openRow"
+          element-loading-text="正在加载员工"
         >
-          <el-table-column label="姓名" min-width="150">
-            <template #default="{ row }">
-              <span class="name-cell">
-                <span>{{ row.displayName }}</span>
+          <article v-for="row in list.items.value" :key="row.employmentId" class="people-mobile-card">
+            <header class="people-mobile-card__head">
+              <div class="people-mobile-card__name">
+                <strong>{{ row.displayName }}</strong>
                 <el-tag v-if="row.duplicateName" size="small" type="info">姓名相同</el-tag>
-              </span>
-            </template>
-          </el-table-column>
-          <el-table-column prop="employeeNumber" label="工号" width="110" />
-          <el-table-column prop="legalEntityName" label="法人主体" min-width="180" />
-          <el-table-column label="部门" min-width="120">
-            <template #default="{ row }">{{ row.departmentName ?? '—' }}</template>
-          </el-table-column>
-          <el-table-column label="岗位" min-width="120">
-            <template #default="{ row }">{{ row.positionName ?? '—' }}</template>
-          </el-table-column>
-          <el-table-column label="用工状态" width="110">
-            <template #default="{ row }">
-              <StatusTag :meta="metaOf(EMPLOYMENT_STATUS_META, row.employmentStatus)" />
-            </template>
-          </el-table-column>
-          <el-table-column label="入职日" width="110">
-            <template #default="{ row }">{{ formatDate(row.hiredOn) }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="90" fixed="right">
-            <template #default="{ row }">
-              <el-button text type="primary" size="small" @click="openRow(row)">查看</el-button>
-            </template>
-          </el-table-column>
-        </el-table>
+              </div>
+              <StatusTag :meta="metaOf(EMPLOYMENT_STATUS_META, row.employmentStatus)" size="small" />
+            </header>
+
+            <dl class="people-mobile-card__facts">
+              <div>
+                <dt>工号</dt>
+                <dd>{{ row.employeeNumber }}</dd>
+              </div>
+              <div class="people-mobile-card__entity">
+                <dt>法人主体</dt>
+                <dd>{{ row.legalEntityName }}</dd>
+              </div>
+              <div>
+                <dt>部门</dt>
+                <dd>{{ row.departmentName ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>岗位</dt>
+                <dd>{{ row.positionName ?? '—' }}</dd>
+              </div>
+              <div>
+                <dt>入职日</dt>
+                <dd>{{ formatDate(row.hiredOn) }}</dd>
+              </div>
+            </dl>
+
+            <el-button class="people-mobile-card__action" @click="openProfile(row)">查看档案</el-button>
+          </article>
+        </div>
       </div>
       <el-empty
         v-if="!list.loading.value && list.items.value.length === 0"
         :description="keyword || departmentId || status ? '没有匹配的员工，试试清空筛选' : '目录中还没有员工'"
         :image-size="72"
       >
-        <el-button v-if="keyword || departmentId || status" @click="keyword = ''; departmentId = ''; status = ''">清空筛选</el-button>
+        <el-button v-if="keyword || departmentId || status" @click="clearFilters">清空筛选</el-button>
       </el-empty>
       <CursorPager :has-more="list.hasMore.value" :loading="list.loading.value" :loaded="list.loaded.value" @more="list.loadMore" />
     </div>
@@ -237,8 +326,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-:deep(.el-table__row.is-selected) {
-  background: #f1efeb;
+:deep(.el-table__row.is-selected > td.el-table__cell) {
+  background: var(--ui-accent-soft);
 }
 
 :deep(.el-table__row) {
@@ -268,6 +357,7 @@ onBeforeUnmount(() => {
   background: var(--ui-surface);
   border: 1px solid var(--ui-line);
   border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-sm);
 }
 
 .detail-panel__head {
@@ -329,15 +419,131 @@ onBeforeUnmount(() => {
 }
 
 .filters {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr);
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.filters__search {
+  min-width: 0;
+}
+
+.filters__department {
+  min-width: 0;
+}
+
+.filters__status {
+  min-width: 0;
+}
+
+.people-mobile-list {
+  display: none;
+}
+
+.people-mobile-list.is-loading {
+  min-height: 120px;
+}
+
+.people-mobile-card {
+  min-width: 0;
+  padding: 14px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+  box-shadow: var(--ui-shadow-sm);
+}
+
+.people-mobile-card__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.people-mobile-card__name {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ui-ink);
+  font-size: 15px;
+}
+
+.people-mobile-card__facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.people-mobile-card__facts > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.people-mobile-card__facts dt {
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+}
+
+.people-mobile-card__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--ui-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.people-mobile-card__entity {
+  grid-column: 1 / -1;
+}
+
+.people-mobile-card__action {
+  width: 100%;
+  min-height: 44px;
+}
+
+:deep(.filters .el-input__prefix) {
+  color: var(--ui-ink-faint);
 }
 
 .name-cell {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+}
+
+@container (max-width: 42rem) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .filters__search,
+  .filters .filter-field:first-child {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (max-width: 20rem) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 768px) {
+  .people-table {
+    display: none;
+  }
+
+  .people-mobile-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
 }
 </style>

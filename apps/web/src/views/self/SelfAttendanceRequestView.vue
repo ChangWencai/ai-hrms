@@ -6,7 +6,10 @@ import { useSessionStore } from '@/stores/session'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
+import { formatDateTime } from '@/utils/format'
+import { attendanceRequestStatusMeta } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 
 const session = useSessionStore()
@@ -120,13 +123,6 @@ async function submitAdjustment(): Promise<void> {
   }
 }
 
-function statusType(status: string): 'success' | 'warning' | 'danger' | 'info' {
-  if (status === 'approved') return 'success'
-  if (status === 'pending' || status === 'submitted') return 'warning'
-  if (status === 'rejected') return 'danger'
-  return 'info'
-}
-
 watch(kind, () => {
   localError.value = null
 })
@@ -140,13 +136,13 @@ onMounted(load)
 
     <el-tabs v-model="kind">
       <el-tab-pane label="加班" name="overtime">
-        <el-card shadow="never">
+        <el-card class="request-form-card" shadow="never">
           <el-form label-width="96px" class="form">
             <el-form-item label="开始时间">
-              <el-date-picker v-model="overtimeForm.startsAt" type="datetime" placeholder="选择开始时间" />
+              <el-date-picker v-model="overtimeForm.startsAt" class="form-date" type="datetime" placeholder="选择开始时间" />
             </el-form-item>
             <el-form-item label="结束时间">
-              <el-date-picker v-model="overtimeForm.endsAt" type="datetime" placeholder="选择结束时间" />
+              <el-date-picker v-model="overtimeForm.endsAt" class="form-date" type="datetime" placeholder="选择结束时间" />
             </el-form-item>
             <el-form-item label="补偿方式">
               <el-radio-group v-model="overtimeForm.compensationType">
@@ -157,7 +153,7 @@ onMounted(load)
             <el-form-item label="加班原因">
               <el-input v-model="overtimeForm.reason" type="textarea" :rows="2" maxlength="500" />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="form-actions">
               <el-button type="primary" :loading="submitting" @click="submitOvertime">提交申请</el-button>
             </el-form-item>
           </el-form>
@@ -166,35 +162,39 @@ onMounted(load)
         <ErrorNotice v-if="localError" :error="localError" @retry="load" />
         <el-table v-loading="loading" :data="overtimeItems" empty-text="暂无加班申请">
           <el-table-column prop="applicationNo" label="单号" width="170" />
-          <el-table-column prop="startsAt" label="开始" min-width="180" />
-          <el-table-column prop="endsAt" label="结束" min-width="180" />
+          <el-table-column label="开始" min-width="150">
+            <template #default="{ row }">{{ formatDateTime(row.startsAt) }}</template>
+          </el-table-column>
+          <el-table-column label="结束" min-width="150">
+            <template #default="{ row }">{{ formatDateTime(row.endsAt) }}</template>
+          </el-table-column>
           <el-table-column label="申请时长" width="110">
             <template #default="{ row }">{{ (row.requestedMinutes / 60).toFixed(1) }}h</template>
           </el-table-column>
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="130">
             <template #default="{ row }">
-              <el-tag :type="statusType(row.status)">{{ row.status }}</el-tag>
+              <StatusTag :meta="attendanceRequestStatusMeta(row.status)" size="small" />
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="出差" name="trip">
-        <el-card shadow="never">
+        <el-card class="request-form-card" shadow="never">
           <el-form label-width="96px" class="form">
             <el-form-item label="目的地">
               <el-input v-model="tripForm.destination" maxlength="200" />
             </el-form-item>
             <el-form-item label="开始时间">
-              <el-date-picker v-model="tripForm.startsAt" type="datetime" placeholder="选择开始时间" />
+              <el-date-picker v-model="tripForm.startsAt" class="form-date" type="datetime" placeholder="选择开始时间" />
             </el-form-item>
             <el-form-item label="结束时间">
-              <el-date-picker v-model="tripForm.endsAt" type="datetime" placeholder="选择结束时间" />
+              <el-date-picker v-model="tripForm.endsAt" class="form-date" type="datetime" placeholder="选择结束时间" />
             </el-form-item>
             <el-form-item label="出差事由">
               <el-input v-model="tripForm.purpose" type="textarea" :rows="2" maxlength="500" />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="form-actions">
               <el-button type="primary" :loading="submitting" @click="submitTrip">提交申请</el-button>
             </el-form-item>
           </el-form>
@@ -204,18 +204,22 @@ onMounted(load)
         <el-table v-loading="loading" :data="tripItems" empty-text="暂无出差申请">
           <el-table-column prop="applicationNo" label="单号" width="170" />
           <el-table-column prop="destination" label="目的地" min-width="130" />
-          <el-table-column prop="startsAt" label="开始" min-width="180" />
-          <el-table-column prop="endsAt" label="结束" min-width="180" />
-          <el-table-column label="状态" width="110">
+          <el-table-column label="开始" min-width="150">
+            <template #default="{ row }">{{ formatDateTime(row.startsAt) }}</template>
+          </el-table-column>
+          <el-table-column label="结束" min-width="150">
+            <template #default="{ row }">{{ formatDateTime(row.endsAt) }}</template>
+          </el-table-column>
+          <el-table-column label="状态" width="130">
             <template #default="{ row }">
-              <el-tag :type="statusType(row.status)">{{ row.status }}</el-tag>
+              <StatusTag :meta="attendanceRequestStatusMeta(row.status)" size="small" />
             </template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <el-tab-pane label="补卡" name="adjustment">
-        <el-card shadow="never">
+        <el-card class="request-form-card" shadow="never">
           <el-form label-width="96px" class="form">
             <el-form-item label="补卡类型">
               <el-radio-group v-model="adjustmentForm.punchType">
@@ -224,12 +228,12 @@ onMounted(load)
               </el-radio-group>
             </el-form-item>
             <el-form-item label="补卡时间">
-              <el-date-picker v-model="adjustmentForm.punchAt" type="datetime" placeholder="选择补卡时间" />
+              <el-date-picker v-model="adjustmentForm.punchAt" class="form-date" type="datetime" placeholder="选择补卡时间" />
             </el-form-item>
             <el-form-item label="补卡原因">
               <el-input v-model="adjustmentForm.reason" type="textarea" :rows="2" maxlength="500" />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="form-actions">
               <el-button type="primary" :loading="submitting" @click="submitAdjustment">提交申请</el-button>
             </el-form-item>
           </el-form>
@@ -237,12 +241,16 @@ onMounted(load)
 
         <ErrorNotice v-if="localError" :error="localError" @retry="load" />
         <el-table v-loading="loading" :data="adjustmentItems" empty-text="暂无补卡申请">
-          <el-table-column prop="requestedPunchType" label="类型" width="90" />
-          <el-table-column prop="requestedPunchAt" label="补卡时间" min-width="180" />
+          <el-table-column label="类型" width="100">
+            <template #default="{ row }">{{ row.requestedPunchType === 'in' ? '上班打卡' : '下班打卡' }}</template>
+          </el-table-column>
+          <el-table-column label="补卡时间" min-width="150">
+            <template #default="{ row }">{{ formatDateTime(row.requestedPunchAt) }}</template>
+          </el-table-column>
           <el-table-column prop="reason" label="原因" min-width="180" show-overflow-tooltip />
-          <el-table-column label="状态" width="110">
+          <el-table-column label="状态" width="130">
             <template #default="{ row }">
-              <el-tag :type="statusType(row.status)">{{ row.status }}</el-tag>
+              <StatusTag :meta="attendanceRequestStatusMeta(row.status)" size="small" />
             </template>
           </el-table-column>
         </el-table>
@@ -263,6 +271,62 @@ onMounted(load)
   gap: 16px;
 }
 .form {
-  max-width: 560px;
+  max-width: 600px;
+}
+
+.request-form-card {
+  max-width: 680px;
+}
+
+.form-date {
+  width: 100%;
+}
+
+.form :deep(.el-date-editor) {
+  width: 100%;
+}
+
+.form :deep(.form-actions .el-form-item__content) {
+  justify-content: flex-end;
+}
+
+.form :deep(.form-actions .el-button) {
+  min-height: 40px;
+}
+
+@media (max-width: 640px) {
+  .request-form-card {
+    width: 100%;
+  }
+
+  .request-form-card :deep(.el-card__body) {
+    padding: 16px;
+  }
+
+  .form :deep(.el-form-item) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 16px;
+  }
+
+  .form :deep(.el-form-item__label) {
+    width: auto !important;
+    height: auto;
+    margin: 0 0 5px;
+    padding: 0;
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  .form :deep(.el-form-item__content) {
+    margin-left: 0 !important;
+  }
+
+  .form :deep(.form-actions .el-form-item__content),
+  .form :deep(.form-actions .el-button) {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 </style>

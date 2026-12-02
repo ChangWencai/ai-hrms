@@ -5,8 +5,8 @@ import * as leaveApi from '@/api/leave'
 import * as attendanceApi from '@/api/attendance'
 import { useSessionStore } from '@/stores/session'
 import { useCursorList } from '@/composables/useCursorList'
-import { formatDate } from '@/utils/format'
-import { LEAVE_STATUS_META } from '@/utils/status'
+import { formatDate, formatDateTime } from '@/utils/format'
+import { attendanceRequestStatusMeta, LEAVE_STATUS_META } from '@/utils/status'
 import StatusTag from '@/components/StatusTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
@@ -46,10 +46,12 @@ async function loadOtherRequests(): Promise<void> {
   otherLoading.value = true
   try {
     const status = activeFilter.value || undefined
+    const submittedStatus = status === 'pending_approval' ? 'submitted' : status
+    const adjustmentStatus = status === 'pending_approval' ? 'pending' : status
     const [overtime, trips, adjustments] = await Promise.all([
-      attendanceApi.listOvertime(tenantId.value, status),
-      attendanceApi.listBusinessTrips(tenantId.value, status),
-      attendanceApi.listAdjustments(tenantId.value, status),
+      attendanceApi.listOvertime(tenantId.value, submittedStatus),
+      attendanceApi.listBusinessTrips(tenantId.value, submittedStatus),
+      attendanceApi.listAdjustments(tenantId.value, adjustmentStatus),
     ])
     overtimeItems.value = overtime.items
     tripItems.value = trips.items
@@ -121,11 +123,9 @@ onMounted(reload)
               <strong class="request-title">加班 {{ (item.requestedMinutes / 60).toFixed(1) }} 小时</strong>
               <p class="muted small">{{ item.applicationNo }}</p>
             </div>
-            <el-tag :type="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'">
-              {{ item.status }}
-            </el-tag>
+            <StatusTag :meta="attendanceRequestStatusMeta(item.status)" size="small" />
           </div>
-          <p class="request-period">{{ formatDate(item.startsAt) }} 至 {{ formatDate(item.endsAt) }}</p>
+          <p class="request-period">{{ formatDateTime(item.startsAt) }} 至 {{ formatDateTime(item.endsAt) }}</p>
           <p class="muted small">补偿方式：{{ item.compensationType === 'time_off' ? '调休' : '加班费' }}</p>
           <p class="muted small">理由：{{ item.reason || '—' }}</p>
         </article>
@@ -136,11 +136,9 @@ onMounted(reload)
               <strong class="request-title">出差 {{ item.destination || '' }}</strong>
               <p class="muted small">{{ item.applicationNo }}</p>
             </div>
-            <el-tag :type="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'">
-              {{ item.status }}
-            </el-tag>
+            <StatusTag :meta="attendanceRequestStatusMeta(item.status)" size="small" />
           </div>
-          <p class="request-period">{{ formatDate(item.startsAt) }} 至 {{ formatDate(item.endsAt) }}</p>
+          <p class="request-period">{{ formatDateTime(item.startsAt) }} 至 {{ formatDateTime(item.endsAt) }}</p>
           <p class="muted small">事由：{{ item.purpose || '—' }}</p>
         </article>
 
@@ -148,11 +146,9 @@ onMounted(reload)
           <div class="request-head">
             <div>
               <strong class="request-title">补卡 {{ item.requestedPunchType === 'in' ? '上班' : '下班' }}</strong>
-              <p class="muted small">{{ formatDate(item.requestedPunchAt) }}</p>
+              <p class="muted small">{{ formatDateTime(item.requestedPunchAt) }}</p>
             </div>
-            <el-tag :type="item.status === 'approved' ? 'success' : item.status === 'rejected' ? 'danger' : 'warning'">
-              {{ item.status }}
-            </el-tag>
+            <StatusTag :meta="attendanceRequestStatusMeta(item.status)" size="small" />
           </div>
           <p class="muted small">原因：{{ item.reason || '—' }}</p>
         </article>

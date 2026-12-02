@@ -8,6 +8,8 @@ import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import { toApiError } from '@/utils/apiError'
 import { formatDateTime } from '@/utils/format'
+import StatusTag from '@/components/StatusTag.vue'
+import { metaOf, TRAINING_STATUS_META } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { TrainingCourse, TrainingEnrollment, TrainingSession } from '@/api/types'
 
@@ -163,7 +165,9 @@ onMounted(load)
             <template #default="{ row }">{{ row.instructorName ?? '—' }}</template>
           </el-table-column>
           <el-table-column prop="sessionCount" label="场次" width="80" />
-          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }"><StatusTag :meta="metaOf(TRAINING_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column label="操作" width="110">
             <template #default="{ row }">
               <el-button v-if="row.allowedActions.includes('publish')" link type="primary" @click="publish(row)">发布</el-button>
@@ -190,7 +194,9 @@ onMounted(load)
           <el-table-column label="报名/容量" width="120">
             <template #default="{ row }">{{ row.enrolled }}/{{ row.capacity ?? '不限' }}</template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" width="110" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }"><StatusTag :meta="metaOf(TRAINING_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column label="操作">
             <template #default="{ row }">
               <el-button link type="primary" @click="enroll(row)">报名</el-button>
@@ -204,7 +210,9 @@ onMounted(load)
         <EmptyState v-if="enrollments.length === 0" title="暂无报名" description="报名记录会显示在这里。" />
         <el-table v-else :data="enrollments" size="small">
           <el-table-column prop="courseTitle" label="课程" width="220" />
-          <el-table-column prop="status" label="状态" width="120" />
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }"><StatusTag :meta="metaOf(TRAINING_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column prop="result" label="成绩" width="120" />
           <el-table-column label="操作" width="120">
             <template #default="{ row }">

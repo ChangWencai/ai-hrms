@@ -6,6 +6,7 @@ import * as attendanceApi from '@/api/attendance'
 import * as leaveApi from '@/api/leave'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
+import { localDateString } from '@/utils/format'
 import type { EmployeeProfile } from '@/api/types'
 import type { ApiError } from '@/utils/apiError'
 
@@ -36,7 +37,7 @@ async function load(): Promise<void> {
     const accounts = await leaveApi.getLeaveAccounts(tenantId.value).catch(() => null)
     const annual = accounts?.items.find((item) => item.leaveTypeCode === 'annual')
     if (annual) leaveDays.value = annual.availableDays
-    const today = new Date().toISOString().slice(0, 10)
+    const today = localDateString()
     const results = await attendanceApi
       .listDailyResults(tenantId.value, { from: today, to: today })
       .catch(() => null)

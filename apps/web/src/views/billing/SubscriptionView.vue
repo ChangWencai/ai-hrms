@@ -9,6 +9,8 @@ import ErrorNotice from '@/components/ErrorNotice.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import { formatDate } from '@/utils/format'
+import StatusTag from '@/components/StatusTag.vue'
+import { BILLING_INVOICE_STATUS_META, metaOf } from '@/utils/status'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
@@ -188,7 +190,9 @@ onMounted(load)
               <strong>{{ money(row.totalAmountCents, row.currency) }}</strong>
             </template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }"><StatusTag :meta="metaOf(BILLING_INVOICE_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
         </el-table>
       </el-card>
 

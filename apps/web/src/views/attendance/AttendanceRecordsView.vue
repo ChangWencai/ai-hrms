@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import * as attendanceApi from '@/api/attendance'
+import { useEmploymentDirectory } from '@/composables/useEmploymentDirectory'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
@@ -17,7 +18,15 @@ import type { AttendancePunch } from '@/api/types'
  */
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
+const {
+  canReadDirectory,
+  employments,
+  loading: employeeLoading,
+  unavailable: employeeLookupUnavailable,
+  load: loadEmployments,
+} = useEmploymentDirectory(tenantId)
 const employmentId = ref('')
+const employmentIdsText = ref('')
 const fromDate = ref('')
 const toDate = ref('')
 const records = ref<AttendancePunch[]>([])
@@ -44,6 +53,7 @@ function labelOf(map: Record<string, string>, code: string): string {
 async function load(): Promise<void> {
   if (!tenantId.value) return
   const employment = employmentId.value.trim()
+    || employmentIdsText.value.trim()
   if (!employment) {
     ElMessage.warning('请先填写用工关系')
     return
@@ -73,6 +83,7 @@ onMounted(() => {
     employmentId.value = fromQuery
     void load()
   }
+  if (canReadDirectory.value) void loadEmployments()
 })
 </script>
 
@@ -82,11 +93,38 @@ onMounted(() => {
 
     <ErrorNotice v-if="localError" :error="localError" @retry="load" />
 
-    <el-card shadow="never" class="attendance-records-view__search">
-      <el-input v-model="employmentId" placeholder="用工关系 ID（必填）" style="max-width: 280px" />
-      <el-input v-model="fromDate" placeholder="开始日期 YYYY-MM-DD" style="max-width: 180px" />
-      <el-input v-model="toDate" placeholder="结束日期 YYYY-MM-DD" style="max-width: 180px" />
-      <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+    <el-card shadow="never" class="attendance-records-view__search filter-panel">
+      <div class="attendance-records-view__search-fields filter-grid">
+        <div class="filter-field attendance-records-view__employee">
+          <template v-if="canReadDirectory && !employeeLookupUnavailable">
+            <label for="records-employee">员工（必选）</label>
+            <el-select
+              id="records-employee" v-model="employmentId" filterable clearable
+              :loading="employeeLoading" :disabled="employeeLoading" placeholder="搜索姓名、工号或部门"
+            >
+              <el-option v-for="item in employments" :key="item.employmentId" :label="item.label" :value="item.employmentId" />
+            </el-select>
+          </template>
+          <template v-else>
+            <label for="records-employment-id">用工关系编号（必填）</label>
+            <el-input id="records-employment-id" v-model="employmentIdsText" placeholder="输入用工关系编号" @keyup.enter="load" />
+          </template>
+        </div>
+        <div class="filter-field">
+          <label for="records-from">开始日期</label>
+          <el-date-picker id="records-from" v-model="fromDate" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" placeholder="选择日期" />
+        </div>
+        <div class="filter-field">
+          <label for="records-to">结束日期</label>
+          <el-date-picker id="records-to" v-model="toDate" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" placeholder="选择日期" />
+        </div>
+        <div class="filter-actions">
+          <el-button type="primary" :loading="loading" @click="load">查询</el-button>
+        </div>
+      </div>
+      <p v-if="employeeLookupUnavailable && canReadDirectory" class="attendance-records-view__hint">
+        员工列表暂不可用，请输入用工关系编号。
+      </p>
     </el-card>
 
     <el-skeleton v-if="loading" :rows="4" animated />
@@ -97,7 +135,7 @@ onMounted(() => {
         <EmptyState
           v-if="records.length === 0"
           title="暂无打卡记录"
-          :description="queried ? '该用工关系在此区间没有打卡。' : '填写用工关系后查询。'"
+          :description="queried ? '该用工关系在此区间没有打卡。' : '选择或填写用工关系后查询。'"
         />
         <el-table v-else :data="records" size="small">
           <el-table-column label="类型" width="100">
@@ -118,10 +156,38 @@ onMounted(() => {
 
 <style scoped>
 .attendance-records-view__search {
-  display: flex;
-  gap: 8px;
   margin-bottom: 16px;
-  flex-wrap: wrap;
+}
+
+.attendance-records-view__search-fields {
+  grid-template-columns: minmax(0, 18rem) repeat(2, minmax(0, 12rem)) max-content;
+}
+
+@container (max-width: 43rem) {
+  .attendance-records-view__search-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .attendance-records-view__employee,
+  .attendance-records-view__search-fields .filter-actions {
+    grid-column: 1 / -1;
+  }
+
+  .attendance-records-view__search-fields .el-button {
+    flex: 1;
+  }
+}
+
+@container (max-width: 21rem) {
+  .attendance-records-view__search-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.attendance-records-view__hint {
+  margin-top: 10px;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
 }
 
 .attendance-records-view__summary {

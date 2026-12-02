@@ -7,7 +7,7 @@ import { ElMessage } from 'element-plus'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import { formatDate } from '@/utils/format'
-import { PLATFORM_TENANT_STATUS_META, metaOf } from '@/utils/status'
+import { BILLING_PLAN_STATUS_META, metaOf, PLATFORM_TENANT_STATUS_META } from '@/utils/status'
 import StatusTag from '@/components/StatusTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
@@ -241,7 +241,9 @@ onMounted(() => {
             <el-table-column prop="aiTokenQuota" label="Token/月" width="120">
               <template #default="{ row }">{{ row.aiTokenQuota ?? '不限' }}</template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="100" />
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }"><StatusTag :meta="metaOf(BILLING_PLAN_STATUS_META, row.status)" size="small" /></template>
+            </el-table-column>
             <el-table-column v-if="session.canPlatform('platform.plan.manage')" label="操作" width="130">
               <template #default="{ row }">
                 <el-button link type="primary" @click="openPlanDialog(row)">编辑</el-button>
@@ -332,9 +334,4 @@ onMounted(() => {
   font-size: 22px;
 }
 
-.toolbar {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
 </style>

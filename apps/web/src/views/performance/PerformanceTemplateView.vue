@@ -6,7 +6,9 @@ import * as performanceApi from '@/api/performance'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
+import { metaOf, PERFORMANCE_STATUS_META } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { PerformanceTemplate } from '@/api/types'
 
@@ -124,7 +126,9 @@ onMounted(load)
         <el-table-column prop="code" label="编码" width="160" />
         <el-table-column prop="name" label="名称" />
         <el-table-column prop="versionNo" label="版本" width="90" />
-        <el-table-column prop="status" label="状态" width="120" />
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }"><StatusTag :meta="metaOf(PERFORMANCE_STATUS_META, row.status)" size="small" /></template>
+        </el-table-column>
         <el-table-column label="评分项">
           <template #default="{ row }">
             {{ sectionSummary(row) }}

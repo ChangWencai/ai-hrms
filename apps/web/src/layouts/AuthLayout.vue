@@ -24,15 +24,6 @@
 
 <style scoped>
 .auth-shell {
-  --el-color-primary: #c2410c;
-  --el-color-primary-light-3: #d4673a;
-  --el-color-primary-light-5: #e39a76;
-  --el-color-primary-light-7: #f0c3ae;
-  --el-color-primary-light-8: #f6d8c9;
-  --el-color-primary-light-9: #fdf0e9;
-  --el-color-primary-dark-2: #9a3409;
-  --el-border-radius-base: 6px;
-
   display: flex;
   flex-direction: column;
   align-items: center;

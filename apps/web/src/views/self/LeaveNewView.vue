@@ -129,9 +129,16 @@ onMounted(load)
     <template v-else>
       <section class="card">
         <div class="balance-row">
-          <el-select v-model="leave.form.leaveTypeCode" style="max-width: 160px" @change="leave.updateForm({ leaveTypeCode: leave.form.leaveTypeCode })">
-            <el-option v-for="type in leave.leaveTypes" :key="type.code" :label="type.name" :value="type.code" />
-          </el-select>
+          <div class="leave-type">
+            <span class="field-label">假期类型</span>
+            <el-select
+              v-model="leave.form.leaveTypeCode"
+              aria-label="假期类型"
+              @change="leave.updateForm({ leaveTypeCode: leave.form.leaveTypeCode })"
+            >
+              <el-option v-for="type in leave.leaveTypes" :key="type.code" :label="type.name" :value="type.code" />
+            </el-select>
+          </div>
           <div class="balance">
             <span class="muted small">可用余额</span>
             <strong>{{ formatDays(leave.selectedBalance?.availableDays) }}</strong>
@@ -140,18 +147,22 @@ onMounted(load)
         <p v-if="leave.loadingAccounts" class="muted small">正在读取假期余额…</p>
 
         <el-form label-position="top" class="leave-form">
-          <el-form-item v-if="employmentOptions.length > 1" label="用工关系（多段时必须显式选择）">
+          <el-form-item
+            v-if="employmentOptions.length > 1"
+            label="用工关系（多段时必须显式选择）"
+            class="leave-form__full"
+          >
             <el-select v-model="leave.form.employmentId" style="width: 100%">
               <el-option v-for="item in employmentOptions" :key="item.employmentId" :label="item.label" :value="item.employmentId" />
             </el-select>
           </el-form-item>
-          <el-form-item label="开始日期">
+          <el-form-item label="开始日期" class="leave-form__date">
             <el-date-picker v-model="startDate" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" placeholder="选择开始日期" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="结束日期">
+          <el-form-item label="结束日期" class="leave-form__date">
             <el-date-picker v-model="endDate" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" placeholder="选择结束日期" style="width: 100%" />
           </el-form-item>
-          <el-form-item label="请假理由">
+          <el-form-item label="请假理由" class="leave-form__full">
             <el-input v-model="leave.form.reason" type="textarea" :rows="3" maxlength="200" show-word-limit placeholder="简要说明事由" />
           </el-form-item>
         </el-form>
@@ -219,7 +230,7 @@ onMounted(load)
 
 <style scoped>
 .leave-page {
-  max-width: 640px;
+  max-width: 720px;
   margin: 0 auto;
 }
 
@@ -227,22 +238,57 @@ onMounted(load)
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 16px;
+  margin-bottom: 20px;
+  padding: 14px 16px;
+  background: #f8f9fc;
+  border: 1px solid var(--ui-line);
+  border-radius: 10px;
+}
+
+.leave-type {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: min(240px, 60%);
 }
 
 .balance {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+  gap: 2px;
+  min-width: 100px;
 }
 
 .balance strong {
-  font-size: 20px;
+  color: var(--ui-accent-deep);
+  font-size: 22px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .leave-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
   margin-top: 8px;
+}
+
+.leave-form .el-form-item {
+  min-width: 0;
+}
+
+.leave-form__full {
+  grid-column: 1 / -1;
+}
+
+.leave-form__date {
+  grid-column: span 1;
+}
+
+.leave-form :deep(.el-date-editor) {
+  width: 100%;
 }
 
 .preview-button {
@@ -308,6 +354,31 @@ onMounted(load)
 
   :deep(.el-form-item__label) {
     font-size: 14px;
+  }
+}
+
+@media (max-width: 560px) {
+  .leave-form {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+  }
+
+  .leave-form__date,
+  .leave-form__full {
+    grid-column: 1;
+  }
+
+  .balance-row {
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .leave-type {
+    width: min(220px, 62%);
+  }
+
+  .balance {
+    min-width: 84px;
   }
 }
 </style>

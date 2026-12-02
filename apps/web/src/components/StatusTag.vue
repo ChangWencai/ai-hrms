@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import {
   Bell,
+  Calendar,
   CircleCheck,
   CircleClose,
   Clock,
@@ -33,6 +34,7 @@ const ICONS: Record<StatusIcon, Component> = {
   document: Document,
   lock: Lock,
   bell: Bell,
+  calendar: Calendar,
   promotion: Promotion,
   remove: RemoveFilled,
 }
@@ -80,8 +82,8 @@ const iconComponent = computed(() => ICONS[props.meta.icon] ?? InfoFilled)
 }
 
 .tone-primary {
-  color: #1d4ed8;
-  background: #eff6ff;
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
   border-color: #bfdbfe;
 }
 
@@ -112,6 +114,6 @@ const iconComponent = computed(() => ICONS[props.meta.icon] ?? InfoFilled)
 .tone-neutral {
   color: #4b5563;
   background: #f3f4f6;
-  border-color: #e5e7eb;
+  border-color: var(--ui-line);
 }
 </style>

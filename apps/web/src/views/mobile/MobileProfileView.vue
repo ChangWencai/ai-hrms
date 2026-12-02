@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import * as employeeApi from '@/api/employees'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
+import { EMPLOYMENT_STATUS_META, metaOf } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { EmployeeProfile } from '@/api/types'
 
@@ -30,6 +31,7 @@ async function load(): Promise<void> {
 
 const currentEmployment = computed(() => profile.value?.employments[0] ?? null)
 const currentAssignment = computed(() => profile.value?.assignments[0] ?? null)
+const employmentStatus = computed(() => metaOf(EMPLOYMENT_STATUS_META, currentEmployment.value?.status))
 
 onMounted(load)
 </script>
@@ -65,7 +67,11 @@ onMounted(load)
           </div>
           <div>
             <dt>用工状态</dt>
-            <dd>{{ currentEmployment?.status ?? '—' }}</dd>
+            <dd>
+              <span :class="['m-tag', 'm-tag--status', `m-tag--${employmentStatus.tone}`]">
+                {{ employmentStatus.label }}
+              </span>
+            </dd>
           </div>
           <div>
             <dt>直属上级</dt>

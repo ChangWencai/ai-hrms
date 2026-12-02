@@ -5,8 +5,10 @@ import * as payrollApi from '@/api/payroll'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
 import { formatDate } from '@/utils/format'
+import { metaOf, PAYROLL_STATUS_META } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { Payslip } from '@/api/types'
 
@@ -63,7 +65,11 @@ onMounted(load)
           <template #default="{ row }">{{ money(row.net) }}</template>
         </el-table-column>
         <el-table-column prop="currency" label="币种" width="90" />
-        <el-table-column prop="status" label="状态" />
+        <el-table-column label="状态" width="130">
+          <template #default="{ row }">
+            <StatusTag :meta="metaOf(PAYROLL_STATUS_META, row.status)" size="small" />
+          </template>
+        </el-table-column>
       </el-table>
     </el-card>
   </div>

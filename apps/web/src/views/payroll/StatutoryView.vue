@@ -3,15 +3,26 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as payrollApi from '@/api/payroll'
+import { useEmploymentDirectory } from '@/composables/useEmploymentDirectory'
+import { localDateString } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import type { RegionalContributionRule } from '@/api/types'
+import { metaOf, PAYROLL_STATUS_META } from '@/utils/status'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
+const {
+  canReadDirectory: canReadEmployeeDirectory,
+  employments,
+  loading: employeeLoading,
+  unavailable: employeeLookupUnavailable,
+  load: loadEmployments,
+} = useEmploymentDirectory(tenantId)
 const activeTab = ref('rules')
 
 const rules = ref<RegionalContributionRule[]>([])
@@ -52,7 +63,7 @@ const ruleForm = ref({
 })
 
 function startRule(): void {
-  ruleForm.value.effectiveFrom = new Date().toISOString().slice(0, 10)
+  ruleForm.value.effectiveFrom = localDateString()
   editingRule.value = true
 }
 
@@ -109,16 +120,21 @@ function startProfile(): void {
     regionCode: ruleForm.value.regionCode,
     baseAmount: '',
     housingFundBase: '',
-    validFrom: new Date().toISOString().slice(0, 10),
+    validFrom: localDateString(),
   }
   editingProfile.value = true
+  if (canReadEmployeeDirectory.value) {
+    void loadEmployments()
+  }
 }
 
 async function saveProfile(): Promise<void> {
+  if (submitting.value) return
   if (!profileForm.value.employmentId || !profileForm.value.baseAmount) {
     localError.value = toApiError(new Error('用工关系与缴费基数均为必填'))
     return
   }
+  submitting.value = true
   try {
     await payrollApi.setStatutoryProfile(tenantId.value, {
       employmentId: profileForm.value.employmentId,
@@ -161,29 +177,46 @@ onMounted(load)
               <el-input v-model="ruleForm.regionCode" placeholder="如 310000" />
             </el-form-item>
             <el-form-item label="基数下限 / 上限">
-              <el-input v-model="ruleForm.baseMin" placeholder="7000" style="width: 140px" />
-              <el-input v-model="ruleForm.baseMax" placeholder="36000" style="width: 140px; margin-left: 8px" />
+              <div class="statutory-view__paired-fields">
+                <el-input v-model="ruleForm.baseMin" placeholder="下限" aria-label="缴费基数下限" />
+                <el-input v-model="ruleForm.baseMax" placeholder="上限" aria-label="缴费基数上限" />
+              </div>
             </el-form-item>
             <el-form-item label="养老 个人/单位">
-              <el-input v-model="ruleForm.pensionEmployee" style="width: 100px" />
-              <el-input v-model="ruleForm.pensionEmployer" style="width: 100px; margin-left: 8px" />
+              <div class="statutory-view__paired-fields">
+                <el-input v-model="ruleForm.pensionEmployee" placeholder="个人 %" aria-label="养老个人缴费比例" />
+                <el-input v-model="ruleForm.pensionEmployer" placeholder="单位 %" aria-label="养老单位缴费比例" />
+              </div>
             </el-form-item>
             <el-form-item label="医疗 个人/单位">
-              <el-input v-model="ruleForm.medicalEmployee" style="width: 100px" />
-              <el-input v-model="ruleForm.medicalEmployer" style="width: 100px; margin-left: 8px" />
+              <div class="statutory-view__paired-fields">
+                <el-input v-model="ruleForm.medicalEmployee" placeholder="个人 %" aria-label="医疗个人缴费比例" />
+                <el-input v-model="ruleForm.medicalEmployer" placeholder="单位 %" aria-label="医疗单位缴费比例" />
+              </div>
             </el-form-item>
             <el-form-item label="失业 个人/单位">
-              <el-input v-model="ruleForm.unemploymentEmployee" style="width: 100px" />
-              <el-input v-model="ruleForm.unemploymentEmployer" style="width: 100px; margin-left: 8px" />
+              <div class="statutory-view__paired-fields">
+                <el-input v-model="ruleForm.unemploymentEmployee" placeholder="个人 %" aria-label="失业个人缴费比例" />
+                <el-input v-model="ruleForm.unemploymentEmployer" placeholder="单位 %" aria-label="失业单位缴费比例" />
+              </div>
             </el-form-item>
             <el-form-item label="公积金 个人/单位">
-              <el-input v-model="ruleForm.housingEmployee" style="width: 100px" />
-              <el-input v-model="ruleForm.housingEmployer" style="width: 100px; margin-left: 8px" />
+              <div class="statutory-view__paired-fields">
+                <el-input v-model="ruleForm.housingEmployee" placeholder="个人 %" aria-label="公积金个人缴费比例" />
+                <el-input v-model="ruleForm.housingEmployer" placeholder="单位 %" aria-label="公积金单位缴费比例" />
+              </div>
             </el-form-item>
             <el-form-item label="生效日期">
-              <el-input v-model="ruleForm.effectiveFrom" placeholder="YYYY-MM-DD" />
+              <el-date-picker
+                v-model="ruleForm.effectiveFrom"
+                type="date"
+                format="YYYY-MM-DD"
+                value-format="YYYY-MM-DD"
+                placeholder="选择生效日期"
+                style="width: 100%"
+              />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="form-actions">
               <el-button type="primary" :loading="submitting" @click="saveRule">保存</el-button>
               <el-button @click="editingRule = false">取消</el-button>
             </el-form-item>
@@ -198,7 +231,11 @@ onMounted(load)
               <template #default="{ row }">{{ row.parameters.baseMin }} – {{ row.parameters.baseMax }}</template>
             </el-table-column>
             <el-table-column prop="effectiveFrom" label="生效日期" width="140" />
-            <el-table-column prop="status" label="状态" />
+            <el-table-column label="状态">
+              <template #default="{ row }">
+                <StatusTag :meta="metaOf(PAYROLL_STATUS_META, row.status)" size="small" />
+              </template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-tab-pane>
@@ -213,8 +250,27 @@ onMounted(load)
           </template>
 
           <el-form v-if="editingProfile" label-width="110px" class="statutory-view__form">
-            <el-form-item label="用工关系 ID">
-              <el-input v-model="profileForm.employmentId" placeholder="如 empl_xxx" />
+            <el-form-item label="员工">
+              <el-select
+                v-if="canReadEmployeeDirectory && !employeeLookupUnavailable"
+                v-model="profileForm.employmentId"
+                filterable
+                :loading="employeeLoading"
+                :disabled="employeeLoading"
+                placeholder="搜索姓名、工号或部门"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in employments"
+                  :key="item.employmentId"
+                  :label="item.label"
+                  :value="item.employmentId"
+                />
+              </el-select>
+              <el-input v-else v-model="profileForm.employmentId" placeholder="输入用工关系编号" />
+              <p v-if="employeeLookupUnavailable && canReadEmployeeDirectory" class="statutory-view__hint">
+                员工列表暂不可用，请输入用工关系编号。
+              </p>
             </el-form-item>
             <el-form-item label="地区代码">
               <el-input v-model="profileForm.regionCode" />
@@ -226,9 +282,16 @@ onMounted(load)
               <el-input v-model="profileForm.housingFundBase" placeholder="留空则同缴费基数" />
             </el-form-item>
             <el-form-item label="生效日期">
-              <el-input v-model="profileForm.validFrom" placeholder="YYYY-MM-DD" />
+              <el-date-picker
+                v-model="profileForm.validFrom"
+                type="date"
+                format="YYYY-MM-DD"
+                value-format="YYYY-MM-DD"
+                placeholder="选择生效日期"
+                style="width: 100%"
+              />
             </el-form-item>
-            <el-form-item>
+            <el-form-item class="form-actions">
               <el-button type="primary" :loading="submitting" @click="saveProfile">保存</el-button>
               <el-button @click="editingProfile = false">取消</el-button>
             </el-form-item>
@@ -250,5 +313,52 @@ onMounted(load)
 
 .statutory-view__form {
   margin-bottom: 16px;
+}
+
+.statutory-view__paired-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: min(100%, 320px);
+  min-width: 0;
+}
+
+.statutory-view__hint {
+  margin: 6px 0 0;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .statutory-view__form :deep(.el-form-item) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 16px;
+  }
+
+  .statutory-view__form :deep(.el-form-item__label) {
+    width: auto !important;
+    height: auto;
+    margin: 0 0 5px;
+    padding: 0;
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  .statutory-view__form :deep(.el-form-item__content) {
+    min-width: 0;
+    margin-left: 0 !important;
+  }
+
+  .statutory-view__paired-fields {
+    width: 100%;
+  }
+
+  .statutory-view__form :deep(.form-actions .el-form-item__content),
+  .statutory-view__form :deep(.form-actions .el-button) {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 </style>

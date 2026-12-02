@@ -7,7 +7,7 @@ import * as orgApi from '@/api/org'
 import { useSessionStore } from '@/stores/session'
 import { toApiError, versionConflictMessage } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
-import { formatDate } from '@/utils/format'
+import { formatDate, localDateString } from '@/utils/format'
 import { EMPLOYMENT_STATUS_META } from '@/utils/status'
 import StatusTag from '@/components/StatusTag.vue'
 import SensitiveValue from '@/components/SensitiveValue.vue'
@@ -53,7 +53,7 @@ async function openChangeDialog(): Promise<void> {
   changeForm.reason = ''
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
-  changeForm.effectiveFrom = tomorrow.toISOString().slice(0, 10)
+  changeForm.effectiveFrom = localDateString(tomorrow)
   changeVisible.value = true
   try {
     const [deptResult, posResult] = await Promise.all([
@@ -296,7 +296,14 @@ onMounted(load)
       />
       <el-form label-width="110px" class="change-form">
         <el-form-item label="生效日期">
-          <el-input v-model="changeForm.effectiveFrom" placeholder="YYYY-MM-DD" />
+          <el-date-picker
+            v-model="changeForm.effectiveFrom"
+            type="date"
+            format="YYYY-MM-DD"
+            value-format="YYYY-MM-DD"
+            placeholder="选择生效日期"
+            style="width: 100%"
+          />
         </el-form-item>
         <el-form-item label="变动原因">
           <el-select v-model="changeForm.changeReasonCode" style="width: 100%">

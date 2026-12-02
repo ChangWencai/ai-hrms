@@ -7,7 +7,7 @@ import { useSessionStore } from '@/stores/session'
 import { useCursorList } from '@/composables/useCursorList'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
-import { formatDate, formatDateTime, formatFileSize } from '@/utils/format'
+import { formatDate, formatDateTime, formatFileSize, localDateString } from '@/utils/format'
 import { DOCUMENT_STATUS_META, INDEX_STATUS_META, metaOf } from '@/utils/status'
 import StatusTag from '@/components/StatusTag.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -29,7 +29,7 @@ const selectedFile = shallowRef<File | null>(null)
 const uploadForm = ref({
   title: '',
   visibility: 'tenant' as 'tenant' | 'restricted',
-  effectiveFrom: new Date().toISOString().slice(0, 10),
+  effectiveFrom: localDateString(),
 })
 const aclForm = ref({ subjectType: 'members' as 'members' | 'roles' | 'departments', subjectIdsText: '' })
 const localError = ref<ApiError | null>(null)

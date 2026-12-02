@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ArrowDown } from '@element-plus/icons-vue'
+import { ArrowDown, Menu as MenuIcon } from '@element-plus/icons-vue'
 import { useSessionStore } from '@/stores/session'
 import { useWorkflowStore } from '@/stores/workflow'
 import { enterpriseNav } from '@/router/nav'
@@ -88,6 +88,14 @@ watch(tenantId, loadPending)
   <div class="app-shell">
     <header class="app-bar">
       <div class="app-bar__left">
+        <button
+          type="button"
+          class="app-mobile-trigger"
+          aria-label="打开导航"
+          @click="drawerOpen = true"
+        >
+          <el-icon><MenuIcon /></el-icon>
+        </button>
         <router-link :to="'/t/' + tenantId" class="app-brand">
           <span class="app-brand__tenant">{{ tenantName }}</span>
           <span class="app-brand__product">AI Native HR</span>
@@ -129,8 +137,9 @@ watch(tenantId, loadPending)
         </router-link>
 
         <el-dropdown v-if="activeMemberships.length > 1" trigger="click" @command="handleTenantCommand">
-          <button type="button" class="app-user">
-            切换企业
+          <button type="button" class="app-user" aria-label="切换企业">
+            <span class="app-user__label app-user__label--full">切换企业</span>
+            <span class="app-user__label app-user__label--compact">企业</span>
             <el-icon><ArrowDown /></el-icon>
           </button>
           <template #dropdown>
@@ -149,7 +158,7 @@ watch(tenantId, loadPending)
 
         <el-dropdown trigger="click" @command="handleUserCommand">
           <button type="button" class="app-user">
-            {{ session.displayName }}
+            <span class="app-user__label app-user__label--name">{{ session.displayName }}</span>
             <el-icon><ArrowDown /></el-icon>
           </button>
           <template #dropdown>
@@ -199,7 +208,6 @@ watch(tenantId, loadPending)
       <router-view />
     </main>
 
-    <button type="button" class="app-mobile-trigger" aria-label="打开导航" @click="drawerOpen = true">菜单</button>
     <el-drawer v-model="drawerOpen" direction="ltr" size="260px" title="导航">
       <div class="drawer-nav">
         <template v-for="item in navItems" :key="item.to">
@@ -221,16 +229,6 @@ watch(tenantId, loadPending)
 
 <style scoped>
 .app-shell {
-  /* 顶栏 + 内容:石墨中性底,细线分层,橙色只留给主操作与待办计数。 */
-  --el-color-primary: #c2410c;
-  --el-color-primary-light-3: #d4673a;
-  --el-color-primary-light-5: #e39a76;
-  --el-color-primary-light-7: #f0c3ae;
-  --el-color-primary-light-8: #f6d8c9;
-  --el-color-primary-light-9: #fdf0e9;
-  --el-color-primary-dark-2: #9a3409;
-  --el-border-radius-base: 6px;
-
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -309,9 +307,9 @@ watch(tenantId, loadPending)
 }
 
 .app-nav__item.is-active {
-  color: var(--ui-ink);
+  color: var(--ui-accent);
   font-weight: 600;
-  border-bottom-color: var(--ui-ink);
+  border-bottom-color: var(--ui-accent);
 }
 
 .app-nav__more {
@@ -363,6 +361,10 @@ watch(tenantId, loadPending)
   cursor: pointer;
 }
 
+.app-user__label {
+  white-space: nowrap;
+}
+
 .app-user:hover {
   color: var(--ui-ink);
 }
@@ -398,9 +400,9 @@ watch(tenantId, loadPending)
 }
 
 .app-tabs__item.is-active {
-  color: var(--ui-ink);
+  color: var(--ui-accent);
   font-weight: 600;
-  border-bottom-color: var(--ui-ink);
+  border-bottom-color: var(--ui-accent);
 }
 
 .app-main {
@@ -417,7 +419,7 @@ watch(tenantId, loadPending)
   padding: 20px 24px;
   background: var(--ui-surface);
   border: 1px solid var(--ui-line);
-  border-left: 3px solid var(--ui-ink);
+  border-left: 3px solid var(--ui-accent);
 }
 
 .app-welcome h2 {
@@ -450,13 +452,23 @@ watch(tenantId, loadPending)
 }
 
 .drawer-link {
-  padding: 8px 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
   border: 0;
   background: none;
   color: var(--ui-ink);
   font-family: inherit;
   font-size: 14px;
+  text-align: left;
   cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.drawer-link:hover {
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
 }
 
 .drawer-link--child {
@@ -475,6 +487,31 @@ watch(tenantId, loadPending)
     display: none;
   }
 
+  .app-bar__left {
+    gap: 8px;
+  }
+
+  .app-mobile-trigger {
+    display: inline-flex;
+    flex: 0 0 44px;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ui-ink-soft);
+    cursor: pointer;
+    transition: color 160ms ease, background-color 160ms ease;
+  }
+
+  .app-mobile-trigger:hover {
+    color: var(--ui-accent-deep);
+    background: var(--ui-accent-soft);
+  }
+
   .app-tabs {
     top: 52px;
   }
@@ -484,23 +521,83 @@ watch(tenantId, loadPending)
   }
 
   .app-main {
-    padding: 20px 16px 48px;
+    padding: 20px 16px calc(48px + env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (max-width: 480px) {
+  .app-brand {
+    min-width: 0;
+    max-width: 84px;
   }
 
-  .app-mobile-trigger {
-    display: block;
-    position: fixed;
-    right: 16px;
-    bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-    padding: 10px 16px;
-    border: 0;
-    border-radius: 6px;
-    background: var(--ui-ink);
-    color: #fff;
-    font-family: inherit;
-    font-size: 13px;
-    box-shadow: 0 2px 10px rgba(23, 25, 28, 0.18);
-    z-index: 30;
+  .app-brand__tenant {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .app-brand__product {
+    display: none;
+  }
+
+  .app-bar__right {
+    gap: 8px;
+  }
+
+  .app-todo,
+  .app-user__label {
+    white-space: nowrap;
+  }
+
+  .app-user__label--compact {
+    display: none;
+  }
+
+  .app-user {
+    padding: 6px 4px;
+  }
+}
+
+@media (max-width: 360px) {
+  .app-bar {
+    gap: 6px;
+    padding: 0 12px;
+  }
+
+  .app-bar__left {
+    flex: 1 1 auto;
+    overflow: hidden;
+  }
+
+  .app-bar__right {
+    flex: 0 0 auto;
+    min-width: max-content;
+    gap: 6px;
+  }
+
+  .app-brand {
+    flex: 1 1 auto;
+    max-width: none;
+  }
+
+  .app-user {
+    gap: 2px;
+    padding-right: 2px;
+    padding-left: 2px;
+  }
+
+  .app-user__label--full {
+    display: none;
+  }
+
+  .app-user__label--compact {
+    display: inline;
+  }
+
+  .app-user__label--name {
+    max-width: 32px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 </style>

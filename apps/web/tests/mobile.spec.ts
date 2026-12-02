@@ -5,6 +5,7 @@ import { routes } from '@/router/routes'
 import MobileLeaveView from '@/views/mobile/MobileLeaveView.vue'
 import type { LeavePreview } from '@/api/types'
 import { ApiError } from '@/utils/apiError'
+import { localDateString } from '@/utils/format'
 import { freshApp, loginAs, makeRouter } from './helpers'
 import * as employeeApi from '@/api/employees'
 import * as leaveApi from '@/api/leave'
@@ -58,6 +59,31 @@ describe('移动端 H5 复用接口', () => {
 })
 
 describe('移动端页面', () => {
+  it('请假默认日期使用本地日历日', async () => {
+    const originalTimezone = process.env.TZ
+    process.env.TZ = 'Asia/Shanghai'
+    freshApp()
+    await loginAs('13900000000')
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-01T16:30:00.000Z'))
+    const tomorrow = new Date()
+    tomorrow.setDate(tomorrow.getDate() + 1)
+    const router = makeRouter()
+    await router.push('/')
+    const leave = mount(MobileLeaveView, { global: { plugins: [router] } })
+    try {
+      await flushPromises()
+      const dateInputs = leave.findAll<HTMLInputElement>('input[type="date"]')
+      expect(dateInputs[0].element.value).toBe(localDateString(tomorrow))
+      expect(localDateString(tomorrow)).toBe('2026-12-03')
+    } finally {
+      leave.unmount()
+      vi.useRealTimers()
+      if (originalTimezone === undefined) delete process.env.TZ
+      else process.env.TZ = originalTimezone
+    }
+  })
+
   it('在 /m 主区域渲染实际子页，切换标签后展示请假页', async () => {
     freshApp()
     await loginAs('13900000000')
@@ -69,6 +95,7 @@ describe('移动端页面', () => {
       await wrapper.get('.m-tabs__item:nth-child(2)').trigger('click')
       await vi.waitFor(() => expect(wrapper.get('main').text()).toContain('试算天数'))
       expect(wrapper.get('.m-tabs__item--active').text()).toBe('请假')
+      expect(wrapper.get('.m-tabs__item--active').attributes('aria-current')).toBe('page')
     } finally {
       wrapper.unmount()
     }

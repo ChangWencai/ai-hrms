@@ -75,7 +75,7 @@ onMounted(load)
 
     <el-card shadow="never" class="block">
       <template #header>提交申请</template>
-      <el-form label-width="96px">
+      <el-form class="certificate-form" label-position="top">
         <el-form-item label="证明类型">
           <el-select v-model="form.certificateType" placeholder="请选择">
             <el-option label="在职证明" value="employment_proof" />
@@ -119,4 +119,23 @@ onMounted(load)
 <style scoped>
 .page { display: flex; flex-direction: column; gap: 16px; }
 .block { width: 100%; }
+
+.certificate-form {
+  max-width: 560px;
+}
+
+.certificate-form :deep(.el-select),
+.certificate-form :deep(.el-input) {
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .certificate-form :deep(.el-form-item) {
+    margin-bottom: 16px;
+  }
+
+  .certificate-form :deep(.el-button) {
+    width: 100%;
+  }
+}
 </style>

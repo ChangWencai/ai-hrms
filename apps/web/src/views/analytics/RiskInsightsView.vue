@@ -51,14 +51,22 @@ onMounted(load)
 
     <ErrorNotice v-if="localError" :error="localError" @retry="load" />
 
-    <el-card shadow="never" class="risk-view__filter">
-      <div class="risk-view__range">
-        <el-input v-model="range.from" placeholder="开始日期 YYYY-MM-DD" style="width: 180px" />
-        <el-input v-model="range.to" placeholder="结束日期 YYYY-MM-DD" style="width: 180px" />
-        <el-button type="primary" :loading="loading" @click="load">扫描</el-button>
+    <el-card shadow="never" class="risk-view__filter filter-panel">
+      <div class="risk-view__range filter-grid">
+        <div class="filter-field">
+          <label for="risk-from">开始日期</label>
+          <el-date-picker id="risk-from" v-model="range.from" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" placeholder="选择日期" />
+        </div>
+        <div class="filter-field">
+          <label for="risk-to">结束日期</label>
+          <el-date-picker id="risk-to" v-model="range.to" type="date" format="YYYY-MM-DD" value-format="YYYY-MM-DD" placeholder="选择日期" />
+        </div>
+        <div class="filter-actions">
+          <el-button type="primary" :loading="loading" @click="load">扫描风险</el-button>
+        </div>
       </div>
-      <p v-if="result" class="muted small">
-        观察期 {{ formatDate(result.from) }} 至 {{ formatDate(result.to) }}
+      <p v-if="result" class="risk-view__period muted small">
+        本次扫描范围：{{ formatDate(result.from) }} 至 {{ formatDate(result.to) }}
       </p>
     </el-card>
 
@@ -103,10 +111,31 @@ onMounted(load)
 }
 
 .risk-view__range {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  align-items: center;
+  grid-template-columns: repeat(2, minmax(0, 12rem)) max-content;
+}
+
+.risk-view__period {
+  margin-top: 12px;
+}
+
+@container (max-width: 31rem) {
+  .risk-view__range {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .risk-view__range .filter-actions {
+    grid-column: 1 / -1;
+  }
+
+  .risk-view__range .el-button {
+    flex: 1;
+  }
+}
+
+@container (max-width: 21rem) {
+  .risk-view__range {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .risk-view__notes {

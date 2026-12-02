@@ -217,8 +217,9 @@ watch(tenantId, () => {
 
     <div v-if="canReadMembers" class="members-layout">
     <div class="card">
-      <div class="table-scroll">
+      <div class="table-scroll members-desktop-table">
         <el-table
+          v-if="members.length > 0 || loading"
           :data="members"
           v-loading="loading"
           size="small"
@@ -252,7 +253,7 @@ watch(tenantId, () => {
           <el-table-column label="加入日期" width="120">
             <template #default="{ row }">{{ formatDate(row.joinedAt) }}</template>
           </el-table-column>
-          <el-table-column v-if="canAssignRoles" label="操作" width="110" fixed="right">
+          <el-table-column v-if="canAssignRoles" label="操作" width="110" :fixed="wide ? 'right' : false">
             <template #default="{ row }">
               <el-button text size="small" type="primary" :disabled="loading || !activeRoles.length" @click="openRoleDialog(row)">分配角色</el-button>
             </template>
@@ -260,6 +261,52 @@ watch(tenantId, () => {
         </el-table>
       </div>
       <el-empty v-if="!loading && !error && members.length === 0" description="还没有成员" :image-size="72" />
+      <div v-if="members.length > 0" class="members-mobile-list">
+        <article v-for="member in members" :key="member.membershipId" class="member-mobile-card">
+          <div class="member-mobile-card__head">
+            <strong>{{ member.displayName }}</strong>
+            <StatusTag
+              :meta="member.status === 'active'
+                ? { label: '有效', tone: 'success', icon: 'check' }
+                : member.status === 'invited'
+                  ? { label: '待接受邀请', tone: 'warning', icon: 'clock' }
+                  : { label: '已失效', tone: 'neutral', icon: 'remove' }"
+            />
+          </div>
+          <dl class="member-mobile-card__details">
+            <div>
+              <dt>角色</dt>
+              <dd>
+                <el-tag v-for="role in member.roles" :key="typeof role === 'string' ? role : role.roleId" size="small" class="role-tag">
+                  {{ roleName(role) }}
+                </el-tag>
+              </dd>
+            </div>
+            <div v-if="isMock && member.phone">
+              <dt>手机号</dt>
+              <dd><SensitiveValue :field="member.phone" /></dd>
+            </div>
+            <div v-if="isMock && member.email">
+              <dt>邮箱</dt>
+              <dd><SensitiveValue :field="member.email" /></dd>
+            </div>
+            <div>
+              <dt>加入日期</dt>
+              <dd>{{ formatDate(member.joinedAt) }}</dd>
+            </div>
+          </dl>
+          <el-button
+            v-if="canAssignRoles"
+            type="primary"
+            plain
+            size="small"
+            :disabled="loading || !activeRoles.length"
+            @click="openRoleDialog(member)"
+          >
+            分配角色
+          </el-button>
+        </article>
+      </div>
       <el-button v-if="nextCursor" :loading="loading" @click="loadMore">加载更多成员</el-button>
       <p class="muted small">
         账号维护与读取薪酬、证件或 HR 业务资料分别授权；有成员管理能力不代表能查看全部人事资料。
@@ -360,7 +407,7 @@ watch(tenantId, () => {
 }
 
 :deep(.el-table__row.is-selected) {
-  background: #f1efeb;
+  background: var(--ui-accent-soft);
 }
 
 .member-detail {
@@ -434,5 +481,73 @@ watch(tenantId, () => {
   flex-direction: column;
   gap: 8px;
   margin-bottom: 12px;
+}
+
+.members-mobile-list {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .members-desktop-table {
+    display: none;
+  }
+
+  .members-mobile-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .member-mobile-card {
+    min-width: 0;
+    padding: 14px;
+    background: var(--ui-surface);
+    border: 1px solid var(--ui-line);
+    border-radius: 9px;
+  }
+
+  .member-mobile-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .member-mobile-card__head strong {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .member-mobile-card__details {
+    display: grid;
+    gap: 9px;
+    margin: 12px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--ui-line);
+  }
+
+  .member-mobile-card__details > div {
+    display: grid;
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: 8px;
+    align-items: start;
+  }
+
+  .member-mobile-card__details dt {
+    color: var(--ui-ink-soft);
+    font-size: 13px;
+  }
+
+  .member-mobile-card__details dd {
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+
+  .member-mobile-card > .el-button {
+    width: 100%;
+    margin-top: 12px;
+  }
 }
 </style>

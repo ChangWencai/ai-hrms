@@ -179,14 +179,21 @@ onMounted(load)
 
     <el-card shadow="never" class="designer__toolbar">
       <div class="designer__toolbar-inner">
-        <el-select v-model="selected" style="width: 220px" @change="load">
+        <el-select v-model="selected" class="designer__template-select" @change="load">
           <el-option v-for="item in templates" :key="item.code" :label="item.label" :value="item.code" />
         </el-select>
         <span v-if="config" class="muted small">当前版本 v{{ config.versionNo }}</span>
         <div class="designer__toolbar-actions">
           <el-button size="small" @click="addNode">新增节点</el-button>
           <el-button size="small" @click="load">重置</el-button>
-          <el-button type="primary" size="small" :loading="saving" :disabled="!!validationError" @click="save">
+          <el-button
+            class="designer__publish"
+            type="primary"
+            size="small"
+            :loading="saving"
+            :disabled="!!validationError"
+            @click="save"
+          >
             保存并发布
           </el-button>
         </div>
@@ -312,9 +319,15 @@ onMounted(load)
   flex-wrap: wrap;
 }
 
+.designer__template-select {
+  width: 220px;
+  max-width: 100%;
+}
+
 .designer__toolbar-actions {
   margin-left: auto;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -326,8 +339,8 @@ onMounted(load)
 }
 
 .designer__canvas {
-  background: #f7f8fb;
-  border: 1px dashed #d6dbe6;
+  background: var(--ui-bg);
+  border: 1px dashed var(--ui-line-strong);
   border-radius: 12px;
   padding: 20px 16px 28px;
 }
@@ -335,7 +348,7 @@ onMounted(load)
 .designer__canvas-tip {
   margin: 0 0 14px;
   font-size: 12px;
-  color: #8a92a6;
+  color: var(--ui-ink-soft);
 }
 
 .designer__slot {
@@ -348,9 +361,9 @@ onMounted(load)
   width: 100%;
   max-width: 520px;
   padding: 12px 14px;
-  background: #ffffff;
-  border: 1px solid #e4e8f0;
-  border-left: 4px solid #8a92a6;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-left: 4px solid var(--ui-line-strong);
   border-radius: 10px;
   cursor: grab;
   transition: box-shadow 0.15s ease, border-color 0.15s ease;
@@ -361,20 +374,20 @@ onMounted(load)
 }
 
 .node--active {
-  border-color: #2f6fed;
-  box-shadow: 0 0 0 2px rgba(47, 111, 237, 0.16);
+  border-color: var(--ui-accent);
+  box-shadow: 0 0 0 3px var(--ui-focus-ring);
 }
 
 .node--manager {
-  border-left-color: #2f6fed;
+  border-left-color: var(--ui-accent);
 }
 
 .node--permission {
-  border-left-color: #7a5af8;
+  border-left-color: #7c3aed;
 }
 
 .node--member {
-  border-left-color: #12b76a;
+  border-left-color: #059669;
 }
 
 .node__head {
@@ -391,7 +404,7 @@ onMounted(load)
   height: 20px;
   font-size: 12px;
   color: #ffffff;
-  background: #8a92a6;
+  background: var(--ui-accent);
   border-radius: 50%;
 }
 
@@ -404,27 +417,40 @@ onMounted(load)
   margin-left: auto;
   padding: 2px 8px;
   font-size: 12px;
-  color: #5b6478;
-  background: #eef1f6;
+  color: var(--ui-ink-soft);
+  background: #f2f4f7;
   border-radius: 10px;
 }
 
 .node__summary {
   margin: 6px 0 8px;
   font-size: 12px;
-  color: #6b7488;
+  color: var(--ui-ink-soft);
   word-break: break-all;
 }
 
 .node__foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+.node__ops {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.node__ops .el-button + .el-button {
+  margin-left: 0;
 }
 
 .node__due {
   font-size: 12px;
-  color: #8a92a6;
+  color: var(--ui-ink-soft);
 }
 
 .connector {
@@ -438,12 +464,12 @@ onMounted(load)
 .connector__line {
   width: 2px;
   height: 18px;
-  background: #cbd2e0;
+  background: var(--ui-line-strong);
 }
 
 .connector__arrow {
   font-size: 10px;
-  color: #cbd2e0;
+  color: var(--ui-line-strong);
 }
 
 .designer__terminal {
@@ -453,13 +479,13 @@ onMounted(load)
   gap: 6px;
   margin-top: 8px;
   font-size: 12px;
-  color: #8a92a6;
+  color: var(--ui-ink-soft);
 }
 
 .designer__terminal-dot {
   width: 8px;
   height: 8px;
-  background: #12b76a;
+  background: #059669;
   border-radius: 50%;
 }
 
@@ -467,9 +493,10 @@ onMounted(load)
   position: sticky;
   top: 16px;
   padding: 16px;
-  background: #ffffff;
-  border: 1px solid #e4e8f0;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
   border-radius: 12px;
+  box-shadow: var(--ui-shadow-sm);
 }
 
 .designer__panel-title {
@@ -489,6 +516,55 @@ onMounted(load)
 
   .designer__panel {
     position: static;
+  }
+}
+
+@media (max-width: 600px) {
+  .designer__toolbar-inner {
+    align-items: stretch;
+  }
+
+  .designer__template-select {
+    width: 100%;
+  }
+
+  .designer__toolbar-actions {
+    width: 100%;
+    margin-left: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .designer__toolbar-actions .el-button {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+  }
+
+  .designer__toolbar-actions .designer__publish {
+    grid-column: 1 / -1;
+  }
+
+  .designer__canvas {
+    padding: 16px 12px 20px;
+  }
+
+  .node {
+    max-width: none;
+    padding: 12px;
+  }
+
+  .node__due,
+  .node__ops {
+    width: 100%;
+  }
+
+  .node__ops {
+    justify-content: flex-end;
+  }
+
+  .designer__panel {
+    padding: 14px;
   }
 }
 </style>

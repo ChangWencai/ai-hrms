@@ -83,12 +83,12 @@ function go(item: NavItem): void {
   min-height: 100%;
   display: flex;
   flex-direction: column;
-  background: #f8fafc;
+  background: var(--ui-bg);
 }
 
 .self-header {
-  background: #fff;
-  border-bottom: 1px solid var(--aihr-border);
+  background: var(--ui-surface);
+  border-bottom: 1px solid var(--ui-line);
   position: sticky;
   top: 0;
   z-index: 10;
@@ -127,19 +127,27 @@ function go(item: NavItem): void {
 }
 
 .tab-item {
-  border: 1px solid var(--aihr-border);
-  background: #fff;
+  min-height: 44px;
+  border: 1px solid var(--ui-line);
+  background: var(--ui-surface);
   border-radius: 999px;
   padding: 6px 16px;
   font-size: 14px;
-  color: var(--aihr-text);
+  color: var(--ui-ink);
   cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease, border-color 160ms ease;
+}
+
+.tab-item:hover {
+  border-color: #bfdbfe;
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
 }
 
 .tab-item.active {
-  border-color: var(--aihr-primary);
-  color: var(--aihr-primary);
-  background: var(--aihr-primary-soft);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
 }
 
 .self-nav {
@@ -147,8 +155,8 @@ function go(item: NavItem): void {
   bottom: 0;
   display: grid;
   grid-template-columns: repeat(4, 1fr);
-  background: #fff;
-  border-top: 1px solid var(--aihr-border);
+  background: var(--ui-surface);
+  border-top: 1px solid var(--ui-line);
   padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
   z-index: 20;
 }
@@ -157,17 +165,24 @@ function go(item: NavItem): void {
   border: none;
   background: transparent;
   display: flex;
+  min-height: 44px;
   flex-direction: column;
   align-items: center;
   gap: 2px;
   padding: 6px 0;
   font-size: 12px;
-  color: var(--aihr-text-muted);
+  color: var(--ui-ink-soft);
   cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+
+.nav-item:hover {
+  color: var(--ui-accent-deep);
+  background: var(--ui-accent-soft);
 }
 
 .nav-item.active {
-  color: var(--aihr-primary);
+  color: var(--ui-accent);
   font-weight: 600;
 }
 

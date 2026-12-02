@@ -7,6 +7,7 @@ import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
 import { toApiError } from '@/utils/apiError'
+import { localDateString } from '@/utils/format'
 import type { ApiError } from '@/utils/apiError'
 import type { AttendancePolicy } from '@/api/types'
 
@@ -42,8 +43,7 @@ async function load(): Promise<void> {
 }
 
 function startEdit(): void {
-  const today = new Date().toISOString().slice(0, 10)
-  form.value.effectiveFrom = form.value.effectiveFrom || today
+  form.value.effectiveFrom = form.value.effectiveFrom || localDateString()
   editing.value = true
 }
 
@@ -100,18 +100,37 @@ onMounted(load)
 
         <el-form v-if="editing" label-width="120px" class="attendance-policy-view__form">
           <el-form-item label="上班时间">
-            <el-input v-model="form.workStart" placeholder="09:00" />
+            <el-time-picker
+              v-model="form.workStart"
+              format="HH:mm"
+              value-format="HH:mm"
+              placeholder="选择上班时间"
+              class="attendance-policy-view__control"
+            />
           </el-form-item>
           <el-form-item label="下班时间">
-            <el-input v-model="form.workEnd" placeholder="18:00" />
+            <el-time-picker
+              v-model="form.workEnd"
+              format="HH:mm"
+              value-format="HH:mm"
+              placeholder="选择下班时间"
+              class="attendance-policy-view__control"
+            />
           </el-form-item>
           <el-form-item label="时区">
-            <el-input v-model="form.timezone" placeholder="Asia/Shanghai" />
+            <el-input v-model="form.timezone" placeholder="例如 Asia/Shanghai" />
           </el-form-item>
           <el-form-item label="生效日期">
-            <el-input v-model="form.effectiveFrom" placeholder="YYYY-MM-DD" />
+            <el-date-picker
+              v-model="form.effectiveFrom"
+              type="date"
+              format="YYYY-MM-DD"
+              value-format="YYYY-MM-DD"
+              placeholder="选择生效日期"
+              class="attendance-policy-view__control"
+            />
           </el-form-item>
-          <el-form-item>
+          <el-form-item class="form-actions">
             <el-button type="primary" :loading="publishing" @click="publish">确认发布</el-button>
             <el-button @click="editing = false">取消</el-button>
           </el-form-item>
@@ -151,5 +170,43 @@ onMounted(load)
 
 .attendance-policy-view__form {
   margin-bottom: 16px;
+  max-width: 640px;
+}
+
+.attendance-policy-view__form .attendance-policy-view__control {
+  width: 100%;
+}
+
+@media (max-width: 600px) {
+  .attendance-policy-view__current {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .attendance-policy-view__form :deep(.el-form-item) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 16px;
+  }
+
+  .attendance-policy-view__form :deep(.el-form-item__label) {
+    width: auto !important;
+    height: auto;
+    margin: 0 0 5px;
+    padding: 0;
+    line-height: 1.5;
+    text-align: left;
+  }
+
+  .attendance-policy-view__form :deep(.el-form-item__content) {
+    margin-left: 0 !important;
+  }
+
+  .attendance-policy-view__form :deep(.form-actions .el-form-item__content),
+  .attendance-policy-view__form :deep(.form-actions .el-button) {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 </style>

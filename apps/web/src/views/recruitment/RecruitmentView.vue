@@ -11,6 +11,8 @@ import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
 import type { Candidate, JobOffer, RecruitmentApplication, RecruitmentInterview, Requisition } from '@/api/types'
+import StatusTag from '@/components/StatusTag.vue'
+import { metaOf, RECRUITMENT_OFFER_STATUS_META, RECRUITMENT_STATUS_META } from '@/utils/status'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
@@ -268,11 +270,6 @@ async function createOfferForApplication(): Promise<void> {
   }
 }
 
-const offerStatusLabels: Record<string, string> = {
-  draft: '草稿', pending_approval: '待审批', approved: '已批准', rejected: '审批驳回',
-  issued: '已发放', accepted: '已接受', declined: '已拒绝', cancelled: '已取消',
-}
-
 async function submitOfferForApproval(offer: JobOffer): Promise<void> {
   if (saving.value) return
   saving.value = true
@@ -344,7 +341,9 @@ onMounted(load)
           <el-table-column prop="departmentName" label="部门" width="140" />
           <el-table-column prop="headcount" label="人数" width="80" />
           <el-table-column prop="salaryRange" label="薪资范围" width="160" />
-          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column label="操作" width="120">
             <template #default="{ row }">
               <el-button v-if="row.allowedActions.includes('submit')" link type="primary" @click="submitRequisition(row)">提交</el-button>
@@ -361,7 +360,9 @@ onMounted(load)
           <el-table-column prop="currentCompany" label="当前公司" width="160" />
           <el-table-column prop="currentTitle" label="当前职位" width="140" />
           <el-table-column prop="sourceCode" label="来源" width="100" />
-          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column label="附件" width="100">
             <template #default="{ row }">
               <el-button link type="primary" @click="candidateForResume = row">私有简历</el-button>
@@ -379,7 +380,9 @@ onMounted(load)
           <el-table-column label="阶段" width="120">
             <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
           </el-table-column>
-          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column label="操作" min-width="240">
             <template #default="{ row }">
               <el-button link type="primary" @click="openApplication(row)">详情</el-button>
@@ -537,7 +540,9 @@ onMounted(load)
           <el-table v-else :data="interviews" size="small">
             <el-table-column prop="round" label="轮次" width="70" />
             <el-table-column prop="type" label="类型" width="90" />
-            <el-table-column prop="status" label="状态" width="110" />
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, row.status)" size="small" /></template>
+            </el-table-column>
             <el-table-column label="反馈数" width="90">
               <template #default="{ row }">{{ row.feedback.length }}</template>
             </el-table-column>
@@ -553,7 +558,7 @@ onMounted(load)
           <el-table v-else :data="offers" size="small">
             <el-table-column prop="offerNo" label="编号" width="140" />
             <el-table-column label="状态" width="110">
-              <template #default="{ row }">{{ offerStatusLabels[row.status] ?? row.status }}</template>
+              <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_OFFER_STATUS_META, row.status)" size="small" /></template>
             </el-table-column>
             <el-table-column prop="compensation" label="薪资" width="110" />
             <el-table-column label="操作" min-width="210">
@@ -572,3 +577,16 @@ onMounted(load)
     </template>
   </div>
 </template>
+
+<style scoped>
+.recruitment-view__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.recruitment-view__actions .el-button {
+  margin-left: 0;
+}
+</style>

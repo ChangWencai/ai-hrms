@@ -61,25 +61,88 @@ onMounted(load)
     <el-skeleton v-else-if="loading" :rows="3" animated />
 
     <el-card v-else shadow="never">
-      <el-table :data="categories" size="small">
-        <el-table-column prop="label" label="类别" width="180" />
-        <el-table-column prop="description" label="说明" />
-        <el-table-column label="启用" width="110">
-          <template #default="{ row }">
-            <el-switch
-              :model-value="row.enabled"
-              :loading="saving"
-              @change="toggle(row)"
-            />
-          </template>
-        </el-table-column>
-      </el-table>
+      <el-empty v-if="categories.length === 0" description="暂无通知类别" :image-size="72" />
+      <template v-else>
+        <el-table class="notification-settings-view__desktop" :data="categories" size="small">
+          <el-table-column prop="label" label="类别" width="180" />
+          <el-table-column prop="description" label="说明" />
+          <el-table-column label="启用" width="110">
+            <template #default="{ row }">
+              <el-switch
+                :model-value="row.enabled"
+                :loading="saving"
+                :aria-label="`启用${row.label}`"
+                @change="toggle(row)"
+              />
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <div class="notification-settings-view__mobile">
+          <article v-for="category in categories" :key="category.categoryCode" class="notification-category">
+            <div class="notification-category__head">
+              <strong>{{ category.label }}</strong>
+              <el-switch
+                :model-value="category.enabled"
+                :loading="saving"
+                :aria-label="`启用${category.label}`"
+                @change="toggle(category)"
+              />
+            </div>
+            <p>{{ category.description }}</p>
+          </article>
+        </div>
+      </template>
     </el-card>
   </div>
 </template>
 
 <style scoped>
-.notification-settings-view :deep(.el-table) {
-  --el-table-border-color: var(--el-border-color-lighter);
+.notification-settings-view__mobile {
+  display: none;
+}
+
+.notification-category {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--ui-line);
+}
+
+.notification-category:first-child {
+  padding-top: 0;
+}
+
+.notification-category:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.notification-category__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--ui-ink);
+  font-size: 14px;
+}
+
+.notification-category p {
+  margin: 0;
+  color: var(--ui-ink-soft);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+@media (max-width: 768px) {
+  .notification-settings-view__desktop {
+    display: none;
+  }
+
+  .notification-settings-view__mobile {
+    display: flex;
+    flex-direction: column;
+  }
 }
 </style>

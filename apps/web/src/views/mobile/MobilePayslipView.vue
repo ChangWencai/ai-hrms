@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import * as payrollApi from '@/api/payroll'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
+import { metaOf, PAYROLL_STATUS_META } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { Payslip } from '@/api/types'
 
@@ -45,7 +46,9 @@ onMounted(load)
     <section v-for="slip in payslips" :key="slip.payslipId" class="m-card">
       <div class="m-card__row">
         <strong>工资单 {{ slip.payslipId }}</strong>
-        <span class="m-tag">{{ slip.status }}</span>
+        <span :class="['m-tag', 'm-tag--status', `m-tag--${metaOf(PAYROLL_STATUS_META, slip.status).tone}`]">
+          {{ metaOf(PAYROLL_STATUS_META, slip.status).label }}
+        </span>
       </div>
       <div class="m-stats">
         <div class="m-stat">

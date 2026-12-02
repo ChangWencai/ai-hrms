@@ -84,6 +84,8 @@ it('requires the administrator to choose a role for the first invitation', async
   const wrapper = mount(MembersView, { global: { plugins: [router, ...globalPlugins] } })
   try {
     await flushPromises()
+    expect(wrapper.findAll('.el-empty')).toHaveLength(1)
+    expect(wrapper.findAll('.el-table')).toHaveLength(0)
     const button = (label: string) => wrapper.findAll('button').find((item) => item.text() === label)!
     await button('邀请成员').trigger('click')
     await wrapper.get('input[placeholder="name@company.com"]').setValue('person@example.test')
@@ -112,4 +114,18 @@ it('works with the existing shared mock, including its pending member row', asyn
   const list = await listMembers(tenantId)
   expect(list.page.nextCursor).toBeNull()
   expect(list.items).toContainEqual(result)
+
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/t/:tenantId/settings/members', component: MembersView }],
+  })
+  await router.push(`/t/${tenantId}/settings/members`)
+  const wrapper = mount(MembersView, { global: { plugins: [router, ...globalPlugins] } })
+  try {
+    await flushPromises()
+    expect(wrapper.findAll('.member-mobile-card').length).toBeGreaterThan(0)
+    expect(wrapper.find('.member-mobile-card').text()).toContain('分配角色')
+  } finally {
+    wrapper.unmount()
+  }
 })

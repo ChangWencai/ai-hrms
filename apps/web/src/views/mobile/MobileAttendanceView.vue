@@ -4,7 +4,7 @@ import { useRoute } from 'vue-router'
 import * as attendanceApi from '@/api/attendance'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
-import { formatDateTime } from '@/utils/format'
+import { formatDateTime, localDateString } from '@/utils/format'
 import type { ApiError } from '@/utils/apiError'
 import type { AttendanceDailyResult, AttendancePunch } from '@/api/types'
 
@@ -12,7 +12,7 @@ const route = useRoute()
 const session = useSessionStore()
 const tenantId = computed(() => String(route.params.tenantId ?? session.activeMembership?.tenantId ?? ''))
 
-const month = ref(new Date().toISOString().slice(0, 7))
+const month = ref(localDateString().slice(0, 7))
 const results = ref<AttendanceDailyResult[]>([])
 const error = ref<ApiError | null>(null)
 const loading = ref(false)

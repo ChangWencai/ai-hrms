@@ -3,19 +3,33 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as payrollApi from '@/api/payroll'
+import { useEmploymentDirectory } from '@/composables/useEmploymentDirectory'
+import { localDateString } from '@/utils/format'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
+import { metaOf, PAYROLL_STATUS_META } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { CompensationRecord, PayStructure } from '@/api/types'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
+const {
+  canReadDirectory: canReadEmployeeDirectory,
+  employments,
+  loading: employeeLoading,
+  unavailable: employeeLookupUnavailable,
+  load: loadEmployments,
+} = useEmploymentDirectory(tenantId)
 const activeTab = ref('structures')
 
 const structures = ref<PayStructure[]>([])
 const records = ref<CompensationRecord[]>([])
+const employmentLabels = computed(() => Object.fromEntries(
+  employments.value.map((item) => [item.employmentId, item.label]),
+))
 const loading = ref(false)
 const localError = ref<ApiError | null>(null)
 const submitting = ref(false)
@@ -43,7 +57,7 @@ async function addStructure(): Promise<void> {
   const name = String(value ?? '').trim()
   if (!name) return
   const code = 'ps' + String(Date.now()).slice(-6)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateString()
   try {
     await payrollApi.createPayStructure(tenantId.value, { code, name, effectiveFrom: today })
     ElMessage.success('已创建草稿结构，请启用后使用')
@@ -67,20 +81,23 @@ async function activate(structure: PayStructure): Promise<void> {
 const editing = ref(false)
 const form = ref({ employmentId: '', structureId: '', baseAmount: '', validFrom: '' })
 
-function startRecord(): void {
+async function startRecord(): Promise<void> {
   form.value = {
     employmentId: '',
     structureId: structures.value.find((item) => item.status === 'active')?.structureId ?? '',
     baseAmount: '',
-    validFrom: new Date().toISOString().slice(0, 10),
+    validFrom: localDateString(),
   }
   editing.value = true
+  if (canReadEmployeeDirectory.value) {
+    await loadEmployments()
+  }
 }
 
 async function saveRecord(): Promise<void> {
   if (submitting.value) return
-  if (!form.value.employmentId || !form.value.structureId || !form.value.baseAmount) {
-    localError.value = toApiError(new Error('用工关系、薪资结构与基本工资均为必填'))
+  if (!form.value.employmentId || !form.value.structureId || !form.value.baseAmount || !form.value.validFrom) {
+    localError.value = toApiError(new Error('员工、薪资结构、基本工资与生效日期均为必填'))
     return
   }
   submitting.value = true
@@ -138,7 +155,11 @@ onMounted(load)
             <el-table-column prop="code" label="编码" width="160" />
             <el-table-column prop="name" label="名称" />
             <el-table-column prop="versionNo" label="版本" width="90" />
-            <el-table-column prop="status" label="状态" width="120" />
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }">
+                <StatusTag :meta="metaOf(PAYROLL_STATUS_META, row.status)" size="small" />
+              </template>
+            </el-table-column>
             <el-table-column label="操作" width="120">
               <template #default="{ row }">
                 <el-button v-if="row.status !== 'active'" text type="primary" size="small" @click="activate(row)">启用</el-button>
@@ -159,32 +180,71 @@ onMounted(load)
           </template>
 
           <el-form v-if="editing" label-width="110px" class="payroll-config-view__form">
-            <el-form-item label="用工关系 ID">
-              <el-input v-model="form.employmentId" placeholder="如 empl_xxx" />
+            <el-form-item label="员工" required>
+              <el-select
+                v-if="canReadEmployeeDirectory && !employeeLookupUnavailable"
+                v-model="form.employmentId"
+                filterable
+                :loading="employeeLoading"
+                :disabled="employeeLoading"
+                placeholder="搜索姓名、工号或部门"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="item in employments"
+                  :key="item.employmentId"
+                  :label="item.label"
+                  :value="item.employmentId"
+                />
+              </el-select>
+              <el-input v-else v-model="form.employmentId" placeholder="输入用工关系编号" />
+              <p v-if="employeeLookupUnavailable && canReadEmployeeDirectory" class="payroll-config-view__hint">
+                员工列表暂不可用，请输入用工关系编号。
+              </p>
             </el-form-item>
-            <el-form-item label="薪资结构">
+            <el-form-item label="薪资结构" required>
               <el-select v-model="form.structureId" placeholder="选择已启用的结构" style="width: 100%">
                 <el-option v-for="item in structures" :key="item.structureId" :label="item.name" :value="item.structureId" />
               </el-select>
             </el-form-item>
-            <el-form-item label="基本工资">
+            <el-form-item label="基本工资" required>
               <el-input v-model="form.baseAmount" placeholder="如 15000.00" />
             </el-form-item>
-            <el-form-item label="生效日期">
-              <el-input v-model="form.validFrom" placeholder="YYYY-MM-DD" />
+            <el-form-item label="生效日期" required>
+              <el-date-picker
+                v-model="form.validFrom"
+                type="date"
+                format="YYYY-MM-DD"
+                value-format="YYYY-MM-DD"
+                placeholder="选择生效日期"
+                style="width: 100%"
+              />
             </el-form-item>
-            <el-form-item>
-              <el-button type="primary" :loading="submitting" @click="saveRecord">保存</el-button>
+            <el-form-item class="form-actions">
+              <el-button
+                type="primary"
+                :loading="submitting"
+                :disabled="!form.employmentId || !form.structureId || !form.baseAmount || !form.validFrom"
+                @click="saveRecord"
+              >
+                保存
+              </el-button>
               <el-button @click="editing = false">取消</el-button>
             </el-form-item>
           </el-form>
 
-          <EmptyState v-if="records.length === 0" title="暂无薪酬档案" description="员工没有有效薪酬档案时无法参与工资核算。" />
+          <EmptyState v-if="!editing && records.length === 0" title="暂无薪酬档案" description="员工没有有效薪酬档案时无法参与工资核算。" />
           <el-table v-else :data="records" size="small">
-            <el-table-column prop="employmentId" label="用工关系" width="180" />
+            <el-table-column label="员工" min-width="220">
+              <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
+            </el-table-column>
             <el-table-column prop="currency" label="币种" width="90" />
             <el-table-column prop="validFrom" label="生效日期" width="140" />
-            <el-table-column prop="status" label="状态" width="120" />
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }">
+                <StatusTag :meta="metaOf(PAYROLL_STATUS_META, row.status)" size="small" />
+              </template>
+            </el-table-column>
             <el-table-column label="构成">
               <template #default="{ row }">
                 {{ componentSummary(row) }}
@@ -211,5 +271,40 @@ onMounted(load)
 .payroll-config-view__active {
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+.payroll-config-view__hint {
+  margin: 6px 0 0;
+  color: var(--ui-ink-soft);
+  font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .payroll-config-view__form :deep(.el-form-item) {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    margin-bottom: 16px;
+  }
+
+  .payroll-config-view__form :deep(.el-form-item__label) {
+    width: auto !important;
+    height: auto;
+    margin: 0 0 5px;
+    padding: 0;
+    line-height: 1.5;
+    text-align: left;
+    justify-content: flex-start;
+  }
+
+  .payroll-config-view__form :deep(.el-form-item__content) {
+    margin-left: 0 !important;
+  }
+
+  .payroll-config-view__form :deep(.form-actions .el-form-item__content),
+  .payroll-config-view__form :deep(.form-actions .el-button) {
+    width: 100%;
+    min-height: 44px;
+  }
 }
 </style>

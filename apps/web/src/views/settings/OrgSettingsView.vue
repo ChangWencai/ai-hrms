@@ -7,7 +7,9 @@ import * as attendanceApi from '@/api/attendance'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
+import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
+import { metaOf, ORGANIZATION_STATUS_META } from '@/utils/status'
 import type { ApiError } from '@/utils/apiError'
 import type { JobLevel, LeaveTypeConfig, LegalEntity } from '@/api/types'
 
@@ -162,7 +164,9 @@ onMounted(load)
           <el-table v-else :data="entities" size="small">
             <el-table-column prop="code" label="编码" width="180" />
             <el-table-column prop="name" label="名称" />
-            <el-table-column prop="status" label="状态" width="120" />
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }"><StatusTag :meta="metaOf(ORGANIZATION_STATUS_META, row.status)" size="small" /></template>
+            </el-table-column>
             <el-table-column label="操作" width="120">
               <template #default="{ row }">
                 <el-button v-if="row.status === 'active'" text type="danger" size="small" @click="disableEntity(row)">停用</el-button>
@@ -185,7 +189,9 @@ onMounted(load)
             <el-table-column prop="code" label="编码" width="180" />
             <el-table-column prop="name" label="名称" />
             <el-table-column prop="rankOrder" label="排序" width="100" />
-            <el-table-column prop="status" label="状态" width="120" />
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }"><StatusTag :meta="metaOf(ORGANIZATION_STATUS_META, row.status)" size="small" /></template>
+            </el-table-column>
             <el-table-column label="操作" width="130">
               <template #default="{ row }">
                 <el-button link type="primary" @click="editJobLevel(row)">编辑</el-button>
@@ -212,7 +218,9 @@ onMounted(load)
             <el-table-column label="带薪" width="100">
               <template #default="{ row }">{{ row.paid ? '是' : '否' }}</template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="120" />
+            <el-table-column label="状态" width="120">
+              <template #default="{ row }"><StatusTag :meta="metaOf(ORGANIZATION_STATUS_META, row.status)" size="small" /></template>
+            </el-table-column>
           </el-table>
         </el-card>
       </el-tab-pane>

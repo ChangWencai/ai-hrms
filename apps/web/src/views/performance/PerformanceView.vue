@@ -12,6 +12,8 @@ import type { PerformanceGoal, PerformanceReview } from '@/api/performance'
 import { useSessionStore } from '@/stores/session'
 import ReviewCreateDialog from '@/features/performance/ReviewCreateDialog.vue'
 import ReviewResultDialog from '@/features/performance/ReviewResultDialog.vue'
+import StatusTag from '@/components/StatusTag.vue'
+import { metaOf, PERFORMANCE_STATUS_META } from '@/utils/status'
 
 const route = useRoute()
 const session = useSessionStore()
@@ -307,7 +309,9 @@ watch(tenantId, () => {
             <template #default="{ row }">{{ row.startsOn }} ~ {{ row.endsOn }}</template>
           </el-table-column>
           <el-table-column prop="reviewCount" label="评价数" width="100" />
-          <el-table-column prop="status" label="状态" width="100" />
+          <el-table-column label="状态" width="110">
+            <template #default="{ row }"><StatusTag :meta="metaOf(PERFORMANCE_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column label="操作" width="200">
             <template #default="{ row }">
               <el-button v-if="writable && row.allowedActions.includes('open')" link type="primary" :disabled="cycleBusy" @click="changeCycle(row, 'open')">开启</el-button>
@@ -325,7 +329,9 @@ watch(tenantId, () => {
           <el-table-column prop="subjectName" label="评价对象" min-width="140" />
           <el-table-column label="周期" min-width="150"><template #default="{ row }">{{ cycles.find((item) => item.cycleId === row.cycleId)?.name ?? row.cycleId }}</template></el-table-column>
           <el-table-column prop="reviewType" label="类型" width="100" />
-          <el-table-column prop="status" label="状态" width="120" />
+          <el-table-column label="状态" width="120">
+            <template #default="{ row }"><StatusTag :meta="metaOf(PERFORMANCE_STATUS_META, row.status)" size="small" /></template>
+          </el-table-column>
           <el-table-column prop="overallRating" label="总体等级" width="100" />
           <el-table-column label="操作" width="220">
             <template #default="{ row }">
@@ -384,7 +390,9 @@ watch(tenantId, () => {
         <el-table-column prop="title" label="目标" min-width="130" />
         <el-table-column prop="target" label="目标值" min-width="90" />
         <el-table-column prop="result" label="进度结果" min-width="110" />
-        <el-table-column prop="status" label="状态" width="100" />
+        <el-table-column label="状态" width="110">
+          <template #default="{ row }"><StatusTag :meta="metaOf(PERFORMANCE_STATUS_META, row.status)" size="small" /></template>
+        </el-table-column>
         <el-table-column v-if="goalWritable" label="操作" width="170">
           <template #default="{ row }">
             <el-button v-if="row.status === 'draft' && activeReview?.reviewType === 'manager'" link type="primary" :disabled="goalSaving" @click="confirmGoal(row.goalId)">确认</el-button>

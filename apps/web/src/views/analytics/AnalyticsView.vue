@@ -7,6 +7,7 @@ import ErrorNotice from '@/components/ErrorNotice.vue'
 import UsageBarChart from '@/components/UsageBarChart.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
+import { localDateString } from '@/utils/format'
 import type { AnalyticsMetricDefinition, AnalyticsMetricResult } from '@/api/types'
 
 const route = useRoute()
@@ -18,18 +19,15 @@ const loading = ref(false)
 const localError = ref<ApiError | null>(null)
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
 
-function isoDate(date: Date): string {
-  return date.toISOString().slice(0, 10)
-}
-
 function defaultFrom(): string {
   const date = new Date()
+  date.setDate(1)
   date.setMonth(date.getMonth() - 3)
-  return isoDate(date)
+  return localDateString(date)
 }
 
 function defaultTo(): string {
-  return isoDate(new Date())
+  return localDateString()
 }
 
 const chartMetrics = computed(() => results.value.filter((item) => item.points.length > 0))
@@ -121,6 +119,7 @@ onMounted(async () => {
         <el-date-picker
           v-model="range"
           type="daterange"
+          class="analytics-view__date-range"
           value-format="YYYY-MM-DD"
           start-placeholder="开始日期"
           end-placeholder="结束日期"
@@ -174,6 +173,7 @@ onMounted(async () => {
   align-items: center;
   gap: 12px;
   margin-bottom: 8px;
+  min-width: 0;
 }
 .analytics-view__filter-row:last-child {
   margin-bottom: 0;
@@ -184,18 +184,28 @@ onMounted(async () => {
   width: 32px;
 }
 .analytics-view__select {
-  max-width: 480px;
+  flex: 1 1 240px;
+  width: min(100%, 480px);
+  min-width: 0;
+}
+.analytics-view__date-range {
+  flex: 1 1 240px;
+  width: min(100%, 480px);
+  min-width: 0;
 }
 .analytics-view__grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(420px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr));
   gap: 16px;
 }
 .analytics-view__card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   margin-bottom: 4px;
+  gap: 4px 12px;
+  min-width: 0;
 }
 .analytics-view__metric-name {
   font-weight: 600;
@@ -204,6 +214,7 @@ onMounted(async () => {
   font-size: 20px;
   font-weight: 600;
   color: var(--el-color-primary);
+  overflow-wrap: anywhere;
 }
 .analytics-view__caliber {
   color: var(--el-text-color-secondary);
@@ -224,5 +235,28 @@ onMounted(async () => {
   margin-top: 12px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
+}
+
+@media (max-width: 600px) {
+  .analytics-view__filter-row {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .analytics-view__label {
+    width: auto;
+  }
+
+  .analytics-view__select,
+  .analytics-view__date-range {
+    flex-basis: auto;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .analytics-view__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 </style>
