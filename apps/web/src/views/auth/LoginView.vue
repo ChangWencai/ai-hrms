@@ -111,8 +111,8 @@ async function submit(): Promise<void> {
 
 <style scoped>
 .auth-demo {
-  margin-top: 32px;
-  padding-top: 16px;
+  margin-top: 20px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 

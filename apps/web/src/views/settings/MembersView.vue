@@ -171,7 +171,7 @@ async function saveRoles(): Promise<void> {
 }
 
 onMounted(() => {
-  wideQuery = window.matchMedia('(min-width: 1600px)')
+  wideQuery = window.matchMedia('(min-width: 1280px)')
   wide.value = wideQuery.matches
   wideQuery.addEventListener('change', handleWideChange)
 })
@@ -396,7 +396,7 @@ watch(tenantId, () => {
   align-items: start;
 }
 
-@media (min-width: 1600px) {
+@media (min-width: 1280px) {
   .members-layout {
     grid-template-columns: minmax(0, 1fr) 340px;
   }

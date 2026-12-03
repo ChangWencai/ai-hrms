@@ -234,6 +234,7 @@ watch(tenantId, loadPending)
   flex-direction: column;
   background: var(--ui-bg);
   color: var(--ui-ink);
+  font-size: 13px;
 }
 
 .app-bar {
@@ -244,10 +245,10 @@ watch(tenantId, loadPending)
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  height: 56px;
+  height: 52px;
   padding: 0 24px;
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-bar);
+  color: #f4f4f2;
 }
 
 .app-bar__left {
@@ -270,12 +271,13 @@ watch(tenantId, loadPending)
   font-weight: 600;
   letter-spacing: 0.01em;
   white-space: nowrap;
+  color: #ffffff;
 }
 
 .app-brand__product {
-  font-size: 11px;
-  color: var(--ui-ink-soft);
-  letter-spacing: 0.06em;
+  font-size: 10px;
+  color: #8b8f95;
+  letter-spacing: 0.16em;
   text-transform: uppercase;
 }
 
@@ -289,27 +291,26 @@ watch(tenantId, loadPending)
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 56px;
-  padding: 0 12px;
+  height: 52px;
+  padding: 0 14px;
   border: 0;
-  border-bottom: 2px solid transparent;
   background: none;
-  color: var(--ui-ink-soft);
+  color: #b9bcc1;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
 }
 
 .app-nav__item:hover {
-  color: var(--ui-ink);
+  color: #ffffff;
 }
 
 .app-nav__item.is-active {
-  color: var(--ui-accent);
+  color: #ffffff;
   font-weight: 600;
-  border-bottom-color: var(--ui-accent);
+  box-shadow: inset 0 -2px 0 var(--ui-accent);
 }
 
 .app-nav__more {
@@ -326,13 +327,13 @@ watch(tenantId, loadPending)
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  color: var(--ui-ink-soft);
-  font-size: 14px;
+  color: #b9bcc1;
+  font-size: 12.5px;
   text-decoration: none;
 }
 
 .app-todo:hover {
-  color: var(--ui-ink);
+  color: #ffffff;
 }
 
 .app-todo__count {
@@ -355,9 +356,9 @@ watch(tenantId, loadPending)
   padding: 6px 8px;
   border: 0;
   background: none;
-  color: var(--ui-ink-soft);
+  color: #b9bcc1;
   font-family: inherit;
-  font-size: 14px;
+  font-size: 12.5px;
   cursor: pointer;
 }
 
@@ -371,7 +372,7 @@ watch(tenantId, loadPending)
 
 .app-tabs {
   position: sticky;
-  top: 56px;
+  top: 52px;
   z-index: 19;
   background: var(--ui-surface);
   border-bottom: 1px solid var(--ui-line);
@@ -387,10 +388,10 @@ watch(tenantId, loadPending)
 }
 
 .app-tabs__item {
-  padding: 10px 0;
-  border-bottom: 2px solid transparent;
+  padding: 11px 0;
+  border: 0;
   color: var(--ui-ink-soft);
-  font-size: 13px;
+  font-size: 12.5px;
   text-decoration: none;
   white-space: nowrap;
 }
@@ -400,9 +401,9 @@ watch(tenantId, loadPending)
 }
 
 .app-tabs__item.is-active {
-  color: var(--ui-accent);
+  color: var(--ui-ink);
   font-weight: 600;
-  border-bottom-color: var(--ui-accent);
+  box-shadow: inset 0 -2px 0 var(--ui-ink);
 }
 
 .app-main {
@@ -479,7 +480,7 @@ watch(tenantId, loadPending)
 
 @media (max-width: 900px) {
   .app-bar {
-    height: 52px;
+    height: 50px;
     padding: 0 16px;
   }
 
@@ -513,7 +514,7 @@ watch(tenantId, loadPending)
   }
 
   .app-tabs {
-    top: 52px;
+    top: 50px;
   }
 
   .app-tabs__inner {

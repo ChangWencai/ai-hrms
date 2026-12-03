@@ -146,7 +146,7 @@ function clearFilters(): void {
 }
 
 onMounted(async () => {
-  wideQuery = window.matchMedia('(min-width: 1600px)')
+  wideQuery = window.matchMedia('(min-width: 1280px)')
   wide.value = wideQuery.matches
   wideQuery.addEventListener('change', handleWideChange)
   try {
@@ -341,15 +341,15 @@ onBeforeUnmount(() => {
   align-items: start;
 }
 
-@media (min-width: 1600px) {
+@media (min-width: 1280px) {
   .people-layout {
-    grid-template-columns: minmax(0, 1fr) 360px;
+    grid-template-columns: minmax(0, 1fr) 340px;
   }
 }
 
 .detail-panel {
   position: sticky;
-  top: 120px;
+  top: 112px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -418,23 +418,31 @@ onBeforeUnmount(() => {
   line-height: 1.7;
 }
 
+/* 员工目录的筛选区:紧凑一行,只作用于本页,不改全局 .filter-grid。 */
 .filters {
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 0.9fr);
-  margin-bottom: 16px;
-  padding-bottom: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  background: #fbfbfa;
   border-bottom: 1px solid var(--ui-line);
 }
 
+.filters .filter-field label {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ui-ink-soft);
+}
+
 .filters__search {
-  min-width: 0;
+  flex: 1 1 220px;
 }
 
-.filters__department {
-  min-width: 0;
-}
-
+.filters__department,
 .filters__status {
-  min-width: 0;
+  flex: 0 0 150px;
 }
 
 .people-mobile-list {

@@ -24,6 +24,7 @@ const localError = ref<ApiError | null>(null)
 const requisitions = ref<Requisition[]>([])
 const candidates = ref<Candidate[]>([])
 const applications = ref<RecruitmentApplication[]>([])
+const activeTab = ref('applications')
 const requisitionDialog = ref(false)
 const candidateDialog = ref(false)
 const saving = ref(false)
@@ -333,8 +334,9 @@ onMounted(load)
     <ErrorNotice v-if="localError" :error="localError" @retry="load" />
     <el-skeleton v-else-if="loading" :rows="4" animated />
     <template v-else>
+      <el-tabs v-model="activeTab" class="recruitment-tabs">
+      <el-tab-pane :label="'招聘需求 ' + requisitions.length" name="requisitions">
       <el-card shadow="never" class="recruitment-view__section">
-        <template #header><span class="recruitment-view__title">招聘需求</span></template>
         <EmptyState v-if="requisitions.length === 0" title="还没有招聘需求" description="创建需求并提交后会自动发布岗位。" />
         <el-table v-else :data="requisitions" size="small">
           <el-table-column prop="requisitionNo" label="需求编号" width="160" />
@@ -351,9 +353,10 @@ onMounted(load)
           </el-table-column>
         </el-table>
       </el-card>
+      </el-tab-pane>
 
+      <el-tab-pane :label="'候选人 ' + candidates.length" name="candidates">
       <el-card shadow="never" class="recruitment-view__section">
-        <template #header><span class="recruitment-view__title">候选人</span></template>
         <EmptyState v-if="candidates.length === 0" title="暂无候选人" description="登记候选人后可发起投递。" />
         <el-table v-else :data="candidates" size="small">
           <el-table-column prop="fullName" label="姓名" width="120" />
@@ -370,9 +373,10 @@ onMounted(load)
           </el-table-column>
         </el-table>
       </el-card>
+      </el-tab-pane>
 
+      <el-tab-pane :label="'申请 ' + applications.length" name="applications">
       <el-card shadow="never" class="recruitment-view__section">
-        <template #header><span class="recruitment-view__title">申请</span></template>
         <EmptyState v-if="applications.length === 0" title="暂无申请" description="在候选人详情发起投递后出现在这里。" />
         <el-table v-else :data="applications" size="small">
           <el-table-column prop="applicationNo" label="申请编号" width="160" />
@@ -399,6 +403,8 @@ onMounted(load)
           </el-table-column>
         </el-table>
       </el-card>
+      </el-tab-pane>
+      </el-tabs>
 
       <el-dialog v-model="requisitionDialog" title="新建招聘需求" width="480px">
         <el-form label-width="96px">
@@ -579,6 +585,14 @@ onMounted(load)
 </template>
 
 <style scoped>
+.recruitment-tabs :deep(.el-tabs__header) {
+  margin-bottom: 12px;
+}
+
+.recruitment-tabs :deep(.el-tabs__item) {
+  font-size: 14px;
+}
+
 .recruitment-view__actions {
   display: flex;
   flex-wrap: wrap;

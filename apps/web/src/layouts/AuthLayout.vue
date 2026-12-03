@@ -24,6 +24,16 @@
 
 <style scoped>
 .auth-shell {
+  /* 登录页主按钮用石墨色:白卡上的饱和橙面积太大会读成"警告",
+     橙色只保留给链接与角标。 */
+  --el-color-primary: var(--ui-ink);
+  --el-color-primary-light-3: #3a3d42;
+  --el-color-primary-light-5: #5c6066;
+  --el-color-primary-light-7: #9aa0a6;
+  --el-color-primary-light-8: #c7cacd;
+  --el-color-primary-light-9: #f2f2f0;
+  --el-color-primary-dark-2: #000000;
+
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -44,10 +54,15 @@
 
 .auth-panel {
   width: 100%;
-  max-width: 360px;
+  max-width: 380px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 6px;
+  padding: 28px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow-sm);
 }
 
 .auth-brand {
@@ -59,13 +74,13 @@
 .auth-brand__mark {
   display: grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
-  border-radius: 4px;
+  width: 26px;
+  height: 26px;
+  border-radius: 3px;
   background: var(--ui-ink);
   color: #fff;
   font-family: var(--font-num);
-  font-size: 12px;
+  font-size: 11px;
   letter-spacing: 0.04em;
 }
 
@@ -76,9 +91,9 @@
 }
 
 .auth-brand__claim {
-  margin: 0 0 24px;
+  margin: 2px 0 20px;
   color: var(--ui-ink-soft);
-  font-size: 13px;
+  font-size: 12.5px;
   line-height: 1.6;
 }
 
