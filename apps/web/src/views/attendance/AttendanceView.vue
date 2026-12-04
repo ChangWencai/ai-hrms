@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import * as attendanceApi from '@/api/attendance'
 import { useEmploymentDirectory } from '@/composables/useEmploymentDirectory'
@@ -10,23 +10,22 @@ import ErrorNotice from '@/components/ErrorNotice.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
-import { formatDate, formatDateTime, localDateString } from '@/utils/format'
+import { formatDate, formatDateTime } from '@/utils/format'
 import { attendanceRequestStatusMeta, ATTENDANCE_STATUS_META, metaOf } from '@/utils/status'
 
 const route = useRoute()
+const router = useRouter()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
 const {
   canReadDirectory,
   employments,
-  loading: employeeLoading,
-  unavailable: employeeLookupUnavailable,
   load: loadEmployments,
 } = useEmploymentDirectory(tenantId)
 const employmentLabels = computed(() => Object.fromEntries(
   employments.value.map((item) => [item.employmentId, item.label]),
 ))
 
-const activeTab = ref<'results' | 'requests' | 'adjustments' | 'schedules'>('results')
+const activeTab = ref<'results' | 'requests' | 'adjustments'>('results')
 const loading = ref(false)
 const saving = ref(false)
 const localError = ref<ApiError | null>(null)
@@ -40,14 +39,6 @@ const monthlySummaries = ref<attendanceApi.AttendanceMonthlySummary[]>([])
 const overtime = ref<attendanceApi.OvertimeApplication[]>([])
 const trips = ref<attendanceApi.BusinessTripApplication[]>([])
 const adjustments = ref<attendanceApi.AttendanceAdjustment[]>([])
-const shifts = ref<attendanceApi.Shift[]>([])
-const schedules = ref<attendanceApi.ShiftSchedule[]>([])
-
-const shiftDialog = ref(false)
-const shiftForm = ref({ code: '', name: '', startLocalTime: '09:00', endLocalTime: '18:00', breakMinutes: 60 })
-const scheduleDialog = ref(false)
-const scheduleForm = ref({ shiftId: '', employmentIds: [] as string[], fromDate: '', toDate: '' })
-const employmentIdsText = ref('')
 
 const monthRange = computed(() => {
   const [year, monthNumber] = month.value.split('-').map(Number)
@@ -80,16 +71,6 @@ async function loadAdjustments(): Promise<void> {
   adjustments.value = result.items
 }
 
-async function loadSchedules(): Promise<void> {
-  const range = monthRange.value
-  const [shiftResult, scheduleResult] = await Promise.all([
-    attendanceApi.listShifts(tenantId.value),
-    attendanceApi.listSchedules(tenantId.value, { from: range.from, to: range.to }),
-  ])
-  shifts.value = shiftResult.items
-  schedules.value = scheduleResult.items
-}
-
 async function load(): Promise<void> {
   if (!tenantId.value) return
   loading.value = true
@@ -97,8 +78,7 @@ async function load(): Promise<void> {
   try {
     if (activeTab.value === 'results') await loadResults()
     else if (activeTab.value === 'requests') await loadRequests()
-    else if (activeTab.value === 'adjustments') await loadAdjustments()
-    else await loadSchedules()
+    else await loadAdjustments()
   } catch (error) {
     localError.value = toApiError(error)
   } finally {
@@ -120,93 +100,13 @@ async function recalculateMonthly(): Promise<void> {
   }
 }
 
-async function createShift(): Promise<void> {
-  if (saving.value) return
-  if (!shiftForm.value.code.trim() || !shiftForm.value.name.trim()) {
-    ElMessage.warning('请填写班次代码和名称')
-    return
-  }
-  saving.value = true
-  try {
-    await attendanceApi.createShift(tenantId.value, {
-      code: shiftForm.value.code.trim(),
-      name: shiftForm.value.name.trim(),
-      startLocalTime: shiftForm.value.startLocalTime,
-      endLocalTime: shiftForm.value.endLocalTime,
-      breakMinutes: Number(shiftForm.value.breakMinutes) || 0,
-    })
-    shiftDialog.value = false
-    ElMessage.success('班次已创建')
-    await load()
-  } catch (error) {
-    ElMessage.error(toApiError(error).detail)
-  } finally {
-    saving.value = false
-  }
-}
-
-function startBatchAssign(): void {
-  const from = new Date()
-  const to = new Date()
-  to.setDate(to.getDate() + 6)
-  scheduleForm.value = {
-    shiftId: shifts.value.find((shift) => shift.status === 'active')?.shiftId ?? '',
-    employmentIds: [],
-    fromDate: localDateString(from),
-    toDate: localDateString(to),
-  }
-  employmentIdsText.value = ''
-  scheduleDialog.value = true
-  if (canReadDirectory.value) void loadEmployments()
-}
-
-async function assignSchedules(): Promise<void> {
-  if (saving.value) return
-  const employmentIds = canReadDirectory.value && !employeeLookupUnavailable.value
-    ? scheduleForm.value.employmentIds
-    : employmentIdsText.value.split(/[\s,]+/).map((item) => item.trim()).filter(Boolean)
-  if (!scheduleForm.value.shiftId) {
-    ElMessage.warning('请选择班次')
-    return
-  }
-  if (!employmentIds.length) {
-    ElMessage.warning('请选择至少一名员工')
-    return
-  }
-  if (!scheduleForm.value.fromDate || !scheduleForm.value.toDate) {
-    ElMessage.warning('请选择排班起止日期')
-    return
-  }
-  if (scheduleForm.value.toDate < scheduleForm.value.fromDate) {
-    ElMessage.warning('结束日期不能早于开始日期')
-    return
-  }
-  saving.value = true
-  try {
-    await attendanceApi.assignSchedules(tenantId.value, {
-      shiftId: scheduleForm.value.shiftId,
-      employmentIds,
-      fromDate: scheduleForm.value.fromDate,
-      toDate: scheduleForm.value.toDate,
-    })
-    scheduleDialog.value = false
-    ElMessage.success('排班已保存')
-    await load()
-  } catch (error) {
-    ElMessage.error(toApiError(error).detail)
-  } finally {
-    saving.value = false
-  }
-}
-
 function minutesToHours(minutes: number): string {
   if (!minutes) return '0'
   return (minutes / 60).toFixed(1)
 }
 
 function viewSchedules(): void {
-  activeTab.value = 'schedules'
-  void load()
+  void router.push('/t/' + tenantId.value + '/attendance/schedules')
 }
 
 onMounted(() => {
@@ -354,156 +254,10 @@ onMounted(() => {
         </el-card>
       </el-tab-pane>
 
-      <el-tab-pane label="排班" name="schedules">
-        <el-card shadow="never">
-          <div class="toolbar">
-            <el-date-picker v-model="month" type="month" value-format="YYYY-MM" placeholder="选择月份" />
-            <el-button :loading="loading" @click="load">查询</el-button>
-            <el-button @click="shiftDialog = true">新建班次</el-button>
-            <el-button type="primary" @click="startBatchAssign">批量排班</el-button>
-          </div>
 
-          <ErrorNotice v-if="localError" :error="localError" @retry="load" />
-
-          <el-divider content-position="left">班次</el-divider>
-          <el-table :data="shifts" empty-text="暂无班次">
-            <el-table-column prop="code" label="代码" width="120" />
-            <el-table-column prop="name" label="名称" min-width="140" />
-            <el-table-column label="时间" min-width="150">
-              <template #default="{ row }">
-                {{ row.startLocalTime }} - {{ row.endLocalTime }}
-                <el-tag v-if="row.crossesMidnight" size="small" type="info">跨天</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column label="工作时长" width="110">
-              <template #default="{ row }">{{ minutesToHours(row.workMinutes) }}h</template>
-            </el-table-column>
-            <el-table-column label="状态" width="110">
-              <template #default="{ row }">
-                <StatusTag :meta="metaOf(ATTENDANCE_STATUS_META, row.status)" size="small" />
-              </template>
-            </el-table-column>
-          </el-table>
-
-          <el-divider content-position="left">排班明细</el-divider>
-          <el-table v-loading="loading" :data="schedules" empty-text="本月暂无排班">
-            <el-table-column label="日期" width="130">
-              <template #default="{ row }">{{ formatDate(row.workDate) }}</template>
-            </el-table-column>
-            <el-table-column label="员工" min-width="180">
-              <template #default="{ row }">{{ employmentLabels[row.employmentId] ?? row.employmentId }}</template>
-            </el-table-column>
-            <el-table-column label="班次" min-width="140">
-              <template #default="{ row }">{{ shifts.find((shift) => shift.shiftId === row.shiftId)?.name ?? row.shiftId }}</template>
-            </el-table-column>
-            <el-table-column prop="slot" label="时段" width="100" />
-            <el-table-column label="状态" width="110">
-              <template #default="{ row }">
-                <StatusTag :meta="metaOf(ATTENDANCE_STATUS_META, row.status)" size="small" />
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-card>
-      </el-tab-pane>
     </el-tabs>
 
-    <el-dialog v-model="shiftDialog" title="新建班次" width="460px">
-      <el-form label-width="100px">
-        <el-form-item label="代码"><el-input v-model="shiftForm.code" /></el-form-item>
-        <el-form-item label="名称"><el-input v-model="shiftForm.name" /></el-form-item>
-        <el-form-item label="上班时间">
-          <el-time-picker
-            v-model="shiftForm.startLocalTime"
-            format="HH:mm"
-            value-format="HH:mm"
-            placeholder="选择上班时间"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="下班时间">
-          <el-time-picker
-            v-model="shiftForm.endLocalTime"
-            format="HH:mm"
-            value-format="HH:mm"
-            placeholder="选择下班时间"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="休息(分钟)">
-          <el-input-number v-model="shiftForm.breakMinutes" :min="0" :max="480" />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="shiftDialog = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="createShift">保存</el-button>
-      </template>
-    </el-dialog>
 
-    <el-dialog v-model="scheduleDialog" title="批量排班" width="520px">
-      <el-form label-width="110px">
-        <el-form-item label="班次">
-          <el-select v-model="scheduleForm.shiftId" placeholder="选择班次">
-            <el-option v-for="shift in shifts" :key="shift.shiftId" :label="shift.name" :value="shift.shiftId" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="员工">
-          <el-select
-            v-if="canReadDirectory && !employeeLookupUnavailable"
-            v-model="scheduleForm.employmentIds"
-            multiple
-            filterable
-            collapse-tags
-            collapse-tags-tooltip
-            :loading="employeeLoading"
-            :disabled="employeeLoading"
-            placeholder="搜索姓名、工号或部门后选择"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="item in employments"
-              :key="item.employmentId"
-              :label="item.label"
-              :value="item.employmentId"
-            />
-          </el-select>
-          <template v-else>
-            <el-input
-              v-model="employmentIdsText"
-              type="textarea"
-              :rows="3"
-              placeholder="输入用工关系编号，多个用逗号或换行分隔"
-            />
-            <p v-if="employeeLookupUnavailable && canReadDirectory" class="dialog-hint">
-              员工列表暂不可用，可手动输入用工关系编号。
-            </p>
-          </template>
-        </el-form-item>
-        <el-form-item label="开始日期">
-          <el-date-picker
-            v-model="scheduleForm.fromDate"
-            type="date"
-            format="YYYY-MM-DD"
-            value-format="YYYY-MM-DD"
-            placeholder="选择开始日期"
-            style="width: 100%"
-          />
-        </el-form-item>
-        <el-form-item label="结束日期">
-          <el-date-picker
-            v-model="scheduleForm.toDate"
-            type="date"
-            format="YYYY-MM-DD"
-            value-format="YYYY-MM-DD"
-            placeholder="选择结束日期"
-            style="width: 100%"
-          />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="scheduleDialog = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="assignSchedules">保存</el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
