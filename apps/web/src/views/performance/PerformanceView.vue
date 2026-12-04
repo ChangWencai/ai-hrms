@@ -298,8 +298,8 @@ watch(tenantId, () => {
     <el-skeleton v-else-if="loading" :rows="4" animated />
 
     <template v-else>
-      <section class="performance-view__section">
-        <h2 class="performance-view__title">绩效周期</h2>
+      <section class="flat-section">
+        <h2 class="flat-section__title">绩效周期</h2>
         <EmptyState v-if="cycles.length === 0" title="还没有绩效周期" description="创建周期并开启后即可录入评价。" />
         <el-table v-else :data="cycles" size="small">
           <el-table-column prop="code" label="代码" min-width="120" />
@@ -322,8 +322,8 @@ watch(tenantId, () => {
         </el-table>
       </section>
 
-      <section class="performance-view__section">
-        <h2 class="performance-view__title">评价</h2>
+      <section class="flat-section">
+        <h2 class="flat-section__title">评价</h2>
         <EmptyState v-if="reviews.length === 0" title="暂无评价" description="周期开启后主管与本人可提交评价。" />
         <el-table v-else :data="reviews" size="small">
           <el-table-column prop="subjectName" label="评价对象" min-width="140" />
@@ -449,33 +449,11 @@ watch(tenantId, () => {
 </template>
 
 <style scoped>
-.performance-view__section :deep(.el-empty) {
-  align-items: flex-start;
-  padding: 12px 0 20px;
-  text-align: left;
-}
-
-.performance-view__section :deep(.el-empty__description) {
-  text-align: left;
-}
-
-.performance-view__section {
-  padding: 20px 0 24px;
-  border-top: 1px solid var(--ui-line);
-}
-
 .performance-view__section:first-of-type {
   border-top: 0;
   padding-top: 8px;
 }
 .goal-control, .note-form, .note-table {
   margin-top: 12px;
-}
-.performance-view__title {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-ink-soft);
-  letter-spacing: 0.02em;
 }
 </style>

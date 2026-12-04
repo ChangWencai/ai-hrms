@@ -114,8 +114,8 @@ onMounted(load)
     <el-skeleton v-else-if="loading" :rows="4" animated />
 
     <template v-else>
-      <section class="payroll-view__section">
-        <h2 class="payroll-view__title">薪酬月</h2>
+      <section class="flat-section">
+        <h2 class="flat-section__title">薪酬月</h2>
         <EmptyState v-if="periods.length === 0" title="还没有薪酬月" description="开启薪酬月后即可执行核算。" />
         <el-table v-else class="payroll-view__desktop-table" :data="periods" size="small">
           <el-table-column label="期间" min-width="160">
@@ -151,8 +151,8 @@ onMounted(load)
         </div>
       </section>
 
-      <section v-if="run" class="payroll-view__section">
-        <h2 class="payroll-view__title">核算结果 · 第 {{ run.runNo }} 批</h2>
+      <section v-if="run" class="flat-section">
+        <h2 class="flat-section__title">核算结果 · 第 {{ run.runNo }} 批</h2>
         <div class="payroll-view__summary">
           <div class="payroll-view__metric">
             <span>批次状态</span>
@@ -213,32 +213,6 @@ onMounted(load)
 
 <style scoped>
 /* 扁平分区:不再用卡片套卡片,分区之间用一条细线分隔,标题只作标签。 */
-.payroll-view__section {
-  padding: 20px 0 24px;
-  border-top: 1px solid var(--ui-line);
-}
-
-.payroll-view__section:first-of-type {
-  border-top: 0;
-  padding-top: 8px;
-}
-
-.payroll-view__section :deep(.el-empty) {
-  align-items: flex-start;
-  padding: 12px 0 20px;
-}
-
-.payroll-view__section :deep(.el-empty__description) {
-  text-align: left;
-}
-
-.payroll-view__title {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ui-ink-soft);
-  letter-spacing: 0.02em;
-}
 
 .payroll-view__mobile-list {
   display: none;
