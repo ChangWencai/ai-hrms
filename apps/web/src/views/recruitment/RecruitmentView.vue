@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as recruitmentApi from '@/api/recruitment'
@@ -9,6 +9,7 @@ import ErrorNotice from '@/components/ErrorNotice.vue'
 import CandidateResumeDialog from '@/features/recruitment/CandidateResumeDialog.vue'
 import { useSessionStore } from '@/stores/session'
 import { toApiError } from '@/utils/apiError'
+import { formatDateTime } from '@/utils/format'
 import type { ApiError } from '@/utils/apiError'
 import type { Candidate, JobOffer, RecruitmentApplication, RecruitmentInterview, Requisition } from '@/api/types'
 import StatusTag from '@/components/StatusTag.vue'
@@ -25,6 +26,24 @@ const requisitions = ref<Requisition[]>([])
 const candidates = ref<Candidate[]>([])
 const applications = ref<RecruitmentApplication[]>([])
 const activeTab = ref('applications')
+
+/** 宽屏:点行右侧就地展开申请摘要,不再直接打开抽屉。 */
+const wide = ref(false)
+const selectedApplication = ref<RecruitmentApplication | null>(null)
+let wideQuery: MediaQueryList | null = null
+
+function handleWideChange(event: MediaQueryListEvent): void {
+  wide.value = event.matches
+  if (!event.matches) selectedApplication.value = null
+}
+
+function selectApplication(row: RecruitmentApplication): void {
+  if (wide.value) selectedApplication.value = row
+}
+
+function rowClassName({ row }: { row: RecruitmentApplication }): string {
+  return row.applicationId === selectedApplication.value?.applicationId ? 'is-selected' : ''
+}
 const requisitionDialog = ref(false)
 const candidateDialog = ref(false)
 const saving = ref(false)
@@ -318,7 +337,16 @@ async function respondOffer(offer: JobOffer, accepted: boolean): Promise<void> {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  wideQuery = window.matchMedia('(min-width: 1280px)')
+  wide.value = wideQuery.matches
+  wideQuery.addEventListener('change', handleWideChange)
+  void load()
+})
+
+onBeforeUnmount(() => {
+  wideQuery?.removeEventListener('change', handleWideChange)
+})
 </script>
 
 <template>
@@ -353,6 +381,7 @@ onMounted(load)
           </el-table-column>
         </el-table>
       </el-card>
+
       </el-tab-pane>
 
       <el-tab-pane :label="'候选人 ' + candidates.length" name="candidates">
@@ -373,12 +402,20 @@ onMounted(load)
           </el-table-column>
         </el-table>
       </el-card>
+
       </el-tab-pane>
 
       <el-tab-pane :label="'申请 ' + applications.length" name="applications">
+      <div class="applications-layout">
       <el-card shadow="never" class="recruitment-view__section">
         <EmptyState v-if="applications.length === 0" title="暂无申请" description="在候选人详情发起投递后出现在这里。" />
-        <el-table v-else :data="applications" size="small">
+        <el-table
+          v-else
+          :data="applications"
+          size="small"
+          :row-class-name="rowClassName"
+          @row-click="selectApplication"
+        >
           <el-table-column prop="applicationNo" label="申请编号" width="160" />
           <el-table-column prop="candidateName" label="候选人" width="140" />
           <el-table-column label="阶段" width="120">
@@ -403,6 +440,32 @@ onMounted(load)
           </el-table-column>
         </el-table>
       </el-card>
+
+      <aside v-if="wide" class="application-detail">
+        <template v-if="selectedApplication">
+          <h2>{{ selectedApplication.candidateName }}</h2>
+          <p class="application-detail__meta">{{ selectedApplication.applicationNo }} · {{ stageLabel(selectedApplication.stage) }}</p>
+          <dl>
+            <div><dt>阶段</dt><dd>{{ stageLabel(selectedApplication.stage) }}</dd></div>
+            <div><dt>状态</dt><dd><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, selectedApplication.status)" size="small" /></dd></div>
+            <div><dt>投递时间</dt><dd>{{ formatDateTime(selectedApplication.appliedAt) }}</dd></div>
+          </dl>
+          <div class="application-detail__actions">
+            <el-button type="primary" @click="openApplication(selectedApplication)">打开完整详情</el-button>
+            <el-button
+              v-for="target in advanceTargets(selectedApplication)"
+              :key="target"
+              :type="target === 'rejected' ? 'danger' : 'default'"
+              :plain="target === 'rejected'"
+              @click="advanceApplicationTo(selectedApplication, target)"
+            >
+              {{ target === 'rejected' ? '拒绝' : '转到' + stageLabel(target) }}
+            </el-button>
+          </div>
+        </template>
+        <p v-else class="application-detail__empty">选择左侧一条申请查看摘要。</p>
+      </aside>
+      </div>
       </el-tab-pane>
       </el-tabs>
 
@@ -585,6 +648,91 @@ onMounted(load)
 </template>
 
 <style scoped>
+.applications-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+@media (min-width: 1280px) {
+  .applications-layout {
+    grid-template-columns: minmax(0, 1fr) 320px;
+  }
+}
+
+:deep(.el-table__row) {
+  cursor: pointer;
+}
+
+:deep(.el-table__row.is-selected) {
+  background: var(--ui-accent-soft);
+  box-shadow: inset 2px 0 0 var(--ui-accent);
+}
+
+.application-detail {
+  position: sticky;
+  top: 112px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+}
+
+.application-detail h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.application-detail__meta {
+  margin: 0;
+  color: var(--ui-ink-soft);
+  font-size: 11.5px;
+}
+
+.application-detail dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.application-detail dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.application-detail dt {
+  color: var(--ui-ink-soft);
+  font-size: 12.5px;
+}
+
+.application-detail dd {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.application-detail__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 6px;
+}
+
+.application-detail__empty {
+  margin: 0;
+  color: var(--ui-ink-faint);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
 .recruitment-tabs :deep(.el-tabs__header) {
   margin-bottom: 12px;
 }
