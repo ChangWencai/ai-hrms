@@ -220,7 +220,7 @@ onMounted(() => {
     <PageHeader title="考勤管理" subtitle="排班、打卡修正、加班出差与日/月考勤结果" />
 
     <el-tabs v-model="activeTab" @tab-change="load">
-      <el-tab-pane label="考勤结果" name="results">
+      <el-tab-pane label="月度汇总" name="results">
         <el-card shadow="never">
           <div class="toolbar">
             <el-date-picker v-model="month" type="month" value-format="YYYY-MM" placeholder="选择月份" />
