@@ -848,3 +848,32 @@ input[type='file']:disabled::file-selector-button {
   --el-button-active-bg-color: var(--ui-accent-deep);
   --el-button-active-border-color: var(--ui-accent-deep);
 }
+
+/* ---------------------------------------------------------------- 扁平分区
+   页面内的分组不再用卡片:细线分隔 + 小号分区标签,h1 之下只有一层。 */
+.flat-section {
+  padding: 20px 0 24px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.flat-section:first-of-type {
+  border-top: 0;
+  padding-top: 8px;
+}
+
+.flat-section__title {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink-soft);
+  letter-spacing: 0.02em;
+}
+
+.flat-section .el-empty {
+  align-items: flex-start;
+  padding: 12px 0 20px;
+}
+
+.flat-section .el-empty__description {
+  text-align: left;
+}

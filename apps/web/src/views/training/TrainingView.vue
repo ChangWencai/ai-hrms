@@ -153,15 +153,15 @@ onMounted(load)
     <el-skeleton v-else-if="loading" :rows="4" animated />
 
     <template v-else>
-      <el-card shadow="never" class="training-view__section">
-        <template #header><span class="training-view__title">课程</span></template>
+      <section class="flat-section">
+        <h2 class="flat-section__title">课程</h2>
         <EmptyState v-if="courses.length === 0" title="还没有课程" description="创建课程后发布，即可安排场次与报名。" />
         <el-table v-else :data="courses" size="small">
-          <el-table-column prop="courseCode" label="代码" width="120" />
-          <el-table-column prop="title" label="标题" width="220" />
-          <el-table-column prop="deliveryType" label="授课方式" width="120" />
-          <el-table-column prop="durationMinutes" label="时长(分钟)" width="110" />
-          <el-table-column prop="instructorName" label="讲师" width="140">
+          <el-table-column prop="courseCode" label="代码" min-width="120" />
+          <el-table-column prop="title" label="标题" min-width="220" />
+          <el-table-column prop="deliveryType" label="授课方式" min-width="120" />
+          <el-table-column prop="durationMinutes" label="时长(分钟)" min-width="110" />
+          <el-table-column prop="instructorName" label="讲师" min-width="140">
             <template #default="{ row }">{{ row.instructorName ?? '—' }}</template>
           </el-table-column>
           <el-table-column prop="sessionCount" label="场次" width="80" />
@@ -175,15 +175,13 @@ onMounted(load)
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
-      <el-card v-if="activeCourse" shadow="never" class="training-view__section">
-        <template #header>
-          <div class="training-view__header">
-            <span class="training-view__title">{{ activeCourse.title }} · 场次</span>
-            <el-button v-if="activeCourse.status === 'active'" size="small" type="primary" @click="openSessionDialog">新增场次</el-button>
-          </div>
-        </template>
+      <section v-if="activeCourse" class="flat-section">
+        <div class="training-view__header">
+          <h2 class="flat-section__title">{{ activeCourse.title }} · 场次</h2>
+          <el-button v-if="activeCourse.status === 'active'" size="small" type="primary" @click="openSessionDialog">新增场次</el-button>
+        </div>
         <el-skeleton v-if="sessionLoading" :rows="2" animated />
         <EmptyState v-else-if="sessions.length === 0" title="暂无场次" description="课程发布后可安排场次。" />
         <el-table v-else :data="sessions" size="small">
@@ -203,10 +201,10 @@ onMounted(load)
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
-      <el-card shadow="never" class="training-view__section">
-        <template #header><span class="training-view__title">我的报名</span></template>
+      <section class="flat-section">
+        <h2 class="flat-section__title">我的报名</h2>
         <EmptyState v-if="enrollments.length === 0" title="暂无报名" description="报名记录会显示在这里。" />
         <el-table v-else :data="enrollments" size="small">
           <el-table-column prop="courseTitle" label="课程" width="220" />
@@ -220,7 +218,7 @@ onMounted(load)
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
       <el-dialog v-model="sessionDialog" title="新增场次" width="480px">
         <el-form label-width="96px">

@@ -364,7 +364,7 @@ onBeforeUnmount(() => {
     <template v-else>
       <el-tabs v-model="activeTab" class="recruitment-tabs">
       <el-tab-pane :label="'招聘需求 ' + requisitions.length" name="requisitions">
-      <el-card shadow="never" class="recruitment-view__section">
+      <section class="flat-section">
         <EmptyState v-if="requisitions.length === 0" title="还没有招聘需求" description="创建需求并提交后会自动发布岗位。" />
         <el-table v-else :data="requisitions" size="small">
           <el-table-column prop="requisitionNo" label="需求编号" width="160" />
@@ -380,12 +380,12 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
       </el-tab-pane>
 
       <el-tab-pane :label="'候选人 ' + candidates.length" name="candidates">
-      <el-card shadow="never" class="recruitment-view__section">
+      <section class="flat-section">
         <EmptyState v-if="candidates.length === 0" title="暂无候选人" description="登记候选人后可发起投递。" />
         <el-table v-else :data="candidates" size="small">
           <el-table-column prop="fullName" label="姓名" width="120" />
@@ -401,13 +401,13 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
       </el-tab-pane>
 
       <el-tab-pane :label="'申请 ' + applications.length" name="applications">
       <div class="applications-layout">
-      <el-card shadow="never" class="recruitment-view__section">
+      <section class="flat-section">
         <EmptyState v-if="applications.length === 0" title="暂无申请" description="在候选人详情发起投递后出现在这里。" />
         <el-table
           v-else
@@ -439,7 +439,7 @@ onBeforeUnmount(() => {
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
       <aside v-if="wide" class="application-detail">
         <template v-if="selectedApplication">
