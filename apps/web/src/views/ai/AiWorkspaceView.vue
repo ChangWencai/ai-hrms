@@ -401,7 +401,7 @@ watch(
 
 .conversation-item.active {
   background: var(--ui-accent-soft);
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
 }
 
 .conversation-item .title {
@@ -621,7 +621,7 @@ watch(
 }
 
 .context-citation:hover {
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
   background: #f8f9fc;
 }
 

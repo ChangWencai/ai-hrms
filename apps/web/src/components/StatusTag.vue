@@ -84,7 +84,7 @@ const iconComponent = computed(() => ICONS[props.meta.icon] ?? InfoFilled)
 .tone-primary {
   color: var(--ui-accent-deep);
   background: var(--ui-accent-soft);
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
 }
 
 .tone-success {

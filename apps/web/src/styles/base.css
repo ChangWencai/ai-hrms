@@ -767,7 +767,7 @@ input[type='file']::file-selector-button {
   padding: 0 12px;
   color: var(--ui-accent-deep);
   background: var(--ui-accent-soft);
-  border: 1px solid #bfdbfe;
+  border: 1px solid #f3c9b8;
   border-radius: 8px;
   font: inherit;
   cursor: pointer;
@@ -775,7 +775,7 @@ input[type='file']::file-selector-button {
 }
 
 input[type='file']::file-selector-button:hover {
-  background: #dbeafe;
+  background: var(--ui-accent-soft);
   border-color: #93c5fd;
 }
 

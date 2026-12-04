@@ -41,7 +41,7 @@ const option = computed(() => ({
       type: 'bar',
       data: props.values,
       barMaxWidth: 28,
-      itemStyle: { color: '#2563eb', borderRadius: [6, 6, 0, 0] },
+      itemStyle: { color: '#e4572e', borderRadius: [6, 6, 0, 0] },
     },
   ],
 }))

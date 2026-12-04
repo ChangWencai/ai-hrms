@@ -297,7 +297,7 @@ onMounted(load)
 }
 
 .preview-card {
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
 }
 
 .preview-grid {

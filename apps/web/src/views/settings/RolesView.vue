@@ -295,7 +295,7 @@ onMounted(load)
 
 .role-item.active {
   background: var(--aihr-primary-soft);
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
 }
 
 .role-alert {

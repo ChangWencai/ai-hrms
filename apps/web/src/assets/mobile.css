@@ -73,7 +73,7 @@
 .m-grid__item:focus-visible {
   color: var(--ui-accent-deep);
   background: var(--ui-accent-soft);
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
 }
 
 .m-field {
@@ -196,7 +196,7 @@
 .m-tag--status.m-tag--primary {
   color: var(--ui-accent-deep);
   background: var(--ui-accent-soft);
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
 }
 
 .m-tag--status.m-tag--success {

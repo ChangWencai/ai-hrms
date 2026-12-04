@@ -139,7 +139,7 @@ function go(item: NavItem): void {
 }
 
 .tab-item:hover {
-  border-color: #bfdbfe;
+  border-color: #f3c9b8;
   color: var(--ui-accent-deep);
   background: var(--ui-accent-soft);
 }

@@ -111,15 +111,15 @@ onMounted(load)
 .m-punch__btn {
   flex: 1;
   padding: 10px 12px;
-  border: 1px solid var(--el-color-primary, #409eff);
+  border: 1px solid var(--el-color-primary, #e4572e);
   border-radius: 8px;
-  background: var(--el-color-primary, #409eff);
+  background: var(--el-color-primary, #e4572e);
   color: #fff;
   font-size: 15px;
 }
 .m-punch__btn--out {
   background: transparent;
-  color: var(--el-color-primary, #409eff);
+  color: var(--el-color-primary, #e4572e);
 }
 .m-punch__btn:disabled {
   opacity: 0.6;
