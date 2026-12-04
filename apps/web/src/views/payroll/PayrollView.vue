@@ -321,7 +321,7 @@ onMounted(load)
   padding: 10px 12px;
   color: var(--ui-ink-soft);
   font-size: 12px;
-  background: #f8f9fc;
+  background: #faf6f4;
   border: 1px solid var(--ui-line);
   border-radius: 8px;
 }

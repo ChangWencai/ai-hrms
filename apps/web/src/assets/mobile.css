@@ -62,7 +62,7 @@
   padding: 14px 8px;
   font-size: 14px;
   color: var(--ui-ink);
-  background: #f8f9fc;
+  background: #faf6f4;
   border: 1px solid var(--ui-line);
   border-radius: 9px;
   transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;

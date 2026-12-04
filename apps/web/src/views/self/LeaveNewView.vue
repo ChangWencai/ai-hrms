@@ -241,7 +241,7 @@ onMounted(load)
   gap: 16px;
   margin-bottom: 20px;
   padding: 14px 16px;
-  background: #f8f9fc;
+  background: #faf6f4;
   border: 1px solid var(--ui-line);
   border-radius: 10px;
 }

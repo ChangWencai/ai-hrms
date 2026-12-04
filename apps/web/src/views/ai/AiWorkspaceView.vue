@@ -396,7 +396,7 @@ watch(
 }
 
 .conversation-item:hover {
-  background: #f8f9fc;
+  background: #faf6f4;
 }
 
 .conversation-item.active {
@@ -622,7 +622,7 @@ watch(
 
 .context-citation:hover {
   border-color: #f3c9b8;
-  background: #f8f9fc;
+  background: #faf6f4;
 }
 
 .context-citation span {

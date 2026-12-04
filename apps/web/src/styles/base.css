@@ -372,7 +372,7 @@ input:focus-visible,
 .el-input-number__increase,
 .el-input-number__decrease {
   color: var(--ui-ink-soft);
-  background: #f8f9fc;
+  background: #faf6f4;
   border-color: var(--ui-line);
   transition: color 160ms ease, background-color 160ms ease;
 }
