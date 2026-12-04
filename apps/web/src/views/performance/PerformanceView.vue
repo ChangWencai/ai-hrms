@@ -298,14 +298,14 @@ watch(tenantId, () => {
     <el-skeleton v-else-if="loading" :rows="4" animated />
 
     <template v-else>
-      <el-card shadow="never" class="performance-view__section">
-        <template #header><span class="performance-view__title">绩效周期</span></template>
+      <section class="performance-view__section">
+        <h2 class="performance-view__title">绩效周期</h2>
         <EmptyState v-if="cycles.length === 0" title="还没有绩效周期" description="创建周期并开启后即可录入评价。" />
         <el-table v-else :data="cycles" size="small">
-          <el-table-column prop="code" label="代码" width="120" />
-          <el-table-column prop="name" label="名称" width="200" />
-          <el-table-column prop="cycleType" label="类型" width="120" />
-          <el-table-column label="区间" width="220">
+          <el-table-column prop="code" label="代码" min-width="120" />
+          <el-table-column prop="name" label="名称" min-width="180" />
+          <el-table-column prop="cycleType" label="类型" min-width="110" />
+          <el-table-column label="区间" min-width="200">
             <template #default="{ row }">{{ row.startsOn }} ~ {{ row.endsOn }}</template>
           </el-table-column>
           <el-table-column prop="reviewCount" label="评价数" width="100" />
@@ -320,10 +320,10 @@ watch(tenantId, () => {
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
-      <el-card shadow="never" class="performance-view__section">
-        <template #header><span class="performance-view__title">评价</span></template>
+      <section class="performance-view__section">
+        <h2 class="performance-view__title">评价</h2>
         <EmptyState v-if="reviews.length === 0" title="暂无评价" description="周期开启后主管与本人可提交评价。" />
         <el-table v-else :data="reviews" size="small">
           <el-table-column prop="subjectName" label="评价对象" min-width="140" />
@@ -341,7 +341,7 @@ watch(tenantId, () => {
             </template>
           </el-table-column>
         </el-table>
-      </el-card>
+      </section>
 
       <el-dialog v-model="dialogVisible" title="新建绩效周期" width="min(480px, 94vw)" :show-close="!saving" :close-on-click-modal="false" :close-on-press-escape="!saving">
         <ErrorNotice v-if="cycleError" :error="cycleError" />
@@ -449,13 +449,33 @@ watch(tenantId, () => {
 </template>
 
 <style scoped>
+.performance-view__section :deep(.el-empty) {
+  align-items: flex-start;
+  padding: 12px 0 20px;
+  text-align: left;
+}
+
+.performance-view__section :deep(.el-empty__description) {
+  text-align: left;
+}
+
 .performance-view__section {
-  margin-bottom: 16px;
+  padding: 20px 0 24px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.performance-view__section:first-of-type {
+  border-top: 0;
+  padding-top: 8px;
 }
 .goal-control, .note-form, .note-table {
   margin-top: 12px;
 }
 .performance-view__title {
+  margin: 0 0 12px;
+  font-size: 13px;
   font-weight: 600;
+  color: var(--ui-ink-soft);
+  letter-spacing: 0.02em;
 }
 </style>
