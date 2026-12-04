@@ -9,14 +9,12 @@ import ErrorNotice from '@/components/ErrorNotice.vue'
 import StatusTag from '@/components/StatusTag.vue'
 import { toApiError } from '@/utils/apiError'
 import type { ApiError } from '@/utils/apiError'
-import { formatDateTime } from '@/utils/format'
 import { PAYROLL_STATUS_META, metaOf } from '@/utils/status'
-import type { PayrollPeriod, PayrollRun, Payslip } from '@/api/types'
+import type { PayrollPeriod, PayrollRun } from '@/api/types'
 
 const route = useRoute()
 const tenantId = computed(() => String(route.params.tenantId ?? ''))
 const periods = ref<PayrollPeriod[]>([])
-const payslips = ref<Payslip[]>([])
 const run = ref<PayrollRun | null>(null)
 const loading = ref(false)
 const saving = ref(false)
@@ -35,12 +33,8 @@ async function load(): Promise<void> {
   loading.value = true
   localError.value = null
   try {
-    const [periodResult, payslipResult] = await Promise.all([
-      payrollApi.listPayrollPeriods(tenantId.value),
-      payrollApi.listPayslips(tenantId.value),
-    ])
+    const periodResult = await payrollApi.listPayrollPeriods(tenantId.value)
     periods.value = periodResult.items
-    payslips.value = payslipResult.items
   } catch (error) {
     localError.value = toApiError(error)
   } finally {
@@ -86,7 +80,7 @@ onMounted(load)
 
 <template>
   <div class="payroll-view">
-    <PageHeader title="薪酬" description="薪酬月、核算批次与本人工资单">
+    <PageHeader title="薪酬" description="开启薪酬月、执行核算并审批批次">
       <template #actions>
         <div class="payroll-view__period-create" role="group" aria-label="开启薪酬月">
           <label class="payroll-view__period-field">
@@ -120,21 +114,21 @@ onMounted(load)
     <el-skeleton v-else-if="loading" :rows="4" animated />
 
     <template v-else>
-      <el-card shadow="never" class="payroll-view__section">
-        <template #header><span class="payroll-view__title">薪酬月</span></template>
+      <section class="payroll-view__section">
+        <h2 class="payroll-view__title">薪酬月</h2>
         <EmptyState v-if="periods.length === 0" title="还没有薪酬月" description="开启薪酬月后即可执行核算。" />
         <el-table v-else class="payroll-view__desktop-table" :data="periods" size="small">
-          <el-table-column label="期间" width="140">
+          <el-table-column label="期间" min-width="160">
             <template #default="{ row }">{{ row.year }}-{{ String(row.month).padStart(2, '0') }}</template>
           </el-table-column>
-          <el-table-column prop="periodStart" label="开始" width="120" />
-          <el-table-column prop="periodEnd" label="结束" width="120" />
-          <el-table-column label="状态" width="110">
+          <el-table-column prop="periodStart" label="开始" min-width="140" />
+          <el-table-column prop="periodEnd" label="结束" min-width="140" />
+          <el-table-column label="状态" width="120">
             <template #default="{ row }">
               <StatusTag :meta="metaOf(PAYROLL_STATUS_META, row.status)" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="160">
+          <el-table-column label="操作" width="140" fixed="right">
             <template #default="{ row }">
               <el-button link type="primary" @click="calculate(row)">执行核算</el-button>
             </template>
@@ -155,10 +149,10 @@ onMounted(load)
             <el-button type="primary" @click="calculate(period)">执行核算</el-button>
           </article>
         </div>
-      </el-card>
+      </section>
 
-      <el-card v-if="run" shadow="never" class="payroll-view__section">
-        <template #header><span class="payroll-view__title">核算结果 · 第 {{ run.runNo }} 批</span></template>
+      <section v-if="run" class="payroll-view__section">
+        <h2 class="payroll-view__title">核算结果 · 第 {{ run.runNo }} 批</h2>
         <div class="payroll-view__summary">
           <div class="payroll-view__metric">
             <span>批次状态</span>
@@ -210,42 +204,40 @@ onMounted(load)
             </dl>
           </article>
         </div>
-      </el-card>
+      </section>
 
-      <el-card shadow="never" class="payroll-view__section">
-        <template #header><span class="payroll-view__title">我的工资单</span></template>
-        <EmptyState v-if="payslips.length === 0" title="暂无工资单" description="工资单在核算审批通过后发布。" />
-        <el-table v-else class="payroll-view__desktop-table" :data="payslips" size="small">
-          <el-table-column label="生成时间" width="200">
-            <template #default="{ row }">{{ formatDateTime(row.generatedAt) }}</template>
-          </el-table-column>
-          <el-table-column prop="net" label="实发" width="120" />
-          <el-table-column label="状态" width="120">
-            <template #default="{ row }">
-              <StatusTag :meta="metaOf(PAYROLL_STATUS_META, row.status)" />
-            </template>
-          </el-table-column>
-        </el-table>
-        <div v-if="payslips.length > 0" class="payroll-view__mobile-list">
-          <article v-for="payslip in payslips" :key="payslip.payslipId" class="payroll-view__record-card">
-            <header class="payroll-view__record-head">
-              <span class="payroll-view__record-label">生成时间</span>
-              <StatusTag :meta="metaOf(PAYROLL_STATUS_META, payslip.status)" size="small" />
-            </header>
-            <strong class="payroll-view__record-amount">
-              {{ formatAmount(payslip.net) }} {{ payslip.currency }}
-            </strong>
-            <span class="payroll-view__record-label">{{ formatDateTime(payslip.generatedAt) }}</span>
-          </article>
-        </div>
-      </el-card>
+
     </template>
   </div>
 </template>
 
 <style scoped>
+/* 扁平分区:不再用卡片套卡片,分区之间用一条细线分隔,标题只作标签。 */
 .payroll-view__section {
-  margin-bottom: 16px;
+  padding: 20px 0 24px;
+  border-top: 1px solid var(--ui-line);
+}
+
+.payroll-view__section:first-of-type {
+  border-top: 0;
+  padding-top: 8px;
+}
+
+.payroll-view__section :deep(.el-empty) {
+  align-items: flex-start;
+  padding: 12px 0 20px;
+}
+
+.payroll-view__section :deep(.el-empty__description) {
+  text-align: left;
+}
+
+.payroll-view__title {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ui-ink-soft);
+  letter-spacing: 0.02em;
 }
 
 .payroll-view__mobile-list {
@@ -318,10 +310,6 @@ onMounted(load)
   color: var(--ui-ink);
   font-size: 13px;
   font-variant-numeric: tabular-nums;
-}
-
-.payroll-view__title {
-  font-weight: 600;
 }
 
 .payroll-view__period-create {

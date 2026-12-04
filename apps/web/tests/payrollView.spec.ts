@@ -72,7 +72,6 @@ describe('薪酬页面', () => {
     await flushPromises()
 
     expect(wrapper.text()).toContain('进行中')
-    expect(wrapper.text()).toContain('已发布')
     expect(wrapper.text()).not.toContain('open')
     expect(wrapper.text()).not.toContain('published')
     expect(wrapper.find('[aria-label="开启薪酬月"]').exists()).toBe(true)
@@ -85,9 +84,9 @@ describe('薪酬页面', () => {
     expect(periodCard.text()).toContain('进行中')
     expect(periodCard.find('button').text()).toContain('执行核算')
 
-    const payslipCard = wrapper.findAll('.payroll-view__record-card').at(-1)
-    expect(payslipCard?.text()).toContain('12,345.67 CNY')
-    expect(payslipCard?.text()).toContain('已发布')
+    // 本人工资单只在自助端展示,管理员页不请求该接口。
+    expect(wrapper.text()).not.toContain('我的工资单')
+    expect(listPayslips).not.toHaveBeenCalled()
 
     const calculateButton = wrapper.findAll('button').find((button) => button.text().includes('执行核算'))
     expect(calculateButton).toBeDefined()
