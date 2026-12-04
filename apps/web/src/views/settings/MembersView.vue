@@ -216,7 +216,7 @@ watch(tenantId, () => {
     </el-alert>
 
     <div v-if="canReadMembers" class="members-layout">
-    <div class="card">
+    <section class="flat-section">
       <div class="table-scroll members-desktop-table">
         <el-table
           v-if="members.length > 0 || loading"
@@ -239,10 +239,10 @@ watch(tenantId, () => {
               />
             </template>
           </el-table-column>
-          <el-table-column v-if="isMock" label="手机号" min-width="140">
+          <el-table-column v-if="isMock" label="手机号" min-width="150">
             <template #default="{ row }"><SensitiveValue :field="row.phone" /></template>
           </el-table-column>
-          <el-table-column v-if="isMock" label="邮箱" min-width="180">
+          <el-table-column v-if="isMock" label="邮箱" min-width="230">
             <template #default="{ row }"><SensitiveValue :field="row.email" /></template>
           </el-table-column>
           <el-table-column label="角色" min-width="180">
@@ -311,7 +311,7 @@ watch(tenantId, () => {
       <p class="muted small">
         账号维护与读取薪酬、证件或 HR 业务资料分别授权；有成员管理能力不代表能查看全部人事资料。
       </p>
-    </div>
+    </section>
 
     <aside v-if="wide" class="member-detail">
       <template v-if="selectedMember">
