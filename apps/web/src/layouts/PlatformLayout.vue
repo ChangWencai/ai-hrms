@@ -71,9 +71,9 @@ async function logout(): Promise<void> {
 
 <style scoped>
 .platform-shell {
-  --platform-header: #101828;
-  --platform-header-hover: #1d2939;
-  --platform-header-muted: #d0d5dd;
+  --platform-header: var(--ui-bar);
+  --platform-header-hover: #26272a;
+  --platform-header-muted: #b9bcc1;
   min-height: 100%;
   display: flex;
   flex-direction: column;
@@ -99,9 +99,9 @@ async function logout(): Promise<void> {
 }
 
 .badge {
-  color: #dbeafe;
-  background: rgb(37 99 235 / 22%);
-  border: 1px solid rgb(147 197 253 / 24%);
+  color: #ffd9cb;
+  background: rgb(228 87 46 / 20%);
+  border: 1px solid rgb(228 87 46 / 32%);
   border-radius: 6px;
   padding: 3px 8px;
   font-size: 12px;

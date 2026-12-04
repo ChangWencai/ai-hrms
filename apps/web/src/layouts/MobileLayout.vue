@@ -78,8 +78,8 @@ async function logout(): Promise<void> {
   align-items: center;
   justify-content: space-between;
   padding: calc(env(safe-area-inset-top, 0px) + 12px) 16px 12px;
-  background: var(--ui-surface);
-  border-bottom: 1px solid var(--ui-line);
+  background: var(--ui-bar);
+  color: #f4f4f2;
 }
 
 .m-header__identity {
@@ -89,25 +89,25 @@ async function logout(): Promise<void> {
 }
 
 .m-header__tenant {
-  font-size: 13px;
-  color: var(--ui-ink-soft);
+  font-size: 12px;
+  color: #8b8f95;
 }
 
 .m-header__logout {
   min-height: 44px;
-  padding: 6px 12px;
+  padding: 6px 14px;
   font-size: 13px;
-  color: var(--ui-accent-deep);
-  background: var(--ui-accent-soft);
-  border: 1px solid transparent;
-  border-radius: 16px;
+  color: #f4f4f2;
+  background: none;
+  border: 1px solid rgb(244 244 242 / 28%);
+  border-radius: var(--ui-radius);
   cursor: pointer;
-  transition: color 160ms ease, background-color 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease;
 }
 
 .m-header__logout:hover {
-  color: var(--ui-accent-deep);
-  background: #dbeafe;
+  border-color: rgb(244 244 242 / 55%);
+  background: rgb(244 244 242 / 8%);
 }
 
 .m-main {

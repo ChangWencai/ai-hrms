@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import * as recruitmentApi from '@/api/recruitment'
+import * as orgApi from '@/api/org'
 import PageHeader from '@/components/PageHeader.vue'
 import EmptyState from '@/components/EmptyState.vue'
 import ErrorNotice from '@/components/ErrorNotice.vue'
@@ -47,8 +48,24 @@ function rowClassName({ row }: { row: RecruitmentApplication }): string {
 const requisitionDialog = ref(false)
 const candidateDialog = ref(false)
 const saving = ref(false)
-const requisitionForm = ref({ departmentId: '', headcount: 1, targetStartOn: '', salaryMin: '', salaryMax: '', requirements: '' })
+const requisitionForm = ref({ departmentId: '', positionId: '', headcount: 1, targetStartOn: '', salaryMin: '', salaryMax: '', requirements: '' })
+const departments = ref<{ departmentId: string; name: string }[]>([])
+const positions = ref<{ positionId: string; title: string }[]>([])
 const candidateForm = ref({ fullName: '', phone: '', email: '', currentCompany: '', currentTitle: '' })
+
+async function loadOrgOptions(): Promise<void> {
+  if (!tenantId.value) return
+  try {
+    const [departmentResult, positionResult] = await Promise.all([
+      orgApi.getDepartments(tenantId.value),
+      orgApi.getPositions(tenantId.value),
+    ])
+    departments.value = departmentResult.items.map((item) => ({ departmentId: item.departmentId, name: item.name }))
+    positions.value = positionResult.items.map((item) => ({ positionId: item.positionId, title: item.name }))
+  } catch {
+    // 组织目录不可读时保留空选项,由后端校验兜底。
+  }
+}
 
 async function load(): Promise<void> {
   if (!tenantId.value) return
@@ -75,6 +92,7 @@ async function createRequisition(): Promise<void> {
   try {
     await recruitmentApi.createRequisition(tenantId.value, {
       departmentId: requisitionForm.value.departmentId,
+      positionId: requisitionForm.value.positionId || undefined,
       headcount: Number(requisitionForm.value.headcount) || 1,
       targetStartOn: requisitionForm.value.targetStartOn || undefined,
       salaryMin: requisitionForm.value.salaryMin || undefined,
@@ -342,6 +360,7 @@ onMounted(() => {
   wide.value = wideQuery.matches
   wideQuery.addEventListener('change', handleWideChange)
   void load()
+  void loadOrgOptions()
 })
 
 onBeforeUnmount(() => {
@@ -471,7 +490,16 @@ onBeforeUnmount(() => {
 
       <el-dialog v-model="requisitionDialog" title="新建招聘需求" width="480px">
         <el-form label-width="96px">
-          <el-form-item label="部门 ID"><el-input v-model="requisitionForm.departmentId" placeholder="dept_xxx" /></el-form-item>
+          <el-form-item label="部门">
+            <el-select v-model="requisitionForm.departmentId" placeholder="选择用人部门" filterable style="width: 100%">
+              <el-option v-for="item in departments" :key="item.departmentId" :label="item.name" :value="item.departmentId" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="岗位">
+            <el-select v-model="requisitionForm.positionId" placeholder="可选，选择招聘岗位" clearable filterable style="width: 100%">
+              <el-option v-for="item in positions" :key="item.positionId" :label="item.title" :value="item.positionId" />
+            </el-select>
+          </el-form-item>
           <el-form-item label="招聘人数"><el-input-number v-model="requisitionForm.headcount" :min="1" :max="100" /></el-form-item>
           <el-form-item label="期望到岗"><el-date-picker v-model="requisitionForm.targetStartOn" type="date" value-format="YYYY-MM-DD" /></el-form-item>
           <el-form-item label="薪资下限"><el-input v-model="requisitionForm.salaryMin" /></el-form-item>

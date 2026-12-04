@@ -190,7 +190,7 @@ onMounted(() => {
 
     <el-tabs v-if="session.canPlatform('platform.tenant.read') || session.canPlatform('platform.plan.read')" v-model="activeTab" @tab-change="switchTab">
       <el-tab-pane v-if="session.canPlatform('platform.tenant.read')" label="租户" name="tenants">
-    <div class="card">
+    <section class="flat-section">
       <div class="table-scroll">
         <el-table :data="tenants" v-loading="loading" size="small" row-key="tenantId">
           <el-table-column prop="name" label="企业" min-width="160" />

@@ -8,13 +8,14 @@
 }
 
 .m-card--hero {
-  background: var(--ui-accent-deep);
-  color: #ffffff;
+  /* 信息块不用品牌色铺满:白底 + 橙色数值,强调色留给真正的操作。 */
+  background: var(--ui-surface);
+  border-left: 3px solid var(--ui-accent);
+  color: var(--ui-ink);
 }
 
-.m-card--hero .m-stat__label,
-.m-card--hero .m-card__title {
-  color: #e8efff;
+.m-card--hero .m-stat__value {
+  color: var(--ui-accent-deep);
 }
 
 .m-card__title {
