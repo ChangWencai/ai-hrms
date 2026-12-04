@@ -805,3 +805,46 @@ input[type='file']:disabled::file-selector-button {
   width: 1px;
   background: var(--ui-line);
 }
+
+/* ---------------------------------------------------------------- 空状态
+   默认插图 160px 比正文还抢眼,统一压到 88px 并收窄留白。 */
+.el-empty {
+  --el-empty-image-width: 88px;
+  padding: 28px 0;
+}
+
+.el-empty__description {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--ui-ink-soft);
+}
+
+/* ---------------------------------------------------------------- 按钮层级
+   一屏只留一个实心橙:页头主操作与对话框确认保持实心,工具栏、表格行、
+   卡片内的 primary 降为浅橙底强调,避免整页都是同一个高饱和色块。 */
+.el-button--primary {
+  --el-button-bg-color: var(--ui-accent-soft);
+  --el-button-border-color: #f3c9b8;
+  --el-button-text-color: var(--ui-accent-deep);
+  --el-button-hover-bg-color: #fbe2d8;
+  --el-button-hover-border-color: #eab29e;
+  --el-button-hover-text-color: var(--ui-accent-deep);
+  --el-button-active-bg-color: #f7d3c5;
+  --el-button-active-border-color: #e3a48c;
+}
+
+/* 空状态里的主按钮是当前内容唯一的可操作项,保持实心,不跟随降级。 */
+.empty-state .el-button--primary,
+.el-empty .el-button--primary,
+.page-header .el-button--primary,
+.el-dialog__footer .el-button--primary,
+.el-message-box__btns .el-button--primary {
+  --el-button-bg-color: var(--ui-accent);
+  --el-button-border-color: var(--ui-accent);
+  --el-button-text-color: #fff;
+  --el-button-hover-bg-color: var(--ui-accent-deep);
+  --el-button-hover-border-color: var(--ui-accent-deep);
+  --el-button-hover-text-color: #fff;
+  --el-button-active-bg-color: var(--ui-accent-deep);
+  --el-button-active-border-color: var(--ui-accent-deep);
+}
