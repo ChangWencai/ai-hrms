@@ -218,7 +218,7 @@ onMounted(() => {
         </el-table>
       </div>
       <el-button v-if="nextCursor" :loading="loading" @click="load(true)">加载更多租户</el-button>
-    </div>
+    </section>
       </el-tab-pane>
 
       <el-tab-pane v-if="session.canPlatform('platform.plan.read')" label="套餐" name="plans">
