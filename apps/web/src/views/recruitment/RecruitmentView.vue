@@ -386,10 +386,10 @@ onBeforeUnmount(() => {
       <section class="flat-section">
         <EmptyState v-if="requisitions.length === 0" title="还没有招聘需求" description="创建需求并提交后会自动发布岗位。" />
         <el-table v-else :data="requisitions" size="small">
-          <el-table-column prop="requisitionNo" label="需求编号" width="160" />
-          <el-table-column prop="departmentName" label="部门" width="140" />
-          <el-table-column prop="headcount" label="人数" width="80" />
-          <el-table-column prop="salaryRange" label="薪资范围" width="160" />
+          <el-table-column prop="requisitionNo" label="需求编号" min-width="160" />
+          <el-table-column prop="departmentName" label="部门" min-width="140" />
+          <el-table-column prop="headcount" label="人数" min-width="80" />
+          <el-table-column prop="salaryRange" label="薪资范围" min-width="160" />
           <el-table-column label="状态" width="120">
             <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, row.status)" size="small" /></template>
           </el-table-column>
@@ -407,10 +407,10 @@ onBeforeUnmount(() => {
       <section class="flat-section">
         <EmptyState v-if="candidates.length === 0" title="暂无候选人" description="登记候选人后可发起投递。" />
         <el-table v-else :data="candidates" size="small">
-          <el-table-column prop="fullName" label="姓名" width="120" />
-          <el-table-column prop="currentCompany" label="当前公司" width="160" />
-          <el-table-column prop="currentTitle" label="当前职位" width="140" />
-          <el-table-column prop="sourceCode" label="来源" width="100" />
+          <el-table-column prop="fullName" label="姓名" min-width="120" />
+          <el-table-column prop="currentCompany" label="当前公司" min-width="160" />
+          <el-table-column prop="currentTitle" label="当前职位" min-width="140" />
+          <el-table-column prop="sourceCode" label="来源" min-width="100" />
           <el-table-column label="状态" width="120">
             <template #default="{ row }"><StatusTag :meta="metaOf(RECRUITMENT_STATUS_META, row.status)" size="small" /></template>
           </el-table-column>
@@ -435,9 +435,9 @@ onBeforeUnmount(() => {
           :row-class-name="rowClassName"
           @row-click="selectApplication"
         >
-          <el-table-column prop="applicationNo" label="申请编号" width="160" />
-          <el-table-column prop="candidateName" label="候选人" width="140" />
-          <el-table-column label="阶段" width="120">
+          <el-table-column prop="applicationNo" label="申请编号" min-width="160" />
+          <el-table-column prop="candidateName" label="候选人" min-width="140" />
+          <el-table-column label="阶段" min-width="120">
             <template #default="{ row }">{{ stageLabel(row.stage) }}</template>
           </el-table-column>
           <el-table-column label="状态" width="120">

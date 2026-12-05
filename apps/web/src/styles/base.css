@@ -869,11 +869,22 @@ input[type='file']:disabled::file-selector-button {
   letter-spacing: 0.02em;
 }
 
+/* 分区级空状态只保留一句说明,不显示插图:插图留给整页级空状态,
+   避免一个分区空着就占掉 200px 高度。 */
 .flat-section .el-empty {
   align-items: flex-start;
-  padding: 12px 0 20px;
+  padding: 6px 0 10px;
+}
+
+.flat-section .el-empty__image {
+  display: none;
 }
 
 .flat-section .el-empty__description {
+  margin: 0;
   text-align: left;
+}
+
+.flat-section .el-empty__bottom {
+  margin-top: 8px;
 }
