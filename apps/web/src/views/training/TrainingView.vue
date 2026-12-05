@@ -48,6 +48,10 @@ const sessionLoading = ref(false)
 const sessionDialog = ref(false)
 const sessionForm = ref({ code: '', startsAt: '', endsAt: '', capacity: 0 })
 
+function courseRowClass({ row }: { row: TrainingCourse }): string {
+  return row.courseId === activeCourse.value?.courseId ? 'is-selected' : ''
+}
+
 function openSessionDialog(): void {
   sessionForm.value = { code: '', startsAt: '', endsAt: '', capacity: 0 }
   sessionDialog.value = true
@@ -156,7 +160,13 @@ onMounted(load)
       <section class="flat-section">
         <h2 class="flat-section__title">课程</h2>
         <EmptyState v-if="courses.length === 0" title="还没有课程" description="创建课程后发布，即可安排场次与报名。" />
-        <el-table v-else :data="courses" size="small">
+        <el-table
+          v-else
+          :data="courses"
+          size="small"
+          :row-class-name="courseRowClass"
+          @row-click="openSessions"
+        >
           <el-table-column prop="courseCode" label="代码" min-width="120" />
           <el-table-column prop="title" label="标题" min-width="220" />
           <el-table-column prop="deliveryType" label="授课方式" min-width="120" />
@@ -277,6 +287,10 @@ onMounted(load)
 .training-view__title {
   font-weight: 600;
 }
+:deep(.el-table__row) {
+  cursor: pointer;
+}
+
 .training-view__header {
   display: flex;
   align-items: center;
